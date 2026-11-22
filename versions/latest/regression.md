@@ -1,5 +1,56 @@
 # v4.7.0 regression
 
+## 壁纸窗口在生产构建里拿不到自己的 CSS（平铺样式下白屏）
+
+2026-11-23 Windows。4.7.0 的 Windows 安装版切到窗口壁纸模式后桌面一片空白。查下来壁纸窗口本身是好的：它已经挂进
+`Progman → WorkerW`（`WemtHost=1`）、`WS_VISIBLE`、3840×2159，场景宿主也在渲染（日志有「wallpaper: 场景壁纸 55563 开始渲染」），
+`PrintWindow(PW_RENDERFULLCONTENT)` 抓出来的窗口内容与屏幕上的桌面裸区都是纯白 (255,255,255)。
+
+根因在**前端产物**：`apps/kabegame/src/main.ts` 的 if / else 两个分支同形（各一句 `void import(...)`），
+Rollup 把两条语句折叠成一个三元表达式，Vite 为动态 import 注入的 `__vitePreload(factory, deps)` 因此只剩一份 deps ——
+取的是 else（主窗口）那份。壁纸窗口的 JS 仍由浏览器原生 `import()` 加载、照常运行（所以场景照常渲染），
+但 Vite 只在 deps 里注入 CSS，于是 `wallpaper-*.css` 永远不会被插进文档。修复前的产物（`index-DsucS6KP.js`）：
+
+```js
+E = new URLSearchParams(location.search).get("window")==="wallpaper" ? "wallpaper" : "main";
+m(E==="wallpaper" ? ()=>import("./wallpaper-B4lOsXk9.js") : ()=>import("./app-B6hHpF5v.js").then(i=>i.ek),
+  __vite__mapDeps([6,1,2,3,7]));   // 只有 app 分支的 deps；5 = wallpaper-*.css 从未出现
+```
+
+**缺陷与平台无关，但只在平铺样式下显形**，这是它一直没被发现的原因。丢掉的那份 CSS 里有
+`.wallpaper-tile{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none}`，而平铺层只有 `tile` 样式才挂：
+本机 Windows 的 `wallpaperTargets.multiple.style.window` 正是 `tile`，平铺层没有绝对定位便塌掉，露出 CEF 的白底
+（`index.html` 给 `html` / `body` 的内联 `background: transparent`）；用户把样式改成「填充」后壁纸立刻正常。
+同一时期 Linux 的 4.7.0 产物（`J:\cm\code\kabegame\dist-kabegame`，11-22 19:55，deb 11-22 20:05）deps 同样是
+`[6,1,2,3,7]`、同样没有下标 5，两边的 `wallpaper-Dz-XPeoo.css` 与 `app-CEdDajpZ.css` 连 hash 都相同，但那台机器的样式是
+`fill`（`wallpaperMode = plasma-plugin`），所以看得见壁纸。
+
+**填充样式下虽然看得见，CSS 一样是缺的**，这些都处于失效状态，只是本次没撞上：`.wallpaper-layer` 的
+`isolation: isolate`（`PP7 图片淡入` 那条修的就是它，缺了淡入会变成结束时跳一下）、三种过渡的 `transition` 规则、
+`html / body / #app` 的尺寸与 `overflow: hidden`。两台机器的过渡都设成 `none`，所以没显出来。
+
+回归自 `186ccdbd`（2026-10-26「ref: stand alone wallpaper html removed」）：在那之前壁纸窗口是独立的 `wallpaper.html`
+入口，CSS 由 Vite 直接 `<link>` 进那个 HTML，不走 preload deps。dev 不受影响，Vite dev server 的 CSS 由 JS 注入 `<style>`。
+
+改法：`main.ts` 的分发改成 `async function boot()`，壁纸分支提前 `return`，两个分支不再同形。写法上的约束已写进
+`main.ts` 的注释 —— 日后把它「简化」回 if / else 各一句 `void import(...)` 会静默复发。
+
+> 排查时的两处误判，记下来免得重犯：一是把日志里 `4500×1913` 的场景画布当成布局塌陷的旁证，其实那是
+> `tile` 按场景分辨率画再平铺的**正常行为**（非 tile 才跟窗口走，Linux 那边是 3840×2161）；二是先入为主地认为
+> 「其它平台看得见壁纸 ⇒ 那些是旧构建」，实际 Linux 跑的就是 4.7.0，差别在壁纸样式而不在版本。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | WC1 产物 deps 分家 | 本机 Windows | `deno task build-kabegame`，读 `dist-kabegame/assets/index-*.js` 的 `__vite__mapDeps` 与两个分支的调用 | 壁纸分支的 deps 含 `wallpaper-*.css`；主窗口分支不变 | 2026-11-23 Claude：wallpaper `[0,1,2,3,4,5]`（5 = `wallpaper-Dz-XPeoo.css`、3 = `frameMonitor-*.css`），main `[6,1,2,3,7]`；改之前两分支共用 `[6,1,2,3,7]` |
+| [x] | WC2 类型检查 | 本机 Windows | `deno task check -c kabegame` | 通过 | 2026-11-23 Claude |
+| [x] | WC3 缺陷与平台无关 | Linux 产物 | 读那边 `dist-kabegame/assets/index-*.js` 的 deps | 同样是 `[6,1,2,3,7]`、同样缺 `wallpaper-*.css` | 2026-11-23 Claude：确认；该机样式为 `fill` 故未显形 |
+| [ ] | WC4 平铺样式（关键用例） | Windows 生产版 | 重新出 NSIS 包，窗口模式 + 样式「平铺」 | 桌面显示平铺的壁纸，不再是一片白 | 要重新构建，本次没做 |
+| [ ] | WC5 填充样式不回归 | Windows 生产版 | 同包，样式切「填充」 | 与修复前一样正常 | |
+| [ ] | WC6 过渡动画 | Windows / Linux 生产版 | 过渡设「淡入」「缩放」，切图片壁纸 | 新图从过渡开始就逐渐出现（`isolation: isolate` 回来了），不是结束时跳出来 | 修复前应为跳变，可作为 CSS 到位的旁证 |
+| [ ] | WC7 其它平台 | macOS / Linux 生产版 | 同 WC4、WC5 | 同上（同一份产物，预期同样修好） | |
+| [ ] | WC8 dev 不回归 | 本机，dev | `deno task dev -c kabegame`，开窗口壁纸 | 壁纸照常显示，主窗口照常 | |
+| [ ] | WC9 主窗口不回归 | Windows 生产版 | 开主界面各页面 | 样式与分包和改前一致（主分支 deps 未变） | |
+
 ## 打包不再收集 `dxil.dll`（CEF 156）
 
 2026-11-23。CEF 156（Chromium 156.0.8078.96）不再分发 `dxil.dll`（上游 `a26ddfd27`「win: dxil.dll is no longer distributed」），Windows 出货构建在收集 CEF 运行时时报缺它。`WINDOWS_CEF_RUNTIME_FILES` 去掉这一项。顺带推翻了 `.claude/plans/wpe-import/3-scene/phase-compile-cache.md` 里「缺 `dxil.dll` 让 Dawn 退回 FXC」的归因：Dawn 与 DXC 的整条链路都不碰它（那条笔记已更正）。
