@@ -10,7 +10,10 @@
  *      → bin/{platform}/{arch}/FFmpeg-build/install/
  *   3. Android 固定用 platform=android、arch=arm64；桌面端按宿主平台与架构隔离。
  * Unix 安装静态库；Windows 在 MSYS2/MinGW 中安装 libav* DLL，再用 gendef + MSVC
- * lib.exe 生成导入库。x264 静态嵌入 libavcodec，不依赖系统 libx264。
+ * lib.exe 生成导入库。x264 静态嵌入 libavcodec，不依赖系统 libx264 —— 三平台都由校验
+ * 把守：Linux 是 validateLinuxStaticLink（查 .pc 的静态链接信息），Windows 是
+ * validateWindowsX264PkgConfig（configure 之前查 pkg-config 解析到谁）
+ * 加 validateWindowsNoX264Dll（构建之后查产物 PE 导入表）。
  *
  * 调用：
  *   deno task build:ffmpeg
@@ -33,6 +36,14 @@
  * PartitionAlloc 无法满足大对齐请求。macOS 必须使用 Xcode 的 `cc` shim，避免 PATH 中
  * Android NDK 的 clang/ld 劫持后报 `ld: library 'System' not found`。Windows autotools
  * 必须留在 MSYS2 bash 内运行，原生 lib.exe 则只接收 Windows 路径。
+ *
+ * Windows 还有一个两层叠加的坑（4.7.0 的 libx264-165.dll 事故）：PKG_CONFIG_PATH 既会被
+ * MSYS2 的 /etc/profile 无条件重写（所有 bash 调用都用 `-lc`，要靠 login shell 拿到
+ * MINGW64 的工具链），经 env 传入的值活不到 pkg-config；就算活下来，MSYS 风格路径
+ * （`/d/…`）对原生 pkgconf 也无效，会被静默忽略并回落到它的内置默认搜索路径。两者任一
+ * 成立，configure 就会选中系统的 mingw-w64-x86_64-x264 而非本仓自编的静态版。所以
+ * PKG_CONFIG_PATH 走 pkgConfigPath()（Windows 风格正斜杠、`;` 分隔）并由
+ * MsysBridge.exportPrelude 在 script 内 profile 之后重新 export。
  */
 
 import fs from "node:fs";
@@ -201,6 +212,22 @@ class MsysBridge {
     return capture(this.cygpath, ["-w", msysPath]);
   }
 
+  /**
+   * MSYS2 的 `/etc/profile` 会无条件重写这几个变量（MINGW64 分支见其第 53 行），而本脚本
+   * 所有 bash 调用都用 `-lc`（login shell —— 要靠它拿到 MINGW64 的 PATH 与工具链），于是
+   * 经 env 传进来的值会被 profile 覆盖：PKG_CONFIG_PATH 会变成 `/mingw64/lib/pkgconfig`，
+   * 而原生 pkgconf 不认这种 MSYS 路径，只能回落到自己的内置默认搜索路径，于是命中系统
+   * 的 mingw-w64-x86_64-x264 而不是本仓自编的静态 x264。
+   * 所以必须在 profile 跑完之后、目标命令之前，于 script 内重新 export 一遍。
+   */
+  private static readonly PROFILE_OVERRIDDEN = ["PKG_CONFIG_PATH"];
+
+  private exportPrelude(env: NodeJS.ProcessEnv): string[] {
+    return MsysBridge.PROFILE_OVERRIDDEN
+      .filter((name) => env[name])
+      .map((name) => `export ${name}=${shellQuote(env[name]!)}`);
+  }
+
   commandExists(command: string, env: NodeJS.ProcessEnv): boolean {
     const result = spawnSync(
       this.bash,
@@ -226,6 +253,30 @@ class MsysBridge {
       : undefined;
   }
 
+  /**
+   * 在 MSYS2 bash 里跑一条命令并捕获 stdout。失败返回 undefined（交给调用方决定是
+   * die 还是降级），因此不复用会直接 die 的顶层 `capture`。
+   */
+  captureRun(
+    command: string,
+    args: string[],
+    env: NodeJS.ProcessEnv,
+  ): string | undefined {
+    const script = [
+      ...this.exportPrelude(env),
+      `exec ${[command, ...args].map(shellQuote).join(" ")}`,
+    ].join(" && ");
+    const result = spawnSync(this.bash, ["-lc", script], {
+      env,
+      shell: false,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return !result.error && result.status === 0
+      ? result.stdout.trim()
+      : undefined;
+  }
+
   run(
     command: string,
     args: string[],
@@ -234,6 +285,7 @@ class MsysBridge {
     const cwd = this.toMsys(options.cwd);
     const executable = path.isAbsolute(command) ? this.toMsys(command) : command;
     const script = [
+      ...this.exportPrelude(options.env),
       `cd ${shellQuote(cwd)}`,
       `exec ${[executable, ...args].map(shellQuote).join(" ")}`,
     ].join(" && ");
@@ -474,21 +526,85 @@ function buildX264(ctx: BuildContext): void {
   console.log(`x264 已安装到: ${ctx.x264InstallDir}`);
 }
 
+/**
+ * PKG_CONFIG_PATH 的条目在 Windows 上必须是 Windows 风格的正斜杠路径。
+ *
+ * MSYS2 的 `/mingw64/bin/pkg-config`（configure 实际调用的那个）是原生 Win32 程序，
+ * 不认 MSYS 虚拟路径：`/d/Codes/...` 这样的条目会被静默忽略，pkgconf 随后回落到自己
+ * 内置的默认搜索路径 `/mingw64/lib/pkgconfig`，于是命中系统包 mingw-w64-x86_64-x264。
+ * 那份 `.pc` 带 `-DX264_API_IMPORTS`（把 x264 API 声明成 `__declspec(dllimport)`），
+ * `-L/mingw64/lib` 里 `libx264.dll.a` 又排在 `libx264.a` 之前，结果 x264 被动态链接进
+ * avcodec DLL，产物多出一条 `libx264-165.dll` 的 load-time 依赖 —— 它不随安装包分发，
+ * 最终用户启动即失败。
+ *
+ * 分隔符同理必须用 `;`：盘符自带冒号，用 `:` 会把 `D:/...` 切成 `D` 和 `/...`。
+ *
+ * 环境变量不像命令行参数那样受 MSYS2 的 POSIX→Win32 自动转换照顾（所以 gendef /
+ * objdump 传 `toMsys()` 路径照样能用，PKG_CONFIG_PATH 却不行）。
+ */
+function pkgConfigPath(windowsPath: string): string {
+  return windowsPath.split(path.sep).join("/");
+}
+
 function configurePkgConfig(ctx: BuildContext): string[] {
   const paths: string[] = [];
   if (ctx.msys) {
+    // 自编 x264 排在最前，压过任何系统版本。
+    paths.push(pkgConfigPath(path.join(ctx.x264InstallDir, "lib", "pkgconfig")));
     const mingwPkgConfig = ctx.msys.toWindows("/mingw64/lib/pkgconfig");
-    if (fs.existsSync(mingwPkgConfig)) paths.push("/mingw64/lib/pkgconfig");
-    paths.unshift(ctx.msys.toMsys(path.join(ctx.x264InstallDir, "lib", "pkgconfig")));
+    if (fs.existsSync(mingwPkgConfig)) {
+      paths.push(pkgConfigPath(mingwPkgConfig));
+    }
   } else {
     paths.push(path.join(ctx.x264InstallDir, "lib", "pkgconfig"));
   }
   if (ctx.env.PKG_CONFIG_PATH) paths.push(ctx.env.PKG_CONFIG_PATH);
-  ctx.env.PKG_CONFIG_PATH = paths.join(ctx.msys ? ":" : path.delimiter);
+  ctx.env.PKG_CONFIG_PATH = paths.join(ctx.msys ? ";" : path.delimiter);
 
   if (!ctx.msys) return [];
   const executable = ctx.msys.findCommand("pkg-config", ctx.env);
   return executable ? [`--pkg-config=${executable}`] : [];
+}
+
+/**
+ * Windows 前置校验：确认 configure 将要用的那个 pkg-config 解析到的是本仓自编的静态
+ * x264，而不是 MSYS2 的系统包。两个指纹：
+ *   - `-L` 指向 `x264-build/install/lib`（那里只有 `libx264.a`，ld 只能静态链接）；
+ *   - 不出现 `-DX264_API_IMPORTS`。
+ * 放在 configure 之前，是为了把失败挡在十几分钟的编译之外。
+ */
+function validateWindowsX264PkgConfig(ctx: BuildContext): void {
+  if (!ctx.msys) return;
+  // 必须和 configure 用同一个 pkg-config：configurePkgConfig() 传给 configure 的是
+  // findCommand 解析出的绝对路径（MINGW64 下为 /mingw64/bin/pkg-config），这里照取，
+  // 免得出现「校验了一个、configure 用了另一个」。
+  const pkgConfig = ctx.msys.findCommand("pkg-config", ctx.env) ?? "pkg-config";
+  const flags = ctx.msys.captureRun(
+    pkgConfig,
+    ["--cflags", "--libs", "x264"],
+    ctx.env,
+  );
+  if (flags === undefined) {
+    die(
+      "pkg-config 解析 x264 失败。请先不带 --skip-x264 完整运行一次 deno task build:ffmpeg，" +
+        `并确认 ${path.join(ctx.x264InstallDir, "lib", "pkgconfig", "x264.pc")} 存在。`,
+    );
+  }
+  const expected = pkgConfigPath(path.join(ctx.x264InstallDir, "lib"));
+  const resolvedOurs = flags.toLowerCase().includes(expected.toLowerCase());
+  if (!resolvedOurs || flags.includes("X264_API_IMPORTS")) {
+    die(
+      [
+        "pkg-config 解析到的不是本仓自编的静态 x264：",
+        `  实际输出: ${flags}`,
+        `  期望 -L 指向: ${expected}`,
+        "继续构建会把 x264 动态链接进 avcodec DLL，产物依赖 MSYS2 的 libx264-*.dll；",
+        "该 DLL 不随安装包分发，最终用户启动即失败。",
+        `  当前 PKG_CONFIG_PATH=${ctx.env.PKG_CONFIG_PATH}`,
+      ].join("\n"),
+    );
+  }
+  console.log(`x264 pkg-config 校验通过: 静态，来自 ${expected}（${pkgConfig}）`);
 }
 
 const FFMPEG_FLAGS = [
@@ -599,6 +715,7 @@ function buildFfmpeg(ctx: BuildContext): void {
   console.log("=== 构建 FFmpeg ===");
   fs.mkdirSync(ctx.buildDir, { recursive: true });
   const configureExtra = configurePkgConfig(ctx);
+  validateWindowsX264PkgConfig(ctx);
   const linkFlags = ctx.msys
     ? ["--enable-shared", "--disable-static"]
     : ["--enable-static", "--disable-shared", "--enable-pic"];
@@ -741,6 +858,50 @@ function generateWindowsImportLibraries(ctx: BuildContext): void {
   );
 }
 
+/**
+ * Windows 后置校验：直接读产物的 PE 导入表，确认 x264 真的静态嵌进去了。
+ * 前置的 pkg-config 校验管「输入对不对」，这里管「产物到底成了什么」——这个回归
+ * 曾经一路漏到发版，就是因为 Windows 分支缺少任何等价于 validateLinuxStaticLink 的检查。
+ * objdump 随 MinGW binutils 一起装（gcc 的依赖），缺失时只告警、不阻断构建。
+ */
+function validateWindowsNoX264Dll(ctx: BuildContext): void {
+  const binDir = path.join(ctx.installDir, "bin");
+  const dlls = fs.existsSync(binDir)
+    ? fs.readdirSync(binDir).filter((name) => /\.dll$/i.test(name))
+    : [];
+  if (dlls.length === 0) die(`未找到 libav* DLL: ${binDir}/*.dll`);
+  if (!ctx.msys!.commandExists("objdump", ctx.env)) {
+    console.warn(
+      "警告: 未找到 objdump，跳过产物导入表校验（无法确认 x264 已静态嵌入）。" +
+        "可在 MSYS2 执行: pacman -S mingw-w64-x86_64-binutils",
+    );
+    return;
+  }
+  const offenders: string[] = [];
+  for (const name of dlls) {
+    const dump = ctx.msys!.captureRun(
+      "objdump",
+      ["-p", ctx.msys!.toMsys(path.join(binDir, name))],
+      ctx.env,
+    );
+    if (dump === undefined) continue;
+    const imports = [...dump.matchAll(/DLL Name:\s*(\S+)/g)].map((m) => m[1]);
+    const bad = imports.filter((dep) => /^libx264/i.test(dep));
+    if (bad.length > 0) offenders.push(`${name} -> ${bad.join(", ")}`);
+  }
+  if (offenders.length > 0) {
+    die(
+      [
+        "产物把 x264 链成了动态依赖（应当静态嵌入）：",
+        ...offenders.map((line) => `  ${line}`),
+        "该 DLL 不随安装包分发，最终用户启动即失败。",
+        `请删掉 ${ctx.buildDir} 后重新完整构建。`,
+      ].join("\n"),
+    );
+  }
+  console.log("产物导入表校验通过: 未依赖 libx264-*.dll");
+}
+
 function validateAndFinish(ctx: BuildContext): void {
   const codecPc = path.join(ctx.installDir, "lib", "pkgconfig", "libavcodec.pc");
   if (!fs.existsSync(codecPc)) die(`未找到 libav* 安装产物: ${codecPc}`);
@@ -748,6 +909,7 @@ function validateAndFinish(ctx: BuildContext): void {
   removeAvdeviceStaticFiles(ctx);
 
   if (ctx.msys) {
+    validateWindowsNoX264Dll(ctx);
     generateWindowsImportLibraries(ctx);
     return;
   }

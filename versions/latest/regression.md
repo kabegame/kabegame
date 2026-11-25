@@ -1,5 +1,108 @@
 # v4.7.0 regression
 
+## Windows 产物把 x264 链成动态依赖（安装版启动即报缺 `libx264-165.dll`）
+
+2026-11-25 Windows。4.7.0 的 Windows 安装版在最终用户机器上启动即失败，报找不到 `libx264-165.dll`。
+开发机一直正常：MSYS2 的 `mingw64/bin` 在系统 PATH 里，`mode-plugin.ts` 另把 FFmpeg 的 `install/bin` 也前置进 PATH。
+
+产物确实把 x264 甩成了运行时依赖：
+
+```
+objdump -p bin/windows/x86_64/FFmpeg-build/install/bin/avcodec-62.dll
+  DLL Name: KERNEL32.dll
+  DLL Name: msvcrt.dll
+  DLL Name: ole32.dll
+  DLL Name: libx264-165.dll      ← 应当静态嵌入
+  DLL Name: avutil-60.dll
+  DLL Name: swresample-6.dll
+```
+
+随包分发的只有 6 个 `av*` / `sw*` DLL（`os-plugin.ts` 的 `WINDOWS_FFMPEG_DLLS_EXPECTED`），`libx264-165.dll`
+不在其中，它只来自构建机 MSYS2 的 `mingw-w64-x86_64-x264`。`libav*` 是 load-time 链接，所以是启动即失败，
+不是用到视频转码才失败。
+
+链进去的是**系统包的 x264**，不是本仓自编的那个。指纹在 `ffbuild/config.mak:54`：
+
+```
+CFLAGS= ... -DX264_API_IMPORTS ...
+```
+
+`X264_API_IMPORTS` 让 `x264.h` 把 API 声明成 `__declspec(dllimport)`，它只出现在系统包的 `.pc` 里：
+
+| | Cflags | Libs |
+| --- | --- | --- |
+| `/mingw64/lib/pkgconfig/x264.pc`（版本 `0.165.3222M`） | `-I${includedir} **-DX264_API_IMPORTS**` | `-L${libdir} -lx264` |
+| `bin/windows/x86_64/x264-build/install/lib/pkgconfig/x264.pc`（自编，`--enable-static`） | `-I${prefix}/include` | `-L${exec_prefix}/lib -lx264` |
+
+自编那份的 `install/lib` 里只有 `libx264.a`，ld 只能静态链接；`/mingw64/lib` 里 `libx264.dll.a` 排在
+`libx264.a` 之前，于是动态链接。版本号也对得上：`0.165.3222M` → `libx264-165.dll`。
+
+### 根因是两层叠加，`configurePkgConfig` 原来一层都没防住
+
+脚本本来就把自编的 pkgconfig 目录放在 `PKG_CONFIG_PATH` 最前（`paths.unshift(...)`，4.7.0 之前的
+`build-ffmpeg.sh` 第 298 行同理），顺序没错，但那个值根本没活到 pkg-config 手里：
+
+1. **被 login shell 重写。** 本脚本所有 bash 调用都用 `-lc`（要靠 login shell 拿到 MINGW64 的 PATH 与工具链），
+   而 MSYS2 的 `/etc/profile:53` 在 MINGW64 分支里无条件赋值
+   `PKG_CONFIG_PATH="${MINGW_MOUNT_POINT}/lib/pkgconfig:${MINGW_MOUNT_POINT}/share/pkgconfig"`（第 141 行 export）。
+   经 env 传入的值被整个覆盖。命令行参数不受影响（MSYS2 对参数做 POSIX→Win32 自动转换），
+   所以 `gendef` / `objdump` 传 `toMsys()` 路径照样能用，环境变量却没这个待遇 —— 这个不对称是坑的源头。
+2. **MSYS 风格路径对原生 pkgconf 无效。** configure 用的是 `--pkg-config=/mingw64/bin/pkg-config`，
+   原生 Win32 程序，不认 `/d/Codes/...`：整条被静默忽略，pkgconf 随后回落到自己的内置默认搜索路径
+   `/mingw64/lib/pkgconfig`，命中系统包。`toMsys()` 产出的正是这种路径。
+
+三组实测（`MSYSTEM=MINGW64`，`bash -lc`，和构建时同一条链路）：
+
+| 做法 | `pkg-config --cflags --libs x264` |
+| --- | --- |
+| 0）只看 profile 留下什么 | `PKG_CONFIG_PATH=/mingw64/lib/pkgconfig:/mingw64/share/pkgconfig` |
+| 1）仅经 env 传入（+ Windows 风格路径） | `-DX264_API_IMPORTS -lx264` ← 仍是系统包，env 被覆盖 |
+| 2）script 内 profile 之后 export（+ Windows 风格路径） | `-Id:/Codes/.../install/include -Ld:/Codes/.../install/lib -lx264` ← 正确 |
+
+第 1 行说明只修路径风格不够；两层都要治。
+
+### 修复
+
+- `pkgConfigPath()`：`PKG_CONFIG_PATH` 的条目改成 Windows 风格正斜杠（`split(path.sep).join("/")`，
+  不写反斜杠字面量），分隔符从 `:` 改成 `;` —— 盘符自带冒号，`:` 会把 `D:/...` 切成 `D` 和 `/...`。
+- `MsysBridge.exportPrelude()`：`run()` 与 `captureRun()` 在 script 开头、profile 之后重新
+  `export PKG_CONFIG_PATH=<shellQuote>`。表 `PROFILE_OVERRIDDEN` 目前只有这一个变量，留着扩展。
+- `validateWindowsX264PkgConfig()`：configure **之前**解析一次，断言 `-L` 指向 `x264-build/install/lib`
+  且不含 `-DX264_API_IMPORTS`，否则 `die` 并打印实际输出与当前 `PKG_CONFIG_PATH`。把失败挡在十几分钟
+  编译之外。用的 pkg-config 取自 `findCommand()`，和 `configurePkgConfig()` 传给
+  `--pkg-config=` 的是同一个绝对路径（MINGW64 下为 `/mingw64/bin/pkg-config`），免得校验了一个、
+  configure 用了另一个；校验通过的日志会把它打出来。
+
+`export` 只需做一次：它让变量进入**环境**，`exec configure` 继承，configure 内部再
+fork/exec `/mingw64/bin/pkg-config`（`config.log:17500` 实录）时又一次继承，不再经 login shell。
+- `validateWindowsNoX264Dll()`：构建**之后**用 `objdump -p` 读 `install/bin/*.dll` 的 PE 导入表，
+  出现 `libx264*` 即 `die`。objdump 随 MinGW binutils 装（gcc 的依赖），缺失时只告警。
+
+**这个回归能一路漏到发版，直接原因是 Windows 分支没有任何等价于 `validateLinuxStaticLink()` 的检查**
+（后者第一行就 `if (BUILD_PLATFORM !== "linux") return`）。脚本头注释和
+`cocs/build/PLATFORM_SHARED_LIBS.md` 都白纸黑字写着「x264 静态嵌入 avcodec DLL」，但从未被验证过。
+两道新校验补上了这一环，文档也改成明确写出「这条是由校验保证的，不是自然成立的」。
+
+Linux / macOS / Android 不受影响：非 msys 分支用原生路径与 `path.delimiter`，不经 login shell；
+Linux 另有 `validateLinuxStaticLink()`，Android 另传 `--pkg-config-flags=--static`。
+
+### 真机验证
+
+- `deno check scripts/build-ffmpeg.ts` 通过。
+- 带 `MSYSTEM=MINGW64` 真跑 `deno run -A scripts/build-ffmpeg.ts --skip-x264`，前置校验在 configure
+  之前输出「x264 pkg-config 校验通过: 静态，来自 D:/Codes/kabegame/bin/windows/x86_64/x264-build/install/lib」。
+- 同一次运行里 configure 完整跑完并重写了 `ffbuild/config.mak`，是整条链（`bash -lc` → `export` →
+  configure → 它自己 fork 的 pkg-config）打通的实证，比手工模拟强：
+
+  | | 修复前 | 修复后 |
+  | --- | --- | --- |
+  | `CFLAGS` | `… -DX264_API_IMPORTS …` | `… -ID:/Codes/.../x264-build/install/include …`（无该宏） |
+  | `EXTRALIBS-avcodec` | `-lm -latomic -lx264 -lole32 -luser32`（裸 `-lx264`，无 `-L`，于是落到 `/mingw64/lib`） | `-lm -latomic -LD:/Codes/.../x264-build/install/lib -lx264 -lole32 -luser32` |
+  | configure 看到的 `PKG_CONFIG_PATH`（`config.log:9949`） | 被 profile 重写成 `/mingw64/lib/pkgconfig:…` | `D:/Codes/.../install/lib/pkgconfig;D:/Programs/MSYS2/mingw64/lib/pkgconfig;…` |
+
+- 待勾选（需关掉 dev app 释放 DLL 占用后完整重编）：`install/bin/avcodec-62.dll` 的导入表不再出现
+  `libx264-165.dll`、后置校验输出「产物导入表校验通过」、重新出包后在没有 MSYS2 的机器上启动正常。
+
 ## 壁纸窗口在生产构建里拿不到自己的 CSS（平铺样式下白屏）
 
 2026-11-23 Windows。4.7.0 的 Windows 安装版切到窗口壁纸模式后桌面一片空白。查下来壁纸窗口本身是好的：它已经挂进
@@ -21,6 +124,16 @@ m(E==="wallpaper" ? ()=>import("./wallpaper-B4lOsXk9.js") : ()=>import("./app-B6
 `.wallpaper-tile{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none}`，而平铺层只有 `tile` 样式才挂：
 本机 Windows 的 `wallpaperTargets.multiple.style.window` 正是 `tile`，平铺层没有绝对定位便塌掉，露出 CEF 的白底
 （`index.html` 给 `html` / `body` 的内联 `background: transparent`）；用户把样式改成「填充」后壁纸立刻正常。
+
+塌陷有个可量化的旁证 —— 日志里壁纸窗口的场景渲染目标，同一张壁纸（55563）同样是 `tile`：
+
+| | 场景渲染目标 | 含义 |
+| --- | --- | --- |
+| 修复前 02:53:37 | `4500×1913` | 等于该场景的固有分辨率（`images.width/height` 实查），容器失去约束后按内容撑开 |
+| 修复后 03:37:50 | `3840×2160` | 等于画布（屏幕）尺寸 |
+
+`apps/wpe-scene/src/render/layout.ts:800` 里 `tile` 取的本来就是 `canvasWidth` / `canvasHeight`，所以修复后的
+3840×2160 才是该有的值，修复前那个数字是塌陷的结果而非 `tile` 的正常行为。
 同一时期 Linux 的 4.7.0 产物（`J:\cm\code\kabegame\dist-kabegame`，11-22 19:55，deb 11-22 20:05）deps 同样是
 `[6,1,2,3,7]`、同样没有下标 5，两边的 `wallpaper-Dz-XPeoo.css` 与 `app-CEdDajpZ.css` 连 hash 都相同，但那台机器的样式是
 `fill`（`wallpaperMode = plasma-plugin`），所以看得见壁纸。
@@ -35,16 +148,15 @@ m(E==="wallpaper" ? ()=>import("./wallpaper-B4lOsXk9.js") : ()=>import("./app-B6
 改法：`main.ts` 的分发改成 `async function boot()`，壁纸分支提前 `return`，两个分支不再同形。写法上的约束已写进
 `main.ts` 的注释 —— 日后把它「简化」回 if / else 各一句 `void import(...)` 会静默复发。
 
-> 排查时的两处误判，记下来免得重犯：一是把日志里 `4500×1913` 的场景画布当成布局塌陷的旁证，其实那是
-> `tile` 按场景分辨率画再平铺的**正常行为**（非 tile 才跟窗口走，Linux 那边是 3840×2161）；二是先入为主地认为
-> 「其它平台看得见壁纸 ⇒ 那些是旧构建」，实际 Linux 跑的就是 4.7.0，差别在壁纸样式而不在版本。
+> 排查时的一处误判，记下来免得重犯：先入为主地认为「其它平台看得见壁纸 ⇒ 那些是旧构建」，
+> 实际 Linux 跑的就是 4.7.0（deb 11-22 20:05），产物 deps 与 Windows 逐字相同，差别在壁纸样式而不在版本。
 
 | 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | [x] | WC1 产物 deps 分家 | 本机 Windows | `deno task build-kabegame`，读 `dist-kabegame/assets/index-*.js` 的 `__vite__mapDeps` 与两个分支的调用 | 壁纸分支的 deps 含 `wallpaper-*.css`；主窗口分支不变 | 2026-11-23 Claude：wallpaper `[0,1,2,3,4,5]`（5 = `wallpaper-Dz-XPeoo.css`、3 = `frameMonitor-*.css`），main `[6,1,2,3,7]`；改之前两分支共用 `[6,1,2,3,7]` |
 | [x] | WC2 类型检查 | 本机 Windows | `deno task check -c kabegame` | 通过 | 2026-11-23 Claude |
 | [x] | WC3 缺陷与平台无关 | Linux 产物 | 读那边 `dist-kabegame/assets/index-*.js` 的 deps | 同样是 `[6,1,2,3,7]`、同样缺 `wallpaper-*.css` | 2026-11-23 Claude：确认；该机样式为 `fill` 故未显形 |
-| [ ] | WC4 平铺样式（关键用例） | Windows 生产版 | 重新出 NSIS 包，窗口模式 + 样式「平铺」 | 桌面显示平铺的壁纸，不再是一片白 | 要重新构建，本次没做 |
+| [x] | WC4 平铺样式（关键用例） | Windows 生产版 | 重新出 NSIS 包，窗口模式 + 样式「平铺」 | 桌面显示平铺的壁纸，不再是一片白 | 2026-11-23 用户：通过。日志旁证：同一张壁纸的场景目标由 `4500×1913` 变回 `3840×2160` |
 | [ ] | WC5 填充样式不回归 | Windows 生产版 | 同包，样式切「填充」 | 与修复前一样正常 | |
 | [ ] | WC6 过渡动画 | Windows / Linux 生产版 | 过渡设「淡入」「缩放」，切图片壁纸 | 新图从过渡开始就逐渐出现（`isolation: isolate` 回来了），不是结束时跳出来 | 修复前应为跳变，可作为 CSS 到位的旁证 |
 | [ ] | WC7 其它平台 | macOS / Linux 生产版 | 同 WC4、WC5 | 同上（同一份产物，预期同样修好） | |
