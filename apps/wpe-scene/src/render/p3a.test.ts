@@ -496,6 +496,7 @@ describe("可见性、泛光与加载期间增量", () => {
       texts: new Set(),
       rates: new Set(),
       userTextures: new Set(),
+      textureVariants: new Set(),
       passStates: new Set(),
     });
     state.write({ property: "glow", target: { kind: "bloom", field: "hdrStrength" } }, 5);
@@ -545,6 +546,7 @@ describe("可见性、泛光与加载期间增量", () => {
         texts: new Set(),
         rates: new Set(),
         userTextures: new Set(),
+        textureVariants: new Set(),
         passStates: new Set(),
       });
     });

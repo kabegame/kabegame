@@ -5,11 +5,14 @@
  * 结清（P6b 1e-3）：探针写进状态的文本字段（`scriptValues`）在 `sync` 里按重排器重排；缺字体时重排器保留旧排版、后台读字体，宿主靠帧循环
  * 下一帧补上，探针没有帧外的补画，读回帧就会画旧文字。所以回放之前 `settle`：`sync` 一次，有字体在读就等读完（`SceneTexts.idle()`，
  * 读完时 `onReady` 已记下那一层），把记下的层重新标脏（`touchText`，同宿主的 `onTextReady`）再 `sync`，直到没有在读的字体。
+ *
+ * 系统字体：同宿主，按 `wpe_scene_target` 的 `systemFonts` 表读（dev 插件转交，`fonts`）；没给表时按 `fontsDir`、再缺省按
+ * `C:\Windows\Fonts` 拼（Node 单测）。以前探针只收 `sceneAssets`，Linux / macOS 上 `systemfont_*` 与回退链的系统字体全都读不到。
  */
 import type { SceneBundle } from "../compile/bundle";
 import type { SceneReader } from "../compile/fs";
 import type { SceneState } from "../render/state";
-import { MAX_FONT_ROUNDS, SceneTexts, type TextRelayouter } from "../text/host";
+import { MAX_FONT_ROUNDS, SceneTexts, type TextFontSources, type TextRelayouter } from "../text/host";
 import type { TextLayout } from "../text/layout";
 
 /** `settle` 要的场景：只调 `sync`（`GpuScene` 满足）。泛型让单测传假的状态。 */
@@ -63,6 +66,7 @@ export async function prepareProbeTexts(
   bundle: Pick<SceneBundle, "layers">,
   reader: SceneReader,
   sceneAssets: readonly string[],
+  fonts: Pick<TextFontSources, "systemFonts" | "fontsDir"> = {},
 ): Promise<ProbeTexts> {
   if (!bundle.layers.some((layer) => layer.text)) {
     return { texts: undefined, relayout: undefined, settle: async () => 0, dispose: () => {} };
@@ -71,7 +75,7 @@ export async function prepareProbeTexts(
   const ready = new Set<number>();
   const owner = new SceneTexts({ reader, onReady: (object) => ready.add(object) });
   try {
-    const texts = (await owner.prepare(bundle, { sceneAssets })) ?? undefined;
+    const texts = (await owner.prepare(bundle, { sceneAssets, ...fonts })) ?? undefined;
     return {
       texts,
       relayout: owner.relayouter() ?? undefined,

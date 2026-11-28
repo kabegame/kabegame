@@ -22,6 +22,7 @@ import {
   wpeConfigPath,
   wpeLevelOf,
   wpePostprocessingOf,
+  wpeSettingsReader,
 } from "./postprocess";
 import { parseTex } from "./tex";
 import { Wpesl2wgsl, type TranslateResult } from "../wpesl2wgsl";
@@ -125,6 +126,34 @@ describe("场景后处理档位", () => {
     const reader = memoryReader({ "B:\\wpe\\config.json": config("ultra") });
     expect(await readWpePostprocessing(reader, ["A:\\wpe\\assets", "B:\\wpe\\assets"])).toBe("ultra");
     expect(await readWpePostprocessing(reader, [])).toBeNull();
+  });
+  it("wpeSettingsReader：同一次编译里 config.json 只读一次（读不到也记住），别的路径照常每次读", async () => {
+    const calls: string[] = [];
+    const base: SceneReader = {
+      async readWhole(path) {
+        calls.push(path);
+        if (path === "B:\\wpe\\config.json") return new TextEncoder().encode(config("ultra"));
+        throw new TypeError("Failed to fetch");
+      },
+      async readRange(path) {
+        calls.push(`range ${path}`);
+        return new Uint8Array(1);
+      },
+    };
+    const settings = wpeSettingsReader(base);
+    const assets = ["A:\\wpe\\assets", "B:\\wpe\\assets"];
+    expect(await readWpePostprocessing(settings, assets)).toBe("ultra");
+    expect(await readWpePostprocessing(settings, assets)).toBe("ultra");
+    await settings.readWhole("B:\\wpe\\other.json").catch(() => null);
+    await settings.readWhole("B:\\wpe\\other.json").catch(() => null);
+    await settings.readRange("B:\\wpe\\config.json", 0, 1);
+    expect(calls).toEqual([
+      "A:\\wpe\\config.json",
+      "B:\\wpe\\config.json",
+      "B:\\wpe\\other.json",
+      "B:\\wpe\\other.json",
+      "range B:\\wpe\\config.json",
+    ]);
   });
 });
 

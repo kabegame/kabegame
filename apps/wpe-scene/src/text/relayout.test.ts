@@ -16,10 +16,10 @@ import { PIXEL_MODE_GRAY, Wpefont } from "../wpefont";
 import { GlyphAtlas, type AtlasGlyph } from "./atlas";
 import { SceneTexts } from "./host";
 import { releaseTextLayout, retainTextLayout, TEXT_DEFAULTS, type TextFields, type TextLayout } from "./layout";
+import { testFontsDir } from "./testFonts";
 
 const WASM = fileURLToPath(new URL("../wpefont/wpefont.wasm", import.meta.url));
 const root = process.env.KABEGAME_WPE_ROOT;
-const fontsDir = join(process.env.WINDIR ?? "C:\\Windows", "Fonts");
 
 /** 一份只有引用表的排版（不排字，只测引用计数）。 */
 function layoutWith(glyphs: AtlasGlyph[]): TextLayout {
@@ -141,7 +141,8 @@ describe.skipIf(!existsSync(WASM) || !root)("SceneTexts 的重排器（P6b 1e，
   let module: Promise<WebAssembly.Module> | null = null;
   const engine = async () => Wpefont.fromModule(await (module ??= WebAssembly.compile(readFileSync(WASM))));
   const assets = root ? join(root, "assets") : "";
-  const sources = { sceneAssets: [assets], fontsDir };
+  // 系统字体目录：Windows 上是 %WINDIR%\Fonts，别的平台是只有 arial.ttf 的替身（`testFonts.ts`）；跳过时不建
+  const sources = { sceneAssets: [assets], fontsDir: root && existsSync(WASM) ? testFontsDir(assets) : "" };
   const fieldsOf = (text: string): TextFields => ({ ...TEXT_DEFAULTS, text, font: "systemfont_arial" });
 
   it("prepare 之前没有重排器；排进这次加载的图集，先放旧引用再排（只被旧文字用的字形归 0）", async () => {
@@ -167,14 +168,15 @@ describe.skipIf(!existsSync(WASM) || !root)("SceneTexts 的重排器（P6b 1e，
     const relayouter = texts.relayouter()!;
     const atlas = previous.mesh!.atlas;
     const glyphs = atlas.glyphs.size;
-    expect(relayouter.relayout(3, fieldsOf("A中"), previous)).toBeNull();
+    expect(relayouter.relayout(3, fieldsOf("A😀"), previous)).toBeNull();
     expect([refCounts(previous), previous.mesh!.released, atlas.glyphs.size]).toEqual([[1], false, glyphs]);
-    // 中文沿回退链（seguiemj → arialuni → segoeui → Twemoji → seguisym → msyh），每轮读进一个；轮数有上限，不会一直等
+    // emoji 沿回退链读（seguiemj → arialuni → segoeui → Twemoji …）：Windows 上第一轮在 seguiemj 里命中，没有这些系统字体的平台读到
+    // WPE assets 的 Twemoji 为止；每轮读进一个，轮数有上限，不会一直等
     let layout: TextLayout | null = null;
     for (let round = 0; round < 12 && !layout; round++) {
       await vi.waitFor(() => expect(ready).toHaveLength(round + 1), { timeout: 5000, interval: 10 });
       expect(ready[round]).toBe(3);
-      layout = relayouter.relayout(3, fieldsOf("A中"), previous);
+      layout = relayouter.relayout(3, fieldsOf("A😀"), previous);
     }
     expect(layout).not.toBeNull();
     expect(layout!.mesh!.glyphs.length + layout!.mesh!.colorGlyphs.length).toBe(2);

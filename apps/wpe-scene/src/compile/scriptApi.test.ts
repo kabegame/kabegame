@@ -32,7 +32,9 @@ describe("未实现脚本 API 的扫描", () => {
     ]);
     // createModelData / destroyModelData（P14）已实现，不再报（Karin 3834692798 一类的脚本扫描结果为空）
     expect(
-      scan("export function init() { const d = thisScene.createModelData({ shapes: [] }); thisScene.destroyModelData(d); }"),
+      scan(
+        "export function init() { const d = thisScene.createModelData({ shapes: [] }); thisScene.destroyModelData(d); }",
+      ),
     ).toEqual([]);
     // destroyLayer / sortLayer / getInitialLayerConfig / registerAsset（P6d3a）与 createLayer（P6d3b）已实现，不再报
     expect(scan("export function init() { thisScene?.sortLayer(x, 1); thisScene['destroyLayer'](x); }")).toEqual([]);
@@ -429,7 +431,10 @@ const nodeReader: SceneReader = {
 describe.skipIf(!root)("本机：未实现脚本 API", () => {
   const sample = root ? join(root, "..", "..", "workshop", "content", "431960", "3304642534") : "";
 
-  it.skipIf(!root || !existsSync(sample))("3304642534 的音频条脚本报 createModelData / sortLayer", async () => {
+  // 3304642534（2026-11-07 加的样本）的音频条脚本用到 createModelData 与 sortLayer：P6d3a（sortLayer）、P14（createModelData）实现之后
+  // 不再报，整张能渲染（2026-11-28 dev 里核对过画面：脚本 init 无报错，运行中建出 63 个层）。以前这两项断言「报这两个键」，
+  // 只在设了 KABEGAME_WPE_ROOT 且有这个工坊条目时才跑，所以一直没人发现过时了
+  it.skipIf(!root || !existsSync(sample))("3304642534 的音频条脚本用到的 API 都已实现，不再报", async () => {
     const fs = new SceneFs(sample, [join(root!, "assets")], nodeReader);
     const project = parseProject((await fs.text("project.json"))!);
     const scene = parseScene((await fs.text(project.file))!);
@@ -437,11 +442,11 @@ describe.skipIf(!root)("本机：未实现脚本 API", () => {
     expect(list.map((item) => item.id)).toEqual(["objects/1/visible"]);
     const unsupported = new Set<string>();
     checkScriptFeatures(list, unsupported);
-    expect([...unsupported].sort()).toEqual(["script:api:thisScene.createModelData", "script:api:thisScene.sortLayer"]);
+    expect([...unsupported]).toEqual([]);
   });
 
   it.skipIf(!root || !existsSync(sample) || !existsSync(wasm))(
-    "3304642534 整场只剩这两项（加入前能渲染）",
+    "3304642534 整场没有不支持项",
     async () => {
       const bundle = await compileScene({
         projectDir: sample,
@@ -451,7 +456,7 @@ describe.skipIf(!root)("本机：未实现脚本 API", () => {
         postprocess: "ultra",
         exhaustive: true,
       });
-      expect(bundle.unsupported).toEqual(["script:api:thisScene.createModelData", "script:api:thisScene.sortLayer"]);
+      expect(bundle.unsupported).toEqual([]);
     },
     120000,
   );

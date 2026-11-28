@@ -6,6 +6,7 @@ import { checkSceneFeatures } from "./features";
 import { FetchSceneReader, SceneFs, normalizeScenePath, type SceneReader } from "./fs";
 import { currentProperties, numbers, resolveValue } from "./model";
 import { decodeFileError, encodeFileError } from "./protocol";
+import { ScenePkg } from "./pkg";
 import { decodeLz4Block, parseTex } from "./tex";
 import { Wpesl2wgsl } from "../wpesl2wgsl";
 
@@ -53,6 +54,19 @@ function nodeFetch(tally: FetchTally): typeof fetch {
       readSync(fd, bytes, 0, bytes.length, start);
       tally.bytes += bytes.length;
       return new Response(bytes.buffer, { status: 200 });
+    } finally {
+      closeSync(fd);
+    }
+  };
+}
+/** 直接读本地文件的区间（不经计数的 fetch 替身）：语料用例算上限时读 pkg 的目录表用。 */
+function fileRange(path: string) {
+  return async (start: number, end: number): Promise<Uint8Array> => {
+    const fd = openSync(path, "r");
+    try {
+      const bytes = new Uint8Array(end - start);
+      readSync(fd, bytes, 0, bytes.length, start);
+      return bytes;
     } finally {
       closeSync(fd);
     }
@@ -182,33 +196,8 @@ describe("场景编译基础", () => {
     expect(video.unsupported).toEqual([]);
     expect(video.video?.end).toBe(video.video!.start + 8);
     expect(video.images[0].mips[0].bytes).toBeUndefined();
-    const extended = parts(
-      magic("TEXV0005"),
-      magic("TEXI0001"),
-      u32(0),
-      u32(32),
-      u32(1),
-      u32(1),
-      u32(1),
-      u32(1),
-      u32(0),
-      magic("TEXB0004"),
-      u32(1),
-      u32(0xffffffff),
-      u32(1),
-      u32(1),
-      u32(0),
-      u32(0),
-      new Uint8Array([0]),
-      u32(0),
-      u32(1),
-      u32(1),
-      u32(0),
-      u32(4),
-      u32(4),
-      new Uint8Array([1, 2, 3, 4]),
-    );
-    expect((await parseTex(memoryFile(extended))).video?.end).toBe(extended.length);
+    // `TEXB0004` 的第三个字段是纹理变体的条件数（P11e）：上面的 `tex(4, …)` 写的是 0，视频区间照常。以前这里按 LWE 的理解
+    // （`isVideoMp4 = 1`、每级 mip 前多一段）手造了一份字节，WPE 里没有那种布局，按条件数读的用例在 `textureVariants.test.ts`
     const animated = await parseTex(memoryFile(parts(tex(3, 0, 4), magic("TEXS0003"), u32(0), u32(1), u32(1))));
     expect(animated.animatedVersion).toBe(3);
     expect(animated.frameCount).toBe(0);
@@ -408,6 +397,9 @@ describe.skipIf(!root || !existsSync(wasm))("本机 WPE 场景语料", () => {
       "fantasticcar",
       // sprite 对象（P13c）
       "ricepod",
+      // 文本层、光标回调（点击跳）等补齐之后整张能渲染（2026-11-28 发现：这个用例平时没设 KABEGAME_WPE_ROOT 时跳过，
+      // 一直报「意外解锁」没人看到；dev 里渲染核对过画面，3 段脚本无报错）
+      "dino_run",
     ];
     // 工坊样本：用户真机确认过（2026-11-07）。不是每台机器都订阅，所以不要求存在
     const workshopUnlocked = ["2077883354", "2077888249", "2418800402", "2833452727", "2961807954"];
@@ -484,9 +476,19 @@ describe.skipIf(!root || !existsSync(wasm))("本机 WPE 场景语料", () => {
         // 才到粒子，169 次；P8 步骤 4 起 2251857160 不再在图层依赖处退回，要编到 P10a 的临时键 `value:animation:pending` 才停，
         // 404 次（161 次是逐级查找的未命中）、读 73,995,846 字节，都不重复；P10a 步骤 3 删掉临时键后它整张编完、能渲染，553 次（252 次未命中）、
         // 读 82,208,839 字节（离字节上限只差约 2%），仍都不重复
-        // P6c 起光标回调不再让 3293687972 提前退回（它还差别的键），多编出一段：读 125,501,007 字节，单列上限
-        check(tally.bytes < (sample === "3293687972" ? 130 : 80) * 1024 * 1024, `${sample}: 读取 ${tally.bytes} 字节`);
-        check(tally.calls <= 600, `${sample}: ${tally.calls} 次请求`);
+        // P6c 起光标回调不再让 3293687972 提前退回（它还差别的键），多编出一段：读 125,501,007 字节，当时单列了 130 MiB 的上限。
+        // 2026-11-28 改成按工程自身的大小给：P5c / P12 / P13 / P14 之后大型 3D 场景整张编完，mdl 网格与原格式纹理本来就整读进来上传，
+        // 固定的 80 MiB / 600 次已经不合适（3662790108：pkg 543 MiB、1175 个条目、多个 30–55 MiB 的 mdl，读 484 MiB、1996 次，都不重复）。
+        // 读取不超过 pkg 本身加 80 MiB（WPE assets 与散文件），请求不超过 600 加每个 pkg 条目两次（目录窗口之外的区间读与查找）；
+        // 重复区间、单字节探测仍是上面的严格断言
+        const pkgPath = join(dir, "scene.pkg");
+        const pkg = existsSync(pkgPath) ? await ScenePkg.open(fileRange(pkgPath)) : null;
+        const pkgBytes = pkg ? statSync(pkgPath).size : 0;
+        check(tally.bytes < pkgBytes + 80 * 1024 * 1024, `${sample}: 读取 ${tally.bytes} 字节（pkg ${pkgBytes}）`);
+        check(
+          tally.calls <= 600 + 2 * (pkg?.entries.length ?? 0),
+          `${sample}: ${tally.calls} 次请求（pkg 条目 ${pkg?.entries.length ?? 0}）`,
+        );
       }
     } finally {
       vi.unstubAllGlobals();

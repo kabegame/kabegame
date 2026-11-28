@@ -1,5 +1,27 @@
 # v4.7.1 regression
 
+## wpe-scene 单测的既有失败清零（含设了 `KABEGAME_WPE_ROOT` 才跑的用例）
+
+2026-11-28 Linux。`apps/wpe-scene` 的全量 vitest 一直带着 11 个失败，上面几节都记成「同改动前」；设了 `KABEGAME_WPE_ROOT` 才跑的语料与真 wasm 用例平时跳过，打开后又多出 11 个。逐个查清后分三类：
+
+1. 测试没跟上产品（9 + 2 个）：`materialValues` 7 个与 `p3a` 2 个是手写的 bundle / `takeDirty` 期望缺 P11e 加的 `textures` / `textureVariants`；`pipeline` 按 LWE 的理解手造了一份 `TEXB0004`「isVideoMp4」字节，P11e 起那个字段是纹理变体的条件数、WPE 里没有那种布局；`render` 的「格式表外照抛」列表里还有已经支持的 BC7（格式 12）；`scriptApi` 断言 3304642534 还报 `createModelData` / `sortLayer`（P6d3a、P14 已实现）；语料里 `dino_run` 整张能渲染了，报「意外解锁」。后两处在 dev 里渲染核对过画面才改期望。
+2. 测试写死 Windows 路径：`text/host`、`text/relayout`、`text/msdfQuads`、`dev/probeTexts` 的系统字体目录写死 `C:\Windows\Fonts`，Linux / macOS 上设了 root 就失败。新增 `text/testFonts.ts`：Windows 上仍是 `%WINDIR%\Fonts`，别的平台是一个只有 `arial.ttf` 的临时目录（内容是 WPE `assets/fonts/NotoSans-Regular.ttf`），回退链里别的系统字体照产品逻辑跳过；需要 CJK 字体的两处改成 emoji（回退到 WPE `assets` 的 Twemoji），一个字都排不出来的对象两边都是空网格、不比图集。
+3. 产品与工具的真问题：
+   - 编译时 WPE `config.json` 读多遍：语料用例的「不重复请求」断言在 5 张带灯的场景上失败。后处理、反射、阴影、体积光跟随 WPE 时各读一遍，阴影档还可能在选灯与体积光两处各读一遍。编译会话开头用 `wpeSettingsReader` 包一层，这几处共用一份读取结果。
+   - 语料用例的读取上限是固定的 80 MiB / 600 次，P5c / P12 / P13 / P14 之后大型 3D 场景整张编完、本来就要整读 mdl 与原格式纹理（3662790108：pkg 543 MiB、1175 个条目，读 484 MiB、1996 次，都不重复），改成按 pkg 大小与条目数给；重复区间与单字节探测仍是严格断言。
+   - dev 探针读不到系统字体：探针只收 `sceneAssets`，Linux / macOS 上用 `systemfont_*` 的文本层在探针里整层不画。`renderFrame` 新增 `systemFonts`，dev 插件的 `renderFrame` 与画面哈希把 `wpe_scene_target` 的同一张表转交过去（同宿主）。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | UT1 不设 root 的全量 | Linux | `npx vitest run`（`apps/wpe-scene`） | 0 失败 | 2026-11-28 Claude：5879 passed / 170 skipped（改前 11 failed） |
+| [x] | UT2 应用管理的 WPE 目录 | Linux | `KABEGAME_WPE_ROOT=<从 Steam 拉取的 WPE 目录（plugins-data/wpe-import 下）> npx vitest run` | 0 失败 | 2026-11-28 Claude：6001 passed / 48 skipped（改前另有 8 个：文本类用例的 `C:\Windows\Fonts`、`dino_run` 意外解锁） |
+| [x] | UT3 Steam 库的 WPE 目录（含工坊订阅） | Linux | `KABEGAME_WPE_ROOT=<Steam 库里的 wallpaper_engine> npx vitest run` | 0 失败 | 2026-11-28 Claude：6230 passed / 36 skipped（改前另有 3 个：3304642534 两条过时断言；语料用例的重复请求与固定上限）；剩下的跳过要 `ignore/` 下的实验数据或 Windows 上的 WPE 日志，本机没有 |
+| [x] | UT4 `config.json` 只读一次 | Linux | `npx vitest run src/compile/p2a.test.ts` | 同一读取器上读两次设置只请求一次 `config.json`，读不到也记住；别的路径与区间读照常每次转交 | 2026-11-28 Claude：通过 |
+| [x] | UT5 dev 插件转交系统字体 | Linux | `deno test -A scripts/kabegame-dev/scene.test.ts` | `wpe_scene_target` 带 `systemFonts` 时原样交给探针，不带时不传这个键 | 2026-11-28 Claude：2 passed（16 步） |
+| [x] | UT6 类型 | Linux | wpe-scene `tsc --noEmit`；`deno check scripts/kabegame-dev/scene.ts scripts/kabegame-dev/hash.ts` | 改动的文件 0 error | 2026-11-28 Claude：tsc 只剩 `vitest.config.ts` 的既有错误 |
+| [x] | UT7 探针真机 | Linux dev，`buildSceneHost.ts` 换上新宿主 | `render_scene` 渲染 19689（3351163962，「颜文字」文本层用 `systemfont_comicsans`），改前改后各一帧 | 改前这个文本层不画；改后画出来，别处不变 | 2026-11-28 Claude：两帧只差 (573, 832)–(829, 904) 这一块，改后画出「(๑òᆺó๑)」；泰文数字「๑」本机的字体都没有，画成缺字框（没和 WPE 核对） |
+| [ ] | UT8 Windows / macOS | Windows、macOS | 同 UT1–UT3 | 0 失败；Windows 上文本用例照旧读 `%WINDIR%\Fonts`，和 WPE 抓帧逐位比的用例照旧通过 | 未测 |
+
 ## 负底数的 `pow`（3243449890 的音频波形在 Linux 上看不见）
 
 2026-11-28 Linux dev（RTX 4090 D，Vulkan）。myprojects 3243449890「流萤 萤火微光」中下部横穿的音频波形（图层 280：组合层 + 工坊效果 `simple_audio_bars_modified` + WPE 自带 `effects/scroll` + 遮罩透明度）在 Linux 上看不见，Mac 上正常。音频订阅、频谱数值、图层可见性、常量都正常；探针按同样的画布尺寸、跑脚本、注入固定频谱能画出来，但画成一条粗细均匀的实心带子。原因在 `effects/scroll` 的顶点段 `scroll = sign(scroll) * pow(vec2(g_ScrollX, g_ScrollY), 2.0)`：这张的 `speedx` 是 −0.26，WGSL 的 `pow` 底数为负时结果不确定，Vulkan（NVIDIA）上是 NaN，`frac(NaN)` 采样到最左一列，整层是第 0 频段那一列横向拉满。实时画面里第 0 频段（最低频）只有约 0.1，三次映射后不到一个像素，所以什么都看不见；探针注入的第 0 频段是 0.95，就成了实心带子。WPE 的 fxc 把常数整数指数展开成乘法，Metal 的 `pow` 对负底数、整数指数本来就得数学值，所以只有 Vulkan 出问题。

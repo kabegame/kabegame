@@ -39,6 +39,8 @@ function emptyState(constants: Record<string, number[]>): SceneState {
       bloom: { ...bloom, hdrFeather: 1, hdrScatter: 1, hdrIterations: 4 },
     },
     layers: [],
+    // 必填（P11e 起 `fromBundle` 遍历它取纹理变体的初值）；手写的 bundle 靠强转过类型检查，缺了要补
+    textures: [],
     bloom: null,
   } as unknown as SceneBundle);
   state.constants.set("p", { ...constants });

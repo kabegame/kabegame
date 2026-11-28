@@ -74,8 +74,14 @@ interface Fixture {
   invokes: Array<{ command: string; args: unknown }>;
 }
 
-/** 已开一个宿主句柄 h-1 的会话。`probe` 的每个方法收到参数后记下来，再交给给定的实现。 */
-async function fixture(probe: Record<string, (args: unknown) => unknown>): Promise<Fixture> {
+/**
+ * 已开一个宿主句柄 h-1 的会话。`probe` 的每个方法收到参数后记下来，再交给给定的实现。`target` 是 `wpe_scene_target` 的返回值
+ * （缺省没有 `systemFonts`，同 Windows 以外的旧应用）。
+ */
+async function fixture(
+  probe: Record<string, (args: unknown) => unknown>,
+  target: Record<string, unknown> = { path: "D:\\proj\\p4c-cp", sceneAssets: ["D:\\assets"] },
+): Promise<Fixture> {
   const probeCalls: Fixture["probeCalls"] = [];
   const invokes: Fixture["invokes"] = [];
   const wrapped = Object.fromEntries(
@@ -93,7 +99,7 @@ async function fixture(probe: Record<string, (args: unknown) => unknown>): Promi
     __TAURI_INTERNALS__: {
       invoke: async (command: string, args: unknown) => {
         invokes.push({ command, args: JSON.parse(JSON.stringify(args)) });
-        if (command === "wpe_scene_target") return { path: "D:\\proj\\p4c-cp", sceneAssets: ["D:\\assets"] };
+        if (command === "wpe_scene_target") return target;
         if (command === "wpe_scene_files") return SCENE_FILES;
         if (command === "get_wpe_web_properties") {
           return {
@@ -246,6 +252,24 @@ describe("粒子接口的参数透传", () => {
       postprocess: "ultra",
       userProperties: { speed: 5 },
     });
+  });
+
+  test("渲染：wpe_scene_target 带 systemFonts 时转交给探针（同宿主），没有时请求里不带这一项", async () => {
+    const png = Buffer.from("iVBORw0KGgo=", "base64").toString("base64");
+    const systemFonts = { "arial.ttf": "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf" };
+    const probe = { renderFrame: () => ({ width: 1, height: 1, sha256: "x", time: 0.3, frametime: 0.2 }) };
+    const renderArgs = async (target?: Record<string, unknown>) => {
+      const f = await fixture(probe, target);
+      vm.runInContext(
+        `window.__kabegameSceneProbe.chunk = (key, index) => (index === 0 ? ${JSON.stringify(png)} : null)`,
+        f.host,
+      );
+      await renderFrame(f.s, "h-1", { imageId: "14108", userProperties: {} });
+      return f.probeCalls.find((call) => call.name === "renderFrame")!.args as Record<string, unknown>;
+    };
+    const withFonts = await renderArgs({ path: "D:\\proj\\p4c-cp", sceneAssets: ["D:\\assets"], systemFonts });
+    assert.deepEqual(withFonts.systemFonts, systemFonts);
+    assert.equal("systemFonts" in (await renderArgs()), false);
   });
 
   test("渲染：给了 particles 时交给探针、不带 time；同时给 time 回 400", async () => {

@@ -281,6 +281,24 @@ export function bloomParams(
   };
 }
 
+/**
+ * 同一次编译里 WPE `config.json` 只读一次：后处理、反射、阴影、体积光跟随 WPE 时各要读它，以前每处各读一遍（阴影档还可能在选灯与
+ * 体积光两处各读一遍，一次编译最多五遍；本机语料里有 5 张带灯的场景因此重复读）。包一层读取器，`config.json` 的整读按路径记住结果
+ * （读不到也记住），别的读取原样转交。编译会话开头建一份、只交给这几个读设置的函数，会话结束就丢掉，下一次加载照旧读到最新的设置。
+ */
+export function wpeSettingsReader(reader: SceneReader): SceneReader {
+  const configs = new Map<string, Promise<Uint8Array>>();
+  return {
+    readWhole(path) {
+      if (!/[\\/]config\.json$/i.test(path)) return reader.readWhole(path);
+      let bytes = configs.get(path);
+      if (!bytes) configs.set(path, (bytes = reader.readWhole(path)));
+      return bytes;
+    },
+    readRange: (path, start, end) => reader.readRange(path, start, end),
+  };
+}
+
 /** `<WPE 安装目录>/assets` → `<WPE 安装目录>/config.json`。 */
 export function wpeConfigPath(assetsDir: string): string {
   const trimmed = assetsDir.replace(/[\\/]+$/, "");

@@ -289,6 +289,11 @@ export interface RenderFrameOptions {
    * 当都不存在（全部改写）。
    */
   sceneFiles?: SceneFileList;
+  /**
+   * 系统字体表（`wpe_scene_target` 的 `systemFonts`，后端按平台解析），同宿主：文本层的 `systemfont_*` 与回退链的系统字体只查它。
+   * 由请求给（dev 插件的 `renderFrame` 与画面哈希按图片 id 取来转交）；不给时按 `C:\Windows\Fonts` 拼，Linux / macOS 上读不到。
+   */
+  systemFonts?: Record<string, string> | null;
   postprocess?: ScenePostprocessSetting;
   /** 「场景反射」设置（P13b2）：缺省取 dev 覆盖（`dev/reflectionOverride.ts`），再缺省跟随 WPE。 */
   reflection?: SceneReflectionSetting;
@@ -757,7 +762,7 @@ async function renderFramePass(
   const registry = mode.dry ? null : new SceneRegistry(bundle);
   for (const delta of prewarm?.deltas ?? []) registry!.applyDelta(delta);
   // 文本层（P6b 1d）：同宿主，建场景前排好；没有文本层时不碰 wasm
-  const texts = await prepareProbeTexts(bundle, reader, options.sceneAssets);
+  const texts = await prepareProbeTexts(bundle, reader, options.sceneAssets, { systemFonts: options.systemFonts });
   // 用户纹理（P11b 步骤 2）：按 `userProperties` 预先解码并等完，读回的就是用户图；没有属性来源时不建
   const userTextures = await prepareProbeUserTextures(bundle, options.userProperties, reader, options.shortcutIcons);
   const gpu = await acquireGpu();

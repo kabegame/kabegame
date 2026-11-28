@@ -21,10 +21,10 @@ import fixture from "./fixtures/p6b.json";
 import { SYSTEM_FONT_PREFIX, TextFonts } from "./fonts";
 import { DEFAULT_SYSTEM_FONTS_DIR, SceneTexts } from "./host";
 import { layoutText, TEXT_DEFAULTS, type TextFields, type TextLayout } from "./layout";
+import { testFontsDir } from "./testFonts";
 
 const WASM = fileURLToPath(new URL("../wpefont/wpefont.wasm", import.meta.url));
 const root = process.env.KABEGAME_WPE_ROOT;
-const fontsDir = join(process.env.WINDIR ?? "C:\\Windows", "Fonts");
 
 /** 一个只有文本表的图层（`SceneTexts` 只读 `object` 与 `text`）。 */
 function textLayer(
@@ -181,6 +181,8 @@ describe.skipIf(!existsSync(WASM) || !root)("SceneTexts：p6b 基线（真 wasm�
   let module: Promise<WebAssembly.Module> | null = null;
   const engine = async () => Wpefont.fromModule(await (module ??= WebAssembly.compile(readFileSync(WASM))));
   const assets = root ? join(root, "assets") : "";
+  // 系统字体目录：Windows 上是 %WINDIR%\Fonts，别的平台是只有 arial.ttf 的替身（`testFonts.ts`）；两边读同一组字体，替身不影响对照。跳过时不建
+  const fontsDir = root && existsSync(WASM) ? testFontsDir(assets) : "";
   /** 工程的字体都在 WPE assets（p6b 工程不带字体）：编译期会定位到 `<assets>/<路径>` 的散文件。 */
   const fontOf = (font: string): SceneFontFile =>
     font.startsWith("systemfont_")
@@ -215,15 +217,18 @@ describe.skipIf(!existsSync(WASM) || !root)("SceneTexts：p6b 基线（真 wasm�
       }
       // 全部排完再比（图集按字体共享，排到一半时后面对象的字形还没进去）；图集比像素的哈希，不让大数组进断言
       const hash = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
+      // 本机一个字都排不出来的对象（没有 CJK 系统字体的平台上的 b2「中文テスト」）两边都是空网格，`summary` 里同为 null，不比图集
       objects.forEach((object, i) => {
         const ours = layouts.get(layers[i].object)!;
         expect(summary(ours), `${name}/${object.name}`).toEqual(summary(direct[i]));
-        expect(hash(ours.mesh!.atlas.pixels), `${name}/${object.name} 图集`).toBe(hash(direct[i].mesh!.atlas.pixels));
+        if (ours.mesh && direct[i].mesh)
+          expect(hash(ours.mesh.atlas.pixels), `${name}/${object.name} 图集`).toBe(hash(direct[i].mesh!.atlas.pixels));
       });
-      // 同一字体 + 字号的对象共用一张图集（同 WPE）
-      const atlasOf = (i: number) => layouts.get(layers[i].object)!.mesh!.atlas;
+      // 同一字体 + 字号的对象共用一张图集（同 WPE）；空网格的对象没有图集，不参与
+      const atlasOf = (i: number) => layouts.get(layers[i].object)!.mesh?.atlas;
       objects.forEach((object, i) =>
         objects.forEach((other, j) => {
+          if (!atlasOf(i) || !atlasOf(j)) return;
           const same = object.atlas === other.atlas;
           expect(atlasOf(i) === atlasOf(j), `${object.name} / ${other.name}`).toBe(same);
         }),

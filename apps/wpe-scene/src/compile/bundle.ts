@@ -146,6 +146,7 @@ import {
   readWpeReflection,
   readWpeShadows,
   readWpeVolumetrics,
+  wpeSettingsReader,
   resolvePostprocessLevel,
   resolveReflection,
   resolveShadows,
@@ -1686,9 +1687,11 @@ export async function openCompileSession(input: CompileSceneInput): Promise<Scen
   checkScriptFeatures(scripts.list, unsupported, scene.objects);
   checkSceneFeatures(scene, unsupported);
   const general = scene.general ?? {};
+  // WPE 用户设置（后处理、反射、阴影、体积光跟随 WPE 时读 `config.json`）：这次编译只读一次，几处共用
+  const wpeSettings = wpeSettingsReader(input.reader);
   // 后处理档位：每次加载都解析（设置变了由调用方重新编译）
   const setting = input.postprocess ?? "follow";
-  const wpeSetting = setting === "follow" ? await readWpePostprocessing(input.reader, input.sceneAssets) : null;
+  const wpeSetting = setting === "follow" ? await readWpePostprocessing(wpeSettings, input.sceneAssets) : null;
   const postprocess = scenePostprocessState(
     resolvePostprocessLevel(setting, wpeSetting),
     general,
@@ -1751,7 +1754,7 @@ export async function openCompileSession(input: CompileSceneInput): Promise<Scen
     ? 0
     : resolveShadows(
         shadowSetting,
-        shadowSetting === "follow" ? await readWpeShadows(input.reader, input.sceneAssets) : undefined,
+        shadowSetting === "follow" ? await readWpeShadows(wpeSettings, input.sceneAssets) : undefined,
       );
   const counts = lightCounts(general, shadowQuality);
   const shader = new ShaderCompiler(
@@ -1789,7 +1792,7 @@ export async function openCompileSession(input: CompileSceneInput): Promise<Scen
       ? shadowQuality
       : resolveShadows(
           shadowSetting,
-          shadowSetting === "follow" ? await readWpeShadows(input.reader, input.sceneAssets) : undefined,
+          shadowSetting === "follow" ? await readWpeShadows(wpeSettings, input.sceneAssets) : undefined,
         );
   /** 开了光照的程序才读灯光数组（P13d 起不进材质常量，渲染器每帧按 `bundle.lights` 与状态写）。 */
   const sceneLights = () => {
@@ -3553,7 +3556,7 @@ export async function openCompileSession(input: CompileSceneInput): Promise<Scen
     return (reflectionOnMemo ??= (async () =>
       resolveReflection(
         reflectionSetting,
-        reflectionSetting === "follow" ? await readWpeReflection(input.reader, input.sceneAssets) : undefined,
+        reflectionSetting === "follow" ? await readWpeReflection(wpeSettings, input.sceneAssets) : undefined,
       ))());
   };
   /** 对象的 `reflected` 不为 false（绑用户属性时登记重编译，已定 2：名单在加载时定）。 */
@@ -3680,14 +3683,14 @@ export async function openCompileSession(input: CompileSceneInput): Promise<Scen
         const setting = input.volumetrics ?? "follow";
         const quality = resolveVolumetrics(
           setting,
-          setting === "follow" ? await readWpeVolumetrics(input.reader, input.sceneAssets) : undefined,
+          setting === "follow" ? await readWpeVolumetrics(wpeSettings, input.sceneAssets) : undefined,
         );
         // `SHADOW` 与 `LIGHTS_SHADOW_MAPPING_QUALITY` 取用户的阴影档（`ctx+0x1ac`，V6、V9），不看 `lightconfig` 有没有阴影计数（`p13e-pns` 实测）
         const volumetricShadows = wantsShadows
           ? shadowQuality
           : resolveShadows(
               shadowSetting,
-              shadowSetting === "follow" ? await readWpeShadows(input.reader, input.sceneAssets) : undefined,
+              shadowSetting === "follow" ? await readWpeShadows(wpeSettings, input.sceneAssets) : undefined,
             );
         const groups = new Map(bundle.layers.map((layer) => [layer.object, layer.group]));
         const volumetrics = await compileVolumetrics(

@@ -2,7 +2,7 @@
  * P6b 1e-3：dev 探针回放前结清运行中重排（`probeTexts.ts` 的 `settleTexts` / `ProbeTexts.settle`）。
  * - 假重排器：缺字体一轮 → 等读完 → 标脏再 `sync` 后排成；不缺字体时一次 `sync`；一直有在读的时读满上限抛错；
  * - 没有文本层时 `settle` 返回 0、不调 `sync`；
- * - 有 wasm 与 `KABEGAME_WPE_ROOT` 时，真 `SceneTexts` 经 `prepareProbeTexts`：把文字从「A」换成「A中」，沿回退链逐轮读字体，结清后
+ * - 有 wasm 与 `KABEGAME_WPE_ROOT` 时，真 `SceneTexts` 经 `prepareProbeTexts`：把文字从「A」换成「A😀」，沿回退链逐轮读字体，结清后
  *   排出两个字形（`onReady` → 下一轮 `touchText` 的接线）。
  * 没有文本值时 `renderFrame` 不调 `settle`（`wroteTextValues`，见 `scriptValues.test.ts`）。
  */
@@ -15,6 +15,7 @@ import type { SceneReader } from "../compile/fs";
 import type { SceneText } from "../compile/texts";
 import { MAX_FONT_ROUNDS } from "../text/host";
 import { TEXT_DEFAULTS, type TextFields, type TextLayout } from "../text/layout";
+import { testFontsDir } from "../text/testFonts";
 import { prepareProbeTexts, settleTexts } from "./probeTexts";
 
 const WASM = fileURLToPath(new URL("../wpefont/wpefont.wasm", import.meta.url));
@@ -134,7 +135,7 @@ describe("settleTexts（P6b 1e-3）", () => {
   });
 });
 
-/** 读磁盘的读取器（系统字体按 `C:\Windows\Fonts`，回退链里的 Twemoji 按 WPE `assets`）。 */
+/** 读磁盘的读取器（系统字体按 `testFontsDir`：Windows 上是 `%WINDIR%\Fonts`，别的平台是只有 arial.ttf 的替身；回退链里的 Twemoji 按 WPE `assets`）。 */
 const diskReader: SceneReader = {
   async readWhole(path) {
     try {
@@ -149,18 +150,21 @@ const diskReader: SceneReader = {
 };
 
 describe.skipIf(!existsSync(WASM) || !root)("prepareProbeTexts + settle（P6b 1e-3，真 wasm）", () => {
-  it("「A」换成「A中」：沿回退链逐轮读字体，onReady 记下的层下一轮标脏再排，结清后两个字形", async () => {
+  it("「A」换成「A😀」：沿回退链逐轮读字体，onReady 记下的层下一轮标脏再排，结清后两个字形", async () => {
     const fields = (text: string): TextFields => ({ ...TEXT_DEFAULTS, text, font: "systemfont_arial" });
     const layer = {
       object: 5,
       name: "S1",
       text: { fields: fields("A"), font: { path: "system:arial.ttf", location: null, size: null } } as SceneText,
     } as SceneLayer;
-    const probe = await prepareProbeTexts({ layers: [layer] }, diskReader, [join(root!, "assets")]);
+    const assets = join(root!, "assets");
+    const probe = await prepareProbeTexts({ layers: [layer] }, diskReader, [assets], {
+      fontsDir: testFontsDir(assets),
+    });
     let current: TextLayout = probe.texts!.get(5)!;
     expect(current.mesh!.glyphs).toHaveLength(1);
     // 迷你 `GpuScene.syncTexts`：对脏的文本层调重排器，排成的换上
-    const state = { ...fakeState({ 5: "A中" }, [5]) };
+    const state = { ...fakeState({ 5: "A😀" }, [5]) };
     let syncs = 0;
     const scene = {
       sync(s: FakeState) {
@@ -174,7 +178,8 @@ describe.skipIf(!existsSync(WASM) || !root)("prepareProbeTexts + settle（P6b 1e
     };
     const result = await probe.settle(scene, state);
     expect(result).toBe(syncs);
-    // 中文要沿 seguiemj → arialuni → segoeui → Twemoji → seguisym → msyh 读几轮（本机有哪些字体决定轮数）
+    // emoji 沿 seguiemj → arialuni → segoeui → Twemoji 读几轮（Windows 上第一轮在 seguiemj 里命中，没有这些系统字体的平台读到 WPE assets 的
+    // Twemoji 为止，本机有哪些字体决定轮数）
     expect(result).toBeGreaterThan(1);
     expect(result).toBeLessThanOrEqual(MAX_FONT_ROUNDS + 1);
     expect(current.mesh!.glyphs.length + current.mesh!.colorGlyphs.length).toBe(2);

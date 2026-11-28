@@ -17,10 +17,10 @@ import fixture from "./fixtures/p6f-quads.json";
 import { textQuadVertices } from "../render/text";
 import { TEXT_DEFAULTS, layoutText, type TextFields } from "./layout";
 import { textIndices } from "./mesh";
+import { testFontsDir } from "./testFonts";
 
 const WASM = fileURLToPath(new URL("../wpefont/wpefont.wasm", import.meta.url));
 const root = process.env.KABEGAME_WPE_ROOT;
-const fontsDir = join(process.env.WINDIR ?? "C:\Windows", "Fonts");
 const f = Math.fround;
 
 const ROBOTO = "fonts/RobotoMono-Regular.ttf";
@@ -62,9 +62,12 @@ function fieldsOf(spec: Spec): TextFields {
   };
 }
 
+/** 系统字体目录：Windows 上是 %WINDIR%\Fonts，别的平台是只有 arial.ttf 的替身（`testFonts.ts`）。用到系统字体的 a7、a8 不参与比较。 */
+let systemFontsDir: string | undefined;
+
 async function readAsset(path: FontPath): Promise<Uint8Array | null> {
   const full = path.startsWith(SYSTEM_FONT_PREFIX)
-    ? join(fontsDir, path.slice(SYSTEM_FONT_PREFIX.length))
+    ? join((systemFontsDir ??= testFontsDir(join(root!, "assets"))), path.slice(SYSTEM_FONT_PREFIX.length))
     : join(root!, "assets", path);
   return existsSync(full) ? readFileSync(full) : null;
 }
@@ -88,8 +91,9 @@ describe.skipIf(!existsSync(WASM) || !root)("MSDF 四边形与 WPE 抓帧逐位�
         layout = layoutText(fields, fonts, atlases);
       }
       expect(layout.missingFonts).toEqual([]);
+      // 本机一个字都排不出来的对象是空网格（没有 CJK 系统字体的平台上的 a8），记成空行；参与比较的对象排不出来同样会比不上
       rows.push(
-        layout.mesh!.glyphs.map((q) => [
+        (layout.mesh?.glyphs ?? []).map((q) => [
           q.x0,
           q.y0,
           q.x1,

@@ -120,6 +120,8 @@ export async function hashBaseline(
         const args = JSON.stringify({
           projectDir: target.path,
           sceneAssets: target.sceneAssets,
+          // 系统字体表（同 `renderFrame`）：不转时 Linux / macOS 上用系统字体的文本层读不到字体
+          ...(target.systemFonts ? { systemFonts: target.systemFonts } : {}),
           postprocess,
           userProperties,
           time,

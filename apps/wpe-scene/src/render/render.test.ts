@@ -354,8 +354,11 @@ describe("纹理上传布局", () => {
     expect(mipCopyLayout(4, 2, 2).byteLength).toBe(16);
     expect(mipCopyLayout(4, 1, 1).width).toBe(4);
     expect(mipCopyLayout(0, 3, 2)).toEqual({ bytesPerRow: 12, rowsPerImage: 2, width: 3, height: 2, byteLength: 24 });
-    // 格式表外的照抛（1/2/3/5 是 WPE 加载时转 RGBA 的旧格式，10 起是半精度与 BC7）
-    for (const format of [1, 2, 3, 5, 10, 11, 12]) expect(() => mipCopyLayout(format, 1, 1)).toThrow(SceneRenderError);
+    // BC7（格式 12，`82176594`）与 BC3 同样是 4×4 块、每块 16 字节
+    expect(mipCopyLayout(12, 2048, 1024)).toEqual(mipCopyLayout(4, 2048, 1024));
+    expect(mipCopyLayout(12, 1, 1)).toEqual({ bytesPerRow: 16, rowsPerImage: 1, width: 4, height: 4, byteLength: 16 });
+    // 格式表外的照抛（1/2/3/5 是 WPE 加载时转 RGBA 的旧格式，10、11 是半精度）
+    for (const format of [1, 2, 3, 5, 10, 11]) expect(() => mipCopyLayout(format, 1, 1)).toThrow(SceneRenderError);
   });
   it("R8 每像素 1 字节、RG88 每像素 2 字节，紧排、不按 4 或 256 对齐", () => {
     expect(mipCopyLayout(9, 1, 1)).toEqual({ bytesPerRow: 1, rowsPerImage: 1, width: 1, height: 1, byteLength: 1 });

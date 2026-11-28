@@ -478,6 +478,8 @@ export async function currentUserProperties(
 export interface SceneTarget {
   path: string;
   sceneAssets: string[];
+  /** 系统字体表（后端按平台解析，名字 → 本机路径），同宿主转交给探针；应用早于这个字段时没有。 */
+  systemFonts?: Record<string, string>;
 }
 
 export async function sceneTarget(s: DevSession, imageId: string): Promise<SceneTarget> {
@@ -531,6 +533,8 @@ export async function renderFrame(
   const args = {
     projectDir: target.path,
     sceneAssets: target.sceneAssets,
+    // 系统字体表（同宿主）：不转时探针按 `C:\Windows\Fonts` 拼，Linux / macOS 上 `systemfont_*` 与回退链的系统字体都读不到
+    ...(target.systemFonts ? { systemFonts: target.systemFonts } : {}),
     postprocess: request.postprocess ?? "disabled",
     userProperties,
     ...(particles ? { particles } : { time: request.time ?? 1.5 }),
