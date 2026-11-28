@@ -70,7 +70,18 @@ deno task build:v8
 
 ### cef
 
-cef 是最重的（official build + PGO，第一次要编好几个小时）。官方预编译版不带 H.264 / AAC，而且 Kabegame 要给 CEF 打补丁，所以自己编。要准备两样东西：
+cef 是最重的（official build + PGO，第一次要编好几个小时）。官方预编译版不带 H.264 / AAC，而且 Kabegame 要给 CEF 打补丁，所以要用 Kabegame 自己编的。
+
+**直接下载**：不改 CEF 补丁的话，到 [kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds/releases) 下载和你的 Kabegame 版本对应的包（目前只有 Linux x86_64），解压到 `bin/<平台>/<架构>/`：
+
+```sh
+mkdir -p bin/linux/x86_64
+tar --zstd -xf kabegame-4.7.0-x86_64-unknown-linux-gnu-cef@5d98bc9d3.tar.zst -C bin/linux/x86_64
+```
+
+解压出的 `bin/linux/x86_64/cef-build/` 就是下面自己编导出的那个目录，下面的步骤都可以跳过。包名里的 `cef@<提交>` 由上游 CEF 版本和 `third-patches/cef` 决定，改过补丁就对不上了，要自己编。
+
+**自己编**：要准备两样东西：
 
 - **CEF 源码**：就是仓库里的子模块 [third/cef](./third/cef/)（钉在官方上游的版本），[拉取源码](#一拉取源码)时已经下好了，补丁在 [三方补丁](#三三方补丁) 那一步打上（`deno task patch cef`）。不用另外下载。
 - **构建根 `CEFBUILD`**：一个需要在之后指定的目录。脚本会自己把 depot_tools、CEF 的 automate-git.py 和整棵 Chromium 源码下载到这里，编译的中间产物也在这里。要求：

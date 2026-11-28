@@ -257,7 +257,7 @@ Tauri / Rust のモノレポ全体を先に理解していなくても、Kabegam
 
 - 問題が発生したら [Bug report](https://github.com/kabegame/kabegame/issues/new?template=bug_report.md) を提出してください。
 - 新しいソースに対応してほしい場合は、[プラグインリポジトリ](https://github.com/kabegame/crawler-plugins)でプラグインを提出するか要望を出してください。
-- アプリ本体を改善したい場合は、執筆中の[ビルドドキュメント](./BUILD.md)を参照してください。アプリには Kabegame がパッチを当てた Chromium が必要ですが、そのバイナリはまだ公開されていません。これが GitHub Actions のパイプラインでビルドしていない大きな理由の一つでもあります。
+- アプリ本体を改善したい場合は、執筆中の[ビルドドキュメント](./BUILD.md)を参照してください。アプリには Kabegame がパッチを当てた Chromium が必要で、自分でビルドすると数時間かかります。CEF のパッチを変更しない場合は、[ビルド済みの CEF](https://github.com/kabegame/kabegame-cef-builds/releases) をダウンロードして使えます（現在は Linux x86_64 のみ）。
 - ドキュメントサイトの文書、アプリ内テキストの翻訳、スクリーンショット、プラグイン説明も、同じく価値のある貢献です。
 
 Kabegame が役に立ったら、Star を付けていただけると嬉しいです。より多くのユーザーと潜在的なプラグイン作者にプロジェクトを知ってもらう助けになり、Kabegame にとっても励みになります。
