@@ -477,52 +477,63 @@ async fn scan_service_reports_subdirs_without_recursing() {
     );
 }
 
+/// 换缩略图时只删 `thumbnails_dir` 里的旧文件（Kabegame 自己生成的）；
+/// 目录外的旧缩略图（如 WPE 壁纸目录里的 `preview.*`）保留。
 #[test]
-fn replace_image_thumbnail_path_deletes_old_independent_thumbnail() {
+fn replace_image_thumbnail_path_deletes_only_owned_old_thumbnail() {
     let _guard = test_guard();
     let tmp = tempfile::tempdir().unwrap();
-    let local = tmp.path().join("source.png");
-    let old_thumb = tmp.path().join("old-thumb.jpg");
-    write_png(&local, [10, 20, 30]);
-    fs::write(&old_thumb, [1u8; 16]).unwrap();
+    let owned_local = tmp.path().join("owned.png");
+    let owned_thumb = AppPaths::global()
+        .thumbnails_dir()
+        .join(format!("{}.jpg", uuid::Uuid::new_v4()));
+    let foreign_local = tmp.path().join("foreign.png");
+    let foreign_thumb = tmp.path().join("preview.jpg");
 
-    let local_str = local.to_string_lossy().to_string();
-    let old_thumb_str = old_thumb.to_string_lossy().to_string();
-    let inserted = Storage::global()
-        .add_image(ImageInfo {
-            id: String::new(),
-            url: None,
-            local_path: local_str.clone(),
-            plugin_id: Some("test".to_string()),
-            task_id: None,
-            surf_record_id: None,
-            crawled_at: now_secs() as u64,
-            metadata_id: None,
-            image_metadata_id: None,
-            thumbnail_path: old_thumb_str,
-            favorite: false,
-            is_hidden: false,
-            local_exists: true,
-            hash: format!("hash-{}", uuid::Uuid::new_v4()),
-            width: None,
-            height: None,
-            display_name: "source.png".to_string(),
-            media_type: Some("image/png".to_string()),
-            last_set_wallpaper_at: None,
-            size: None,
-            album_order: None,
-            compatible_path: None,
-            post_url: None,
-            palette: None,
-        })
-        .unwrap();
+    for (local, old_thumb) in [
+        (&owned_local, &owned_thumb),
+        (&foreign_local, &foreign_thumb),
+    ] {
+        write_png(local, [10, 20, 30]);
+        fs::write(old_thumb, [1u8; 16]).unwrap();
+        let local_str = local.to_string_lossy().to_string();
+        let inserted = Storage::global()
+            .add_image(ImageInfo {
+                id: String::new(),
+                url: None,
+                local_path: local_str.clone(),
+                plugin_id: Some("test".to_string()),
+                task_id: None,
+                surf_record_id: None,
+                crawled_at: now_secs() as u64,
+                metadata_id: None,
+                image_metadata_id: None,
+                thumbnail_path: old_thumb.to_string_lossy().to_string(),
+                favorite: false,
+                is_hidden: false,
+                local_exists: true,
+                hash: format!("hash-{}", uuid::Uuid::new_v4()),
+                width: None,
+                height: None,
+                display_name: local.file_name().unwrap().to_string_lossy().to_string(),
+                media_type: Some("image/png".to_string()),
+                last_set_wallpaper_at: None,
+                size: None,
+                album_order: None,
+                compatible_path: None,
+                post_url: None,
+                palette: None,
+            })
+            .unwrap();
 
-    Storage::global()
-        .replace_image_thumbnail_path(&inserted.id, &local_str)
-        .unwrap();
+        Storage::global()
+            .replace_image_thumbnail_path(&inserted.id, &local_str)
+            .unwrap();
+        assert_eq!(image_thumbnail_for_path(local).unwrap(), local_str);
+    }
 
-    assert!(!old_thumb.exists());
-    assert_eq!(image_thumbnail_for_path(&local).unwrap(), local_str);
+    assert!(!owned_thumb.exists());
+    assert!(foreign_thumb.exists());
 }
 
 #[tokio::test(flavor = "current_thread")]

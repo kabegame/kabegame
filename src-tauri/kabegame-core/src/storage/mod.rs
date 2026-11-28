@@ -1,6 +1,6 @@
 use r2d2::ManageConnection;
 use r2d2_sqlite::SqliteConnectionManager;
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -99,22 +99,9 @@ impl Storage {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed to create app data directory: {e}"))?;
         }
-        let conn = Self::open_connection(&db_path)?;
+        let mut conn = Self::open_connection(&db_path)?;
 
-        let is_new_db = conn
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='images'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-            .unwrap_or(0)
-            == 0;
-
-        if is_new_db {
-            migrations::init::create_all_tables(&conn);
-            migrations::mark_as_latest(&conn)
-                .map_err(|e| format!("Failed to mark new DB as latest version: {e}"))?;
-        } else {
+        if !create_schema_if_new(&mut conn)? {
             // 同步 schema 迁移 + 被依赖的回填（阻塞阶段）；进度经 startup_state 交给启动页。
             migrations::run_pending(&conn, &mut |progress| startup_state::set(progress.into()))
                 .map_err(|e| format!("Failed to run pending DB migrations: {e}"))?;
@@ -313,6 +300,33 @@ fn disable_sqlite_memstatus() {
     });
 }
 
+/// 全新数据库：建出完整 schema 并记为最新版本，返回 `true`；已有数据库什么都不做，返回 `false`。
+///
+/// 判断与建表在同一个 `BEGIN IMMEDIATE` 事务里。建表是一串逐条执行的 DDL，判断看的 `images`
+/// 排在 `tasks` 之后；不加事务时，另一条连接（同一进程里并发初始化的测试、两个进程同时首次打开
+/// 同一个数据目录）可能在两者之间判断，把库当成新库再建一遍，报 `table tasks already exists`。
+/// IMMEDIATE 在事务开头就拿写锁，后到的连接按 busy_timeout 等前一个提交，再判断时已经不是新库。
+fn create_schema_if_new(conn: &mut Connection) -> Result<bool, String> {
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin schema transaction: {e}"))?;
+    let has_images: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'images')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("Failed to inspect database schema: {e}"))?;
+    if !has_images {
+        migrations::init::create_all_tables(&tx);
+        migrations::mark_as_latest(&tx)
+            .map_err(|e| format!("Failed to mark new DB as latest version: {e}"))?;
+    }
+    tx.commit()
+        .map_err(|e| format!("Failed to commit database schema: {e}"))?;
+    Ok(!has_images)
+}
+
 /// 读写连接共用：trace 钩子 + 公共 PRAGMA（PRAGMA 失败沿用现在的忽略策略）。
 fn configure_connection(conn: &Connection) {
     sql_debug::install_if_enabled(conn);
@@ -439,5 +453,61 @@ mod tests {
             .query_row("SELECT kb_rand(1, 2)", [], |row| row.get(0))
             .unwrap();
         assert_eq!(random, dsl_funcs::kb_rand_value(1, 2));
+    }
+
+    /// 多条连接同时首次打开同一个新库：只有一条建表，其余等它提交后按已有库处理。
+    #[test]
+    fn concurrent_first_open_creates_schema_once() {
+        const OPENERS: usize = 8;
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("first-open.db");
+        let barrier = std::sync::Barrier::new(OPENERS);
+        let created: Vec<bool> = std::thread::scope(|scope| {
+            let openers: Vec<_> = (0..OPENERS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut conn = Storage::open_connection(&db_path).unwrap();
+                        barrier.wait();
+                        create_schema_if_new(&mut conn).unwrap()
+                    })
+                })
+                .collect();
+            openers.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(created.iter().filter(|&&c| c).count(), 1, "{created:?}");
+        let conn = Storage::open_connection(&db_path).unwrap();
+        assert_eq!(
+            migrations::current_version(&conn),
+            migrations::LATEST_VERSION
+        );
+    }
+
+    /// 多条连接同时补收藏 / 隐藏画册与官方插件源：先查后插之间被别的连接插入时不报唯一约束冲突。
+    #[test]
+    fn concurrent_init_seeds_fixed_rows_once() {
+        const OPENERS: usize = 8;
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("seed.db");
+        create_schema_if_new(&mut Storage::open_connection(&db_path).unwrap()).unwrap();
+        let barrier = std::sync::Barrier::new(OPENERS);
+        std::thread::scope(|scope| {
+            for _ in 0..OPENERS {
+                scope.spawn(|| {
+                    let storage =
+                        Storage::from_test_connection(Storage::open_connection(&db_path).unwrap());
+                    barrier.wait();
+                    storage.ensure_favorite_album().unwrap();
+                    storage.ensure_hidden_album().unwrap();
+                    storage
+                        .plugin_sources()
+                        .ensure_official_github_release()
+                        .unwrap();
+                });
+            }
+        });
+        let conn = Storage::open_connection(&db_path).unwrap();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM albums"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM plugin_sources"), 1);
     }
 }

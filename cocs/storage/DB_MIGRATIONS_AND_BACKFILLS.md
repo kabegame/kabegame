@@ -46,6 +46,10 @@ pub struct Backfill {
 作业由某个 schema 迁移在跨过其版本时**登记**进 `backfill_jobs`（`INSERT OR IGNORE`，`total` 取当时的
 `count_remaining`）。**新增回填不需要真的改 schema**：写一个 `up` 为空的迁移专门用来登记即可。作业代码是随应用
 维护的活代码，不是冻结 SQL。**全新安装**走 `create_all_tables` 直接是最新 schema，不登记任何作业。
+判断是不是新库（有没有 `images` 表）、建表与 `mark_as_latest` 在同一个 `BEGIN IMMEDIATE` 事务里
+（`storage/mod.rs` 的 `create_schema_if_new`）：多条连接或多个进程同时首次打开同一个库时只有一个建表，其余按
+busy_timeout 等它提交，再按已有库走 `run_pending`。之后 `Storage::init()` 补的收藏 / 隐藏画册与官方插件源三行
+种子插入带 `ON CONFLICT(id) DO NOTHING`，并发时不撞唯一约束。
 
 `backfill_jobs`：
 

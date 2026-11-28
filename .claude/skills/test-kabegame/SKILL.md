@@ -28,7 +28,7 @@ Kabegame 后端测试的统一入口。`deno task test` 会先注入 `FFMPEG_PKG
 # kabegame-core 的 lib 单测，按名过滤（最常用；第一参数是 crate，可省略默认 kabegame-core）
 .claude/skills/test-kabegame/driver.sh kabegame-core --lib kgpg
 
-# kabegame-core 的集成测试 target（tests/ 下目前只有 dsl_e2e）
+# kabegame-core 的集成测试 target（tests/ 下有 dsl_e2e、run_config_commands 与默认忽略的手动探针 zz_scratch_albums）
 .claude/skills/test-kabegame/driver.sh kabegame-core --test dsl_e2e
 
 # kabegame-cli 全部测试
@@ -80,20 +80,28 @@ deno task test -c kabegame-cli
 
 ## Gotchas
 
-- **不要裸跑全量 `driver.sh`（不带过滤）当回归门槛**：全量套件有约 20 个既有失败
-  （依赖本机媒体文件/环境），别把它们误判为自己改坏了。验证自己的改动请按名过滤，
-  或对比改动前后同一过滤集的结果。
+- **全量套件没有既有失败**：2026-11-28 在 Linux 上三个 crate 加 `--no-fail-fast`
+  都是 0 失败（core 760、cli 27、app 307），看到失败就是真问题，别当既有失败放过。
+  验证自己的改动按名过滤更快；改到进程级单例的初始化（`Storage`、`Settings`、
+  `AppPaths` 等，同一个测试进程里多个模块会并发初始化）时跑一遍全量。
+  全量要带 `--no-fail-fast`，否则 lib 失败后不跑集成测试与 doc-test。
+  core 的 lib 约 80 s，大头是 `local_folder` 用例在模块锁上串行（日志里的
+  「运行超过 60 秒」是在排队，不是卡死）。macOS / Windows 上未核对
+  （10 月底 macOS 上记过 3 个 `wpe` 的 Windows 路径用例失败）。
 - **首次编译很慢**：test profile 的产物和 dev 不完全共享，实测冷缓存下
   `kabegame-core --lib` 约 3 分钟、`kabegame-cli` 约 4.5 分钟（要编 deno_core/V8）。
   增量情况下秒级到几十秒。别当卡死。
-- **同一时间只跑一个 driver**：三个 crate 共用根 target/，并行的第二个 cargo 会
+- **同一时间只跑一个 driver**：三个 crate 共用 `target-dev/`（dev / check 也用它，
+  见 `scripts/target-dir.ts`），并行的第二个 cargo 会
   `Blocking waiting for file lock on build directory` 干等（实测白等了 100s+ 才轮到）。
   串行跑。
 - **`-c kabegame` 会做 CEF 检查**：注入 `CEF_PATH`（dev/check/test/build 共用 cef-build），
   机器上没有导出的 CEF runtime 会直接报 `CEF runtime not found`。core/cli 不链
   CEF，无此要求。
-- **app 在跑的时候 `-c kabegame` 会炸**：cef-dll-sys build script 复制 CEF 运行时
-  时 target/ 被占用（os error 32 / Text file busy）。driver 会 pgrep 告警但不杀进程。
+- **Windows 上 app 在跑的时候 `-c kabegame` 会炸**：cef-dll-sys build script 往
+  `target-dev/` 复制 CEF 运行时，文件被占用（os error 32）。Linux 上它先删再拷，
+  跑着的 dev 拿的是旧 inode，不受影响（2026-11-28 dev 在跑时全量通过），driver 的
+  pgrep 告警可以忽略；macOS 未核对。driver 只告警、不杀进程。
 - **退出码不是 1**：cargo 编译失败/测试失败都退 `101`。判断成败用 `!= 0`。
 - 过滤名匹配不到任何测试**不算失败**（`0 passed / 0 failed`、退出码 0）——看到
   全 0 先怀疑过滤词拼错，再下结论"测试通过"。
@@ -104,7 +112,7 @@ deno task test -c kabegame-cli
 
 | 症状 | 处理 |
 |---|---|
-| `error: no test target named ...` | `--test <name>` 的 target 不存在；`kabegame-core/tests/` 下目前只有 `dsl_e2e` |
+| `error: no test target named ...` | `--test <name>` 的 target 不存在；`kabegame-core/tests/` 下现有 `dsl_e2e`、`run_config_commands`、`zz_scratch_albums` |
 | bindgen/rsmpeg 报找不到 FFmpeg 头文件 | 手敲了裸 `cargo test`；走本 driver 或 `deno task test` |
 | `CEF runtime not found in: .../cef-build` | `-c kabegame` 需要本机 CEF runtime（`deno task build:chromium`），或者改测 kabegame-core/cli |
 | `不存在的组件名称 ...` | crate 名拼错；只接受 kabegame / kabegame-cli / kabegame-core |

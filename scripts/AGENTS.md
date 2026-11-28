@@ -79,8 +79,10 @@ Android（`--mode android --skip vue`）使用 fork 版的 `cargo tauri android 
 ```
 
 driver 封装了 `deno task test -c <crate> --skip vue`（crate：kabegame | kabegame-cli |
-kabegame-core），剩余参数自动补 `--` 传给 cargo test；全量套件有约 20 个既有失败，
-验证改动请按名过滤。它固定只跑 Rust——把前端混进来会污染它按 `N passed` 累加的汇总。
+kabegame-core），剩余参数自动补 `--` 传给 cargo test；全量套件没有既有失败（2026-11-28
+Linux 上三个 crate 都是 0 失败），看到失败就是真问题。验证改动按名过滤更快，改到进程级单例的
+初始化时跑一遍全量（带 `--no-fail-fast`）。它固定只跑 Rust——把前端混进来会污染它按
+`N passed` 累加的汇总。
 
 **前端**（vitest）：
 

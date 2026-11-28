@@ -6,7 +6,7 @@
 # `N passed` 累加的汇总把前端用例数也算进 cargo 的账里。
 #
 # 用法（在仓库任意位置运行，脚本会自行定位仓库根）：
-#   .claude/skills/test-kabegame/driver.sh                                # cargo test -p kabegame-core（全量，慢且有既有失败，慎用）
+#   .claude/skills/test-kabegame/driver.sh                                # cargo test -p kabegame-core（全量，lib 约 80 s；要看全部 target 加 --no-fail-fast）
 #   .claude/skills/test-kabegame/driver.sh kabegame-core --lib kgpg       # core 的 lib 单测，按名过滤
 #   .claude/skills/test-kabegame/driver.sh kabegame-core --test dsl_e2e   # core 的集成测试 target
 #   .claude/skills/test-kabegame/driver.sh kabegame-cli                   # cli crate 的测试
@@ -37,11 +37,11 @@ LOG_DIR="$ROOT/.kabegame/debug/test"
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/test-$(date +%Y%m%d-%H%M%S).log"
 
-# --- 预检：运行中的 app 会锁住 target/。-c kabegame 时 cef-dll-sys 的 build script
-#     要往 target/ 复制 CEF 运行时，被占用时报 os error 32 / Text file busy。
+# --- 预检：-c kabegame 时 cef-dll-sys 的 build script 要往 target-dev/ 复制 CEF 运行时。
+#     Windows 上运行中的 app 占着这些文件，报 os error 32；Linux 上它先删再拷，不受影响。
 if [ "$CRATE" = "kabegame" ]; then
   if pgrep -x kabegame >/dev/null 2>&1 || pgrep -f 'kabegame\.exe' >/dev/null 2>&1; then
-    echo "[test] 警告：检测到正在运行的 kabegame 进程，-c kabegame 的编译可能因 target/ 被占用而失败。" >&2
+    echo "[test] 警告：检测到正在运行的 kabegame 进程，Windows 上 -c kabegame 的编译可能因 CEF 运行时文件被占用而失败（Linux 上不受影响）。" >&2
   fi
 fi
 
@@ -62,10 +62,11 @@ PLAIN="$(sed $'s/\033\\[[0-9;]*m//g' "$LOG")"
 PASSED=$(printf '%s\n' "$PLAIN" | grep -oE '[0-9]+ passed' | awk '{s+=$1} END {print s+0}')
 FAILED=$(printf '%s\n' "$PLAIN" | grep -oE '[0-9]+ failed' | awk '{s+=$1} END {print s+0}')
 IGNORED=$(printf '%s\n' "$PLAIN" | grep -oE '[0-9]+ ignored' | awk '{s+=$1} END {print s+0}')
-# 编译期 error（测试没跑起来时汇总里只有它）。排除 cargo 的收尾行。
+# 编译期 error（测试没跑起来时汇总里只有它）。排除 cargo 的收尾行
+# （--no-fail-fast 时末尾还有一行 `error: N targets failed:`）。
 RS_ERRORS=$(printf '%s\n' "$PLAIN" \
   | grep -E '^error(\[E[0-9]+\])?:' \
-  | grep -cvE '^error: (could not compile|aborting due to|test failed)' || true)
+  | grep -cvE '^error: (could not compile|aborting due to|test failed|[0-9]+ targets? failed)' || true)
 
 echo
 echo "======== test 汇总 ========"

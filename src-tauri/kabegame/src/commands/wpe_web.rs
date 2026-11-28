@@ -417,17 +417,6 @@ impl WpeSettingsSource {
     }
 }
 
-/// 按 id 组装状态，每次都读图片当前的 metadata（导入时存的 `project.json` 原文）；
-/// 行不存在或不是 `x-wpe/web` / `x-wpe/scene` 返回 None。场景的 directories 为空。
-pub async fn build_wpe_web_state(
-    image_id: &str,
-    source: WpeSettingsSource,
-) -> Result<Option<WpeWebState>, String> {
-    Ok(build_wpe_web_state_with_raw(image_id, source)
-        .await?
-        .map(|(state, _)| state))
-}
-
 /// 帧率设置解析成生效值。跟随 WPE 第一次要读 `config.json`（经 `engine_dir` 碰 Storage），放到阻塞线程。
 async fn resolve_fps(source: WpeSettingsSource, raw: &Value) -> Result<u32, String> {
     let fps = match source {

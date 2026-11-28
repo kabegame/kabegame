@@ -1,5 +1,24 @@
 # v4.7.1 regression
 
+## Rust 全量单测清零（新库建表事务、并发补种子行）
+
+2026-11-28 Linux。三个 crate 加 `--no-fail-fast` 跑全量，只有 kabegame-core 有 3 个失败，`test-kabegame` 文档里的「约 20 个既有失败」早已过时：
+
+1. `native_job_only_on_desktop` 偶发：同一个测试进程里下载队列、任务调度、v8、wpe_import、插件包、图片事件、local_folder 7 个模块各自 `Storage::init_global()`，共用一个库文件。`Storage::open` 先看有没有 `images` 表判断是不是新库，再逐条建表（`tasks` 在前、`images` 在后），中间没有事务；慢的连接正好在两者之间判断，就把库当成新库再建一遍，报 `table tasks already exists`。哪个用例挂看时机，单独跑总能过。两个进程同时首次打开同一个数据目录同理。改为判断与建表在同一个 `BEGIN IMMEDIATE` 事务里，后到的连接按 busy_timeout 等前一个提交。接着的 `Storage::init()` 里收藏 / 隐藏画册与官方插件源三行种子是先查后插，并发时撞唯一约束（变异检查里先撞的是名字唯一索引 `idx_albums_name_scoped`），插入改为带 `ON CONFLICT(id) DO NOTHING`：带冲突目标的 `ON CONFLICT` 先于其它唯一约束检查（bundled SQLite 3.53.2 源码，Python 的 3.46.1 实测），同一行走 DO NOTHING，id 不同、名字相同的仍然报错。已有数据库的迁移路径不在事务里，迁移与阻塞回填自己开事务。
+2. `replace_image_thumbnail_path_deletes_old_independent_thumbnail` 必挂：fbbdb331 起换缩略图只删 `thumbnails_dir` 里的旧文件（保护 WPE 的 `preview.*`），用例把旧缩略图放在临时目录，没跟上。改为目录内的删、目录外的保留各测一次（`replace_image_thumbnail_path_deletes_only_owned_old_thumbnail`）。
+3. `zz_scratch_albums` 必挂：要 `SNAP_DB` / `PQ_PATH` 的手动探针，不设就在 `unwrap` 处 panic。改为默认忽略，删掉从 `dsl_e2e` 抄来、没用到的测试数据（顺带去掉 13 条 warning），用法写在文件头。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | RT1 core 全量 | Linux | `.claude/skills/test-kabegame/driver.sh kabegame-core --no-fail-fast` | 0 失败 | 2026-11-28 Claude：760 passed / 4 ignored（改前 756 passed / 3 failed / 3 ignored；新增 2 个并发用例，scratch 探针改为忽略） |
+| [x] | RT2 cli 全量 | Linux | `driver.sh kabegame-cli --no-fail-fast` | 0 失败 | 2026-11-28 Claude：27 passed |
+| [x] | RT3 app 全量 | Linux，dev 在跑 | `driver.sh kabegame --no-fail-fast` | 0 失败 | 2026-11-28 Claude：307 passed / 2 ignored（工作树已删掉没人调用的 `build_wpe_web_state`） |
+| [x] | RT4 并发初始化 | Linux | `driver.sh kabegame-core --lib -- native_job_only_on_desktop task_download_gate_admits webview_watchdog_suspends plugin_resource_origins concurrent_first_open concurrent_init_seeds`，连跑 10 遍 | 每遍 0 失败 | 2026-11-28 Claude：10 遍都是 6 passed（改前同一组的前 4 个连跑 8 遍，每遍 1–3 个 `table tasks already exists`） |
+| [x] | RT5 变异 | Linux | 分别去掉建表事务、三处 `ON CONFLICT(id)`、`thumbnails_dir` 归属判断，跑 `concurrent_first_open_creates_schema_once`、`concurrent_init_seeds_fixed_rows_once`、`replace_image_thumbnail_path_deletes_only_owned_old_thumbnail` | 三个用例都失败 | 2026-11-28 Claude：都失败，分别是 `table tasks already exists`、`UNIQUE constraint failed: index 'idx_albums_name_scoped'`、目录外的缩略图被删 |
+| [x] | RT6 driver 的编译错误计数 | Linux | 用改前全量日志的收尾行 `error: 2 targets failed:` 加一行 `error[E0425]` 喂 driver 的过滤 | 只算 `error[E0425]` | 2026-11-28 Claude：计数 1 |
+| [ ] | RT7 两个进程同时首次启动 | Linux、Windows、macOS | 全新数据目录上同时起两个本地初始化的进程（如两条 `kabegame-cli --via local` 命令） | 都正常启动，库只建一次，收藏 / 隐藏画册与官方插件源各一行 | 未测：本机没有新编的 CLI；多连接用例与跨进程走的是同一套 SQLite 文件锁 |
+| [ ] | RT8 Windows / macOS 全量 | Windows、macOS | 同 RT1–RT3 | 0 失败 | 未测（10 月底 macOS 上记过 3 个 `wpe` 的 Windows 路径用例失败，现在的情况未知） |
+
 ## wpe-scene 单测的既有失败清零（含设了 `KABEGAME_WPE_ROOT` 才跑的用例）
 
 2026-11-28 Linux。`apps/wpe-scene` 的全量 vitest 一直带着 11 个失败，上面几节都记成「同改动前」；设了 `KABEGAME_WPE_ROOT` 才跑的语料与真 wasm 用例平时跳过，打开后又多出 11 个。逐个查清后分三类：

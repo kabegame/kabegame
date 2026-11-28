@@ -56,8 +56,10 @@ impl PluginSourcesStorage {
         if count > 0 {
             return Ok(());
         }
+        // 另一条连接（并发初始化）可能在上面的查询之后先插入了这一行：主键冲突时什么都不做。
         conn.execute(
-            "INSERT INTO plugin_sources (id, name, index_url) VALUES (?, ?, ?)",
+            "INSERT INTO plugin_sources (id, name, index_url) VALUES (?, ?, ?)
+             ON CONFLICT(id) DO NOTHING",
             params![
                 OFFICIAL_PLUGIN_SOURCE_ID,
                 OFFICIAL_PLUGIN_SOURCE_DEFAULT_DB_NAME,

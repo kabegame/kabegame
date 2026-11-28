@@ -419,9 +419,13 @@ impl Storage {
                 .map_err(|e| format!("Time error: {}", e))?
                 .as_secs();
             let ancestor_path = format!("/{FAVORITE_ALBUM_ID}/");
+            // 另一条连接（并发初始化）可能在上面的查询之后先插入了这一行，这时主键与名字唯一索引
+            // 同时冲突；带冲突目标的 ON CONFLICT 先于其它唯一约束检查，所以什么都不做。
+            // id 不同、名字相同的仍然报错，同原来。
             conn.execute(
                 "INSERT INTO albums (id, name, created_at, parent_id, type, sync_folder, folder_status, ancestor_path)
-                 VALUES (?1, ?2, ?3, NULL, 'normal', NULL, NULL, ?4)",
+                 VALUES (?1, ?2, ?3, NULL, 'normal', NULL, NULL, ?4)
+                 ON CONFLICT(id) DO NOTHING",
                 params![
                     FAVORITE_ALBUM_ID,
                     "收藏",
@@ -457,9 +461,11 @@ impl Storage {
                 .map_err(|e| format!("Time error: {}", e))?
                 .as_secs();
             let ancestor_path = format!("/{HIDDEN_ALBUM_ID}/");
+            // 同收藏画册：并发初始化时主键冲突什么都不做。
             conn.execute(
                 "INSERT INTO albums (id, name, created_at, parent_id, type, sync_folder, folder_status, ancestor_path)
-                 VALUES (?1, ?2, ?3, NULL, 'normal', NULL, NULL, ?4)",
+                 VALUES (?1, ?2, ?3, NULL, 'normal', NULL, NULL, ?4)
+                 ON CONFLICT(id) DO NOTHING",
                 params![HIDDEN_ALBUM_ID, name, created_at as i64, ancestor_path],
             )
             .map_err(|e| format!("Failed to create hidden album: {}", e))?;
