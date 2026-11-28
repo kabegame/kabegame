@@ -101,8 +101,11 @@ type Mode = "ok" | "read-fail" | "unsupported";
 interface EnvOptions extends FakeDecoderOptions {
   /** 每段视频（按纹理路径）的输入，缺省 `ok`。 */
   modes?: Record<string, Mode>;
-  /** 第二次 configure（即跳转）时解码器不再出帧。 */
-  haltOnSeek?: boolean;
+  /**
+   * 解码器出了第一帧就不再出帧：之后的跳转目标还在解码器里（播放器跳到已喂的帧时不换解码器、等它吐出来），永远等不到。
+   * 以前写成「第二次 configure（即 reset 跳转）时停住」，跳转改为不 reset 复用之后不再有第二次 configure。
+   */
+  haltAfterFirstFrame?: boolean;
 }
 
 /** 注入替身的 `ProbeVideos`：v1 是散文件、v3 在 scene.pkg 里（起点不是 0）；记下每段视频的读取区间。 */
@@ -125,15 +128,15 @@ function env(option: VideoTimeOption | undefined, options: EnvOptions = {}) {
   const videos = new ProbeVideos(textures, option, {
     ...base,
     createDecoder: (init) => {
-      const decoder = base.createDecoder!(init) as FakeDecoder;
-      if (options.haltOnSeek) {
-        const configure = decoder.configure.bind(decoder);
-        let configures = 0;
-        decoder.configure = (config: VideoDecoderConfig) => {
-          configure(config);
-          if (++configures === 2) decoder.halted = true;
-        };
-      }
+      if (!options.haltAfterFirstFrame) return base.createDecoder!(init);
+      // 替身在同一轮里逐个吐帧、每次吐之前看 halted：第一帧交出去之后停住，其余的留在解码器里
+      const decoder = base.createDecoder!({
+        ...init,
+        output: (frame) => {
+          init.output(frame);
+          decoder.halted = true;
+        },
+      }) as FakeDecoder;
       return decoder;
     },
     readRange: (video) => {
@@ -311,8 +314,8 @@ describe("ProbeVideos", () => {
     first.videos.dispose();
     expect(first.fake.opened).toBe(0);
 
-    // 第一帧到了、跳转时解码器不再出帧
-    const second = env(0.5, { haltOnSeek: true });
+    // 第一帧到了之后解码器不再出帧：跳到 0.5 s 的目标帧还在解码器里，等不到
+    const second = env(0.5, { haltAfterFirstFrame: true });
     const seeking = second.videos.prepare(500);
     const settled = seeking.then(
       () => null,

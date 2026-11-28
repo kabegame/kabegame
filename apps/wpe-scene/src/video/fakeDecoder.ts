@@ -17,10 +17,20 @@ export interface FakeEnv {
   warnings: [string, unknown][];
   decoders: FakeDecoder[];
   reads: [number, number][];
+  /** 给了时下一个建出的解码器第一次 `configure` 抛它（完整跳转换新解码器后 configure 失败）；用过即清。 */
+  nextConfigureError: unknown;
 }
 
 export function newFakeEnv(): FakeEnv {
-  return { now: 0, frameSize: [1920, 1080], opened: 0, warnings: [], decoders: [], reads: [] };
+  return {
+    now: 0,
+    frameSize: [1920, 1080],
+    opened: 0,
+    warnings: [],
+    decoders: [],
+    reads: [],
+    nextConfigureError: null,
+  };
 }
 
 /** 假帧：只有播放器与 GpuScene 用到的字段；`close` 记账，`clone` 开一个同时间戳的新帧。 */
@@ -64,7 +74,7 @@ export class FakeDecoder implements CodecDecoder {
   halted = false;
   /** 给了时下一次 `decode` 抛它（模拟硬解失败后 Chromium 已关掉解码器、`decode` 抛 `InvalidStateError`）。 */
   throwOnDecode: unknown = null;
-  /** 同上，下一次 `configure` 抛它（跳转时 reset + configure）。 */
+  /** 同上，下一次 `configure` 抛它（建好后与完整跳转换新解码器后都要 configure）。 */
   throwOnConfigure: unknown = null;
   private needKey = true;
   private scheduled = false;
@@ -172,6 +182,10 @@ export function fakeFactories(env: FakeEnv, options: FakeDecoderOptions = {}): C
     createDecoder: (init) => {
       const decoder = new FakeDecoder(env, init, options.depth ?? 0);
       decoder.halted = options.halted ?? false;
+      if (env.nextConfigureError !== null) {
+        decoder.throwOnConfigure = env.nextConfigureError;
+        env.nextConfigureError = null;
+      }
       env.decoders.push(decoder);
       return decoder;
     },

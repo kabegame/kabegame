@@ -1,5 +1,24 @@
 # v4.7.1 regression
 
+## 场景视频跳转不再 reset 复用解码器（3243449890 人物闪烁、循环点定格）
+
+2026-11-28 Linux dev（RTX 4090 D + RTX 4070，`nvidia-vaapi-driver`）。myprojects 3243449890「流萤 萤火微光」默认的「精细」动效是一段 2488×3594、60fps 的 H.264 蓝幕视频（colorkey 抠图），右侧人物在几个姿势之间来回闪；每 20 s 循环一次时还定格约 0.36 s。原因有两处：
+
+1. 闪：N 卡经 `nvidia-vaapi-driver` 硬解时，同一个 `VideoDecoder` 做过 `reset()` + `configure()` 之后吐出的帧内容是旧的（时间戳照常递增，画面停在每块输出缓冲第一次装的那帧）。播放器每次跳转都 reset 复用，而这张的脚本在 `init` 里就 `stop()` + `setCurrentTime(0)`，所以一开场就坏：实时上传的 60 帧全是开头 0–300 ms 里的十几张。
+2. 定格：「Video texture controls」脚本在每遍结尾 `setCurrentTime(0)`，完整跳转要先重填重排缓冲（level 6.0 约 16 帧）才出第一帧。
+
+改法：`CodecVideoPlayer` 的跳转分两种。目标帧已经喂进解码器（已解出、还在解码器里或正是当前帧）时只挪时钟（`skipToFed`，卡住重置不走这条）；否则完整跳转：关掉旧解码器、建新的再 configure，不 reset 复用。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | VS1 根因复现 | Linux dev | 宿主里用同一段码流（前 150 帧）分别软解与硬解，每帧缩成 62×90 灰度图逐时间戳比 | 新建的硬解码器与软解只差恒定的 1.25；同一解码器 reset + configure 一次后 148–150 帧错；旧解码器关掉后握着的帧不坏；每次换新解码器 0 帧错 | 2026-11-28 Claude：与预期相同。另见同时握 16 帧时硬解码器报 `EncodingError`（播放器流控上限 8） |
+| [x] | VS2 单测 | Linux | wpe-scene `npx vitest run src/video/`；全量 `npx vitest run` | `src/video/` 全过；变异检查：关掉 `skipToFed` 红 4 个、改回 reset 复用红 5 个；全量的失败集合与改动前相同 | 2026-11-28 Claude：`src/video/` 8 个文件 255 passed；全量仍是既有的 11 个（同 SF3）。两处替身跟着改：`dev/videoProbe.test.ts` 的 `haltOnSeek`（同一解码器第二次 configure 时停住，现在不会再有）换成 `haltAfterFirstFrame`；`usertex/sources.media.test.ts` 的「seekVideos 等到目标帧」改用 5 s 片段跳到没喂过的位置，另加「跳到已解出的帧当场返回」 |
+| [x] | VS3 类型 | Linux | wpe-scene `tsc --noEmit` | 改动的文件 0 error | 2026-11-28 Claude：只剩 `vitest.config.ts` 的既有错误 |
+| [x] | VS4 实时帧内容 | Linux dev，`buildSceneHost.ts` 换上新宿主 | 预览 19670（3243449890），视频循环之后抓 60 次 `copyExternalImageToTexture` 交出的帧，和软解按时间戳比 | 60 帧全部对得上（差 ≤ 1.26） | 2026-11-28 Claude：改前 60 帧里 0 帧对得上 |
+| [x] | VS5 循环点不定格 | 同上 | 跨过循环点的 3.5 s 内记每次上传的墙钟间隔与时间戳 | 没有超过 60 ms 的间隔，时间戳连续，`stallResets` 为 0 | 2026-11-28 Claude：105 次上传，最长 46 ms（改前循环点断 362 ms） |
+| [ ] | VS6 肉眼看人物 | Linux dev | 预览与桌面各看 30 s 以上（含循环点） | 人物不闪，循环点不顿 | 待用户确认 |
+| [ ] | VS7 Windows / macOS | Windows、macOS | 同 VS4、VS5；再挑一张脚本会 seek 的视频场景 | 画面与改前相同；脚本 `setCurrentTime` 的读回与跳转后的画面同改前 | 未测 |
+
 ## 场景编译按场景文件表找资源
 
 2026-11-28 Linux。场景宿主的编译读路径 `SceneFs` 不看 `wpe_scene_files` 的表，每个资源都先 `fetch(file:)` 探一次工程散文件（工坊场景的工程目录通常只有 `project.json`、预览图与 `scene.pkg`），探不到时 `file:` 闸门记一行 info 级 `deny file … NotFound`：11-27 在 dev 里渲染三张场景，799 行全是这种，`3643916956` 一张就有 602 行（会话开好后 `clearCaches()` 连「没找到」也清掉，18 次单对象重编译各探一遍）。这批日志 11-15 曾被误读成「依赖条目没下载、画面缺效果」。表也只给脚本的 `__workshopId` 改写用，编译和脚本对「文件存不存在」各问一处、规则不同（大小写、新鲜度）。

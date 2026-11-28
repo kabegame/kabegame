@@ -53,6 +53,36 @@ const B_FRAMES: Spec = {
   movie: [1000, 800],
 };
 
+/**
+ * 40 帧、每帧 0.125 s、时长 5 s，关键帧每 4 帧一个（显示时间 0、0.5、…、4.5）。开头只喂到 1.125 s（流控），往后跳到没喂过的位置
+ * 就是完整跳转（换新解码器）；`CLIP` 只有 1 s，下一遍的开头也早早喂进去，大多数跳转都落在已喂的帧上。
+ */
+const LONG_CLIP: Partial<Spec> = {
+  sizes: Array.from({ length: 40 }, () => 10),
+  perChunk: [40],
+  stts: [[40, 125]],
+  stss: Array.from({ length: 10 }, (_, i) => 1 + 4 * i),
+  movie: [1000, 5000],
+};
+
+/** `B_FRAMES` 的 GOP 重复 8 次：32 帧、3.2 s，关键帧显示时间 0、0.4、…、2.8。 */
+const B_FRAMES_LONG: Spec = {
+  ...B_FRAMES,
+  sizes: Array.from({ length: 32 }, () => 10),
+  perChunk: [32],
+  stts: [[32, 100]],
+  ctts: {
+    version: 1,
+    rows: Array.from({ length: 8 }, (): [number, number][] => [
+      [1, 0],
+      [1, 200],
+      [2, -100],
+    ]).flat(),
+  },
+  stss: Array.from({ length: 8 }, (_, i) => 1 + 4 * i),
+  movie: [1000, 3200],
+};
+
 interface SetupOptions {
   bytes?: Uint8Array;
   depth?: number;
@@ -275,8 +305,8 @@ describe("CodecVideoPlayer：循环与结束", () => {
     expect(player.currentTime).toBe(0.375);
   });
 
-  it("不 loop：停在时长、ended，结束回调一次并清 wantPlay；只 flush 一次、不喂下一遍；之后 play() 从 0 开始", async () => {
-    const { player, driver, decoder } = track(setup());
+  it("不 loop：停在时长、ended，结束回调一次并清 wantPlay；只 flush 一次、不喂下一遍；之后 play() 从 0 开始（换新解码器）", async () => {
+    const { player, driver, decoder, env } = track(setup());
     player.loop = false;
     const ended: number[] = [];
     player.addEndedCallback(() => ended.push(driver.frame));
@@ -296,7 +326,10 @@ describe("CodecVideoPlayer：循环与结束", () => {
     // WPE：if (isEnded) setCurrentTime(0); play()
     player.play();
     expect(player.currentTime).toBe(0);
-    expect(decoder().resets).toBe(1);
+    // 第 0 帧早已显示掉、没有下一遍：完整跳转，旧解码器关掉、建新的（不 reset 复用）
+    expect(env.decoders).toHaveLength(2);
+    expect(env.decoders[0]).toMatchObject({ closed: true, resets: 0 });
+    expect(decoder()).toMatchObject({ resets: 0, configures: 1 });
     await flush();
     expect(driver.tick(0)).toBe(0);
     expect(driver.tick(125)).toBe(ms(0.125));
@@ -318,50 +351,118 @@ describe("CodecVideoPlayer：循环与结束", () => {
 });
 
 describe("CodecVideoPlayer：跳转", () => {
-  it("跳到两个关键帧之间：reset + configure，从前一个关键帧喂，早于目标的输出丢掉（不计丢帧），目标帧到了才换", async () => {
+  it("跳到没喂过的位置（两个关键帧之间）：关掉旧解码器、建新的再 configure（不 reset），从前一个关键帧喂，早于目标的输出丢掉（不计丢帧），目标帧到了才换", async () => {
+    const { player, driver, decoder, env } = track(setup({ bytes: clip(LONG_CLIP) }));
+    await flush();
+    driver.tick(0);
+    driver.tick(125);
+    const old = decoder();
+    player.currentTime = 2.3;
+    // 新解码器在微任务里才出帧：同步停住它
+    decoder().halted = true;
+    // 读回立即是写的值；目标帧到之前不换帧、时钟不走
+    expect(player.currentTime).toBe(2.3);
+    expect(env.decoders).toHaveLength(2);
+    expect(old).toMatchObject({ closed: true, resets: 0 });
+    expect(decoder()).toMatchObject({ resets: 0, configures: 1 });
+    // 2.3 之前最近的关键帧是 2.0（关键帧每 0.5 s 一个）
+    expect(decoder().fed.slice(0, 3)).toEqual([ms(2), ms(2.125), ms(2.25)]);
+    expect(driver.tick(500)).toBeNull();
+    expect(player.currentTime).toBe(2.3);
+    decoder().resume();
+    await flush();
+    expect(driver.tick(0)).toBe(ms(2.25));
+    // 早于目标的输出在跳转里丢掉，不进已解出的队列、不算越过
+    expect(player.probe().dropped).toBe(0);
+    // 时钟从 2.3 接着走
+    expect(driver.tick(75)).toBe(ms(2.375));
+    // 旧解码器迟到的输出（代数不对）直接关掉
+    const opened = env.opened;
+    old.init.output(new FakeFrame(env, ms(2.5)) as unknown as VideoFrame);
+    expect(env.opened).toBe(opened);
+    expect(env.opened).toBe(1 + player.probe().queued);
+  });
+
+  it("跳到已解出的帧：不动解码器，只挪时钟、当场换上目标帧，早于它的已解帧关掉（不计丢帧）", async () => {
     const { player, driver, decoder, env } = track(setup());
     await flush();
     driver.tick(0);
     driver.tick(125);
-    decoder().halted = true;
+    let done = false;
     player.currentTime = 0.8;
-    // 读回立即是写的值；目标帧到之前不换帧、时钟不走
+    void player.seeked().then(() => (done = true));
     expect(player.currentTime).toBe(0.8);
-    expect(decoder().resets).toBe(1);
-    expect(decoder().configures).toBe(2);
-    const fed = decoder().fed;
-    expect(fed.slice(fed.indexOf("reset") + 1, fed.indexOf("reset") + 4)).toEqual([ms(0.5), ms(0.625), ms(0.75)]);
-    expect(driver.tick(500)).toBeNull();
-    expect(player.currentTime).toBe(0.8);
-    decoder().resume();
+    expect(env.decoders).toHaveLength(1);
+    expect(decoder()).toMatchObject({ resets: 0, configures: 1 });
     await flush();
+    expect(done).toBe(true);
     expect(driver.tick(0)).toBe(ms(0.75));
-    // 早于目标的输出在跳转里丢掉，不进已解出的队列、不算越过
     expect(player.probe().dropped).toBe(0);
-    // 时钟从 0.8 接着走
     expect(driver.tick(75)).toBe(ms(0.875));
     expect(env.opened).toBe(1 + player.probe().queued);
   });
 
-  it("B 帧：关键帧按解码顺序往回找、目标按显示时间判断", async () => {
-    const { player, driver, decoder } = track(setup({ bytes: buildMp4(B_FRAMES).bytes, depth: 2 }));
+  it("跳到还在解码器里的帧（开场的第一次跳转还没出帧）：不重喂，照跳转等它，早于它的输出丢掉", async () => {
+    const { player, driver, decoder, env } = track(setup({ halted: true }));
+    await flush();
+    const fed = [...decoder().fed];
+    player.currentTime = 0.5;
+    expect(env.decoders).toHaveLength(1);
+    expect(decoder().fed).toEqual(fed);
+    expect(driver.tick(0)).toBeNull();
+    decoder().resume();
+    await flush();
+    expect(player.hasFirstFrame).toBe(true);
+    expect(driver.tick(0)).toBe(ms(0.5));
+    expect(player.probe().dropped).toBe(0);
+    expect(player.currentTime).toBe(0.5);
+  });
+
+  it("循环到结尾脚本 setCurrentTime(0)（WPE「视频控制」脚本）：下一遍的开头已解出，接着放、不换解码器、不触发结束回调", async () => {
+    const { player, driver, decoder, env } = track(setup());
+    const ended: number[] = [];
+    player.addEndedCallback(() => ended.push(driver.frame));
+    await flush();
+    driver.tick(0);
+    expect(await driver.play(7, 125)).toEqual(Array.from({ length: 7 }, (_, i) => ms((i + 1) * 0.125)));
+    env.now += 75;
+    // 脚本：videoEnd - currentTime - frametime <= 0 → setCurrentTime(videoStart)
+    expect(player.currentTime).toBe(0.95);
+    player.currentTime = 0;
+    expect(player.currentTime).toBe(0);
+    // 交出的是下一遍的第 0 帧（展开的时间戳 1 s）
+    expect(driver.tick(0)).toBe(ms(1));
+    expect(driver.tick(125)).toBe(ms(1.125));
+    expect(player.currentTime).toBe(0.125);
+    expect(env.decoders).toHaveLength(1);
+    expect(decoder()).toMatchObject({ resets: 0, configures: 1, flushes: 0 });
+    expect(ended).toEqual([]);
+    expect(player.probe().dropped).toBe(0);
+  });
+
+  it("B 帧：跳到没喂过的位置时关键帧按解码顺序往回找、目标按显示时间判断；跳到已解出的 B 帧同样按显示时间", async () => {
+    const { player, driver, decoder, env } = track(setup({ bytes: buildMp4(B_FRAMES_LONG).bytes, depth: 2 }));
     await flush();
     // 解码顺序喂、显示顺序出
     expect(decoder().fed.slice(0, 4)).toEqual([0, ms(0.3), ms(0.1), ms(0.2)]);
     driver.tick(0);
     expect(driver.run(3, 100)).toEqual([ms(0.1), ms(0.2), ms(0.3)]);
-    // 0.65 s：目标是显示 0.6 的 B 帧（解码第 8 个），从解码第 5 个（I，显示 0.4）喂
+    // 已解出：0.65 s 取显示 0.6 的 B 帧，不换解码器
     player.currentTime = 0.65;
-    const fed = decoder().fed;
-    const after = fed.slice(fed.lastIndexOf("reset") + 1);
-    expect(after.slice(0, 4)).toEqual([ms(0.4), ms(0.7), ms(0.5), ms(0.6)]);
-    await flush();
+    expect(env.decoders).toHaveLength(1);
     expect(driver.tick(0)).toBe(ms(0.6));
     expect(driver.tick(50)).toBe(ms(0.7));
+    // 没喂过：2.65 s 的目标是显示 2.6 的 B 帧（解码第 28 个），从解码第 25 个（I，显示 2.4）喂
+    player.currentTime = 2.65;
+    expect(env.decoders).toHaveLength(2);
+    expect(decoder().fed.slice(0, 4)).toEqual([ms(2.4), ms(2.7), ms(2.5), ms(2.6)]);
+    await flush();
+    expect(driver.tick(0)).toBe(ms(2.6));
+    expect(driver.tick(50)).toBe(ms(2.7));
   });
 
   it("跳到第一帧之前、跳过时长：钳到 [0, duration − 0.005]；loop 下自己造成的回退不触发结束回调", async () => {
-    const { player, driver } = track(setup());
+    const { player, driver } = track(setup({ bytes: clip(LONG_CLIP) }));
     const ended: number[] = [];
     player.addEndedCallback(() => ended.push(driver.frame));
     await flush();
@@ -371,9 +472,9 @@ describe("CodecVideoPlayer：跳转", () => {
     expect(player.currentTime).toBe(0);
     driver.tick(0);
     player.currentTime = 99;
-    expect(player.currentTime).toBe(0.995);
+    expect(player.currentTime).toBe(4.995);
     await flush();
-    expect(driver.tick(0)).toBe(ms(0.875));
+    expect(driver.tick(0)).toBe(ms(4.875));
     player.currentTime = 0.1;
     driver.tick(0);
     expect(ended).toEqual([]);
@@ -501,7 +602,7 @@ describe("CodecVideoPlayer：时钟的条件", () => {
 });
 
 describe("CodecVideoPlayer：卡住与失败", () => {
-  it("在放、没有已解出的帧、有待解的输入，画到时连续 2 s 没有输出：reset 并从当前时间重跳，记 warn 与计数", async () => {
+  it("在放、没有已解出的帧、有待解的输入，画到时连续 2 s 没有输出：换新解码器从当前时间重跳（目标帧已喂过也不等旧的），记 warn 与计数", async () => {
     const { player, driver, decoder, env } = track(setup({ halted: true }));
     await flush();
     expect(player.hasFirstFrame).toBe(false);
@@ -510,7 +611,8 @@ describe("CodecVideoPlayer：卡住与失败", () => {
     expect(player.probe().stallResets).toBe(0);
     driver.tick(1);
     expect(player.probe().stallResets).toBe(1);
-    expect(decoder().resets).toBe(1);
+    expect(env.decoders).toHaveLength(2);
+    expect(env.decoders[0]).toMatchObject({ closed: true, resets: 0 });
     expect(env.warnings).toHaveLength(1);
     expect(env.warnings[0][0]).toContain("2000 ms 没有输出");
     expect(player.currentTime).toBe(0);
@@ -521,11 +623,12 @@ describe("CodecVideoPlayer：卡住与失败", () => {
   });
 
   it("卡住只算连续看着的那段：中间 2 s 没画到就从现在重新计时；宿主暂停时不算", async () => {
-    const { player, driver, decoder, env } = track(setup());
+    const { player, driver, decoder, env } = track(setup({ bytes: clip(LONG_CLIP) }));
     await flush();
     driver.tick(0);
+    // 跳到没喂过的位置（换新解码器），新解码器不出帧
+    player.currentTime = 3;
     decoder().halted = true;
-    player.currentTime = 0.5;
     driver.tick(0);
     // 2.5 s 没画到
     env.now += 2500;
@@ -726,20 +829,20 @@ describe("CodecVideoPlayer：硬解优先、退到软解", () => {
     expect(env.warnings[0][1]).toMatch(/InvalidStateError|closed codec/);
   });
 
-  it("跳转时 configure 同步抛错也换软解，软解从跳转目标开始", async () => {
-    const { player, driver, env } = track(setup());
+  it("完整跳转换的新硬解码器 configure 同步抛错也换软解，软解从跳转目标开始", async () => {
+    const { player, driver, env } = track(setup({ bytes: clip(LONG_CLIP) }));
     await flush();
     driver.tick(0);
-    env.decoders[0].throwOnConfigure = new DOMException(
-      "Cannot call 'configure' on a closed codec.",
-      "InvalidStateError",
-    );
-    player.currentTime = 0.25;
+    env.nextConfigureError = new DOMException("Cannot call 'configure' on a closed codec.", "InvalidStateError");
+    player.currentTime = 2.75;
     await flush();
     expect(player.failed).toBe(false);
-    expect(env.decoders).toHaveLength(2);
-    expect(env.decoders[1].fed[0]).toBe(0);
-    expect(driver.tick(0)).toBe(ms(0.25));
+    // 原来的硬解、跳转时换的硬解（configure 抛错）、软解
+    expect(env.decoders).toHaveLength(3);
+    expect(env.decoders.slice(0, 2).map((decoder) => decoder.closed)).toEqual([true, true]);
+    expect(env.decoders[2].configs.map((config) => config.hardwareAcceleration)).toEqual(["prefer-software"]);
+    expect(env.decoders[2].fed[0]).toBe(ms(2.5));
+    expect(driver.tick(0)).toBe(ms(2.75));
   });
 
   it("换的期间脚本写 currentTime：软解的解码器从写的时间开始", async () => {
@@ -851,11 +954,11 @@ describe("CodecVideoPlayer：Matroska", () => {
 
 describe("CodecVideoPlayer：seeked()", () => {
   it("跳转中等到目标帧到手才 resolve；之后写下一次跳转同理", async () => {
-    const { player, driver, decoder } = track(setup());
+    const { player, driver, decoder } = track(setup({ bytes: clip(LONG_CLIP) }));
     await flush();
     driver.tick(0);
+    player.currentTime = 2.8;
     decoder().halted = true;
-    player.currentTime = 0.8;
     let done = false;
     void player.seeked().then(() => (done = true));
     await flush();
@@ -864,7 +967,7 @@ describe("CodecVideoPlayer：seeked()", () => {
     await flush();
     expect(done).toBe(true);
     // 目标帧已经成了当前帧
-    expect(driver.tick(0)).toBe(ms(0.75));
+    expect(driver.tick(0)).toBe(ms(2.75));
   });
 
   it("拆包期间写的时间：等到解码器建好、那次跳转完成", async () => {

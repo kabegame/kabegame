@@ -35,8 +35,15 @@
  *   之前那段时间。
  * - **挑帧**：显示时间 ≤ 媒体时间的最新一帧成为当前帧并置 `fresh`；被越过的直接 `close()`、计入丢帧；当前帧留到被替换时再
  *   `close()`——GpuScene 的拷贝是同步入队的，交出之后播放器仍持有它，下一次替换时才释放。
- * - **跳转**（脚本 `currentTime` 写、`stop`、结束后 `play`、卡住重置）：`reset()` + 重新 `configure`，关掉已解出未显示的帧，从显示时间
- *   ≤ 目标帧的最近关键帧（按解码顺序往回找）开始喂，丢掉显示时间早于目标帧的输出；目标帧到了才换当前帧（之前一直显示旧帧）。
+ * - **跳转**（脚本 `currentTime` 写、`stop`、结束后 `play`、卡住重置）分两种：
+ *   - **跳到已喂的帧**（`skipToFed`）：目标帧在本次完整跳转以来已经喂进去、还没显示掉（已解出等着、还在解码器里，或正是当前帧）时
+ *     不动解码器，只把时钟改到目标帧所在的那一遍、关掉早于它的已解帧；目标帧还在解码器里就照下面的跳转等它。常见的「视频控制」脚本在
+ *     每遍结尾 `setCurrentTime(0)`，下一遍的开头早已喂进去，走这里就不停顿（完整跳转要重填重排缓冲，2488×3594 的 level 6.0 停约 0.36 s）。
+ *     卡住重置不走这里。
+ *   - **完整跳转**：关掉旧解码器、建一个新的（代数加一，旧的回调一律不理）再 `configure`，**不 `reset()` 复用**：N 卡经
+ *     `nvidia-vaapi-driver` 硬解时，同一个解码器 reset + configure 之后吐出的帧内容全是旧的（输出缓冲复用后画面不再更新，停在每块缓冲
+ *     第一次装的那帧，人物在十几张旧画面之间闪；新建的解码器正常，旧解码器关掉后握着的帧也不坏，2026-11-28 实测）。关掉已解出未显示的帧，
+ *     从显示时间 ≤ 目标帧的最近关键帧（按解码顺序往回找）开始喂，丢掉显示时间早于目标帧的输出；目标帧到了才换当前帧（之前一直显示旧帧）。
  *   脚本暂停期间不交帧（P9b 步骤 0：seek 读回会变、画面不变，到 play() 之后第一次画到才换）。
  * - **卡住**：Chromium 的硬件解码长时间放 4K60 之后会停住（P9c 步骤 0 实测，输出缓冲被占着、没有错误也没有超时）。画到时看：
  *   在放（或在跳转）、没有已解出的帧、解码器有待解的输入、喂帧没有在等读盘，
@@ -205,7 +212,7 @@ export class CodecVideoPlayer {
   /** 解码顺序里第一个关键帧（循环时从它接着喂）。 */
   private firstKey = 0;
   private decoder: CodecDecoder | null = null;
-  /** 解码器配置过（之后的跳转先 reset 再 configure）。 */
+  /** 当前解码器配置过（之后的完整跳转换新解码器，不 reset 复用）。 */
   private opened = false;
   /** 当前解码器走的路径；退到软解只退一次。 */
   private acceleration: Acceleration | null = null;
@@ -348,26 +355,32 @@ export class CodecVideoPlayer {
     }
   }
 
-  /** 按 `config` 建解码器（这一代的回调才算数），从 `pendingSeek`（拆包或换软解期间记下的时间，缺省 0）开始。 */
+  /** 按 `config` 建解码器，从 `pendingSeek`（拆包或换软解期间记下的时间，缺省 0）开始。 */
   private open(config: VideoDecoderConfig, acceleration: Acceleration): void {
     this.config = config;
     this.acceleration = acceleration;
-    const generation = ++this.decoderGeneration;
-    const current = () => generation === this.decoderGeneration && !this.disposed;
     try {
-      this.decoder = this.createDecoder({
-        output: (frame) => (current() ? this.onOutput(frame) : frame.close()),
-        error: (error) => current() && this.decoderFailed(error),
-        // 解码器收下了输入（可能憋在重排缓冲里不出帧）：接着喂，不等下一个渲染帧
-        dequeue: () => current() && this.pump(),
-      });
+      this.decoder = this.spawnDecoder();
     } catch (error) {
       this.fail("场景视频解码器建不出来", error);
       return;
     }
+    this.opened = false;
     const target = this.pendingSeek ?? 0;
     this.pendingSeek = null;
     this.seekTo(target);
+  }
+
+  /** 建新一代的解码器：只有这一代的回调（输出、出错、dequeue）才算数，之前各代的一律不理。还没 `configure`。 */
+  private spawnDecoder(): CodecDecoder {
+    const generation = ++this.decoderGeneration;
+    const current = () => generation === this.decoderGeneration && !this.disposed;
+    return this.createDecoder({
+      output: (frame) => (current() ? this.onOutput(frame) : frame.close()),
+      error: (error) => current() && this.decoderFailed(error),
+      // 解码器收下了输入（可能憋在重排缓冲里不出帧）：接着喂，不等下一个渲染帧
+      dequeue: () => current() && this.pump(),
+    });
   }
 
   // —— 渲染器与 SceneVideos 的接口 ——
@@ -705,16 +718,18 @@ export class CodecVideoPlayer {
   }
 
   /**
-   * 跳转到 `time`（秒）：时钟设为 `time`、遍数归零；解码器建好之前只记下来（`pendingSeek`）。之后 reset + configure，关掉已解出未显示的
-   * 帧（当前帧留到目标帧到了再换），从显示时间 ≤ 目标帧的最近关键帧开始喂。
+   * 跳转到 `time`（秒）。目标帧已经喂进去时只挪时钟（`skipToFed`，`restart` 时不试）；否则完整跳转：时钟设为 `time`、遍数归零，解码器
+   * 建好之前只记下来（`pendingSeek`）；之后换一个新解码器（文件头「跳转」：不 reset 复用）再 configure，关掉已解出未显示的帧（当前帧留到
+   * 目标帧到了再换），从显示时间 ≤ 目标帧的最近关键帧开始喂。
    */
-  private seekTo(time: number): void {
+  private seekTo(time: number, restart = false): void {
     this.advance();
+    if (!restart && this.skipToFed(time)) return;
     this.clock = time;
     this.loops = 0;
     this.ended = false;
     if (this.failed) return;
-    const decoder = this.decoder;
+    let decoder = this.decoder;
     const track = this.track;
     const config = this.config;
     if (!decoder || !track || !config) {
@@ -727,8 +742,22 @@ export class CodecVideoPlayer {
     this.pendingCount = 0;
     this.flushed = false;
     this.feedLoop = 0;
+    if (this.opened) {
+      try {
+        decoder.close();
+      } catch {
+        // 已经关了（出错的解码器）
+      }
+      try {
+        decoder = this.decoder = this.spawnDecoder();
+      } catch (error) {
+        this.decoder = null;
+        this.fail("场景视频解码器建不出来", error);
+        return;
+      }
+      this.opened = false;
+    }
     try {
-      if (this.opened) decoder.reset();
       decoder.configure(config);
       this.opened = true;
     } catch (error) {
@@ -741,6 +770,48 @@ export class CodecVideoPlayer {
     this.seeking = true;
     this.stallSince = this.now();
     this.pump();
+  }
+
+  /**
+   * 跳到已经喂进去的帧（文件头「跳转」）：本次完整跳转以来第 n 遍（n 从时钟所在的那遍到喂到的那遍）的目标帧还没显示掉——已解出等着、
+   * 还在解码器里，或正是当前帧（跳转中的当前帧是上一次跳转的旧帧，时间戳是旧的编号，不算）——就把时钟改到第 n 遍的 `time`，关掉早于它的
+   * 已解帧（不计丢帧，同完整跳转）。目标帧已解出就当场换上；还在解码器里就照完整跳转等它（`seeking`，时钟停着，早于它的输出丢掉）。
+   * 找不到返回 false。
+   */
+  private skipToFed(time: number): boolean {
+    const track = this.track;
+    if (this.failed || this.disposed || !this.opened || !this.decoder || !track) return false;
+    const target = this.targetSample(time);
+    for (let n = this.loops; n <= this.feedLoop; n++) {
+      const us = this.feedTimestamp(n, target);
+      const isCurrent = !this.seeking && this.current?.timestamp === us;
+      if (!isCurrent && !this.pending.has(us) && !this.ready.some((frame) => frame.timestamp === us)) continue;
+      this.clock = n === 0 ? time : n * this.duration + time;
+      this.loops = n;
+      this.ended = false;
+      while (this.ready.length > 0 && this.ready[0].timestamp < us) this.ready.shift()!.close();
+      if (isCurrent) this.seeking = false;
+      else if (this.ready[0]?.timestamp === us) {
+        this.current?.close();
+        this.current = this.ready.shift()!;
+        this.fresh = true;
+        this.seeking = false;
+      } else {
+        this.seeking = true;
+        this.seekTargetUs = us;
+        this.stallSince = this.now();
+      }
+      if (!this.seeking) this.settleSeeked();
+      this.pump();
+      return true;
+    }
+    return false;
+  }
+
+  /** 第 `loop` 遍（从本次完整跳转起）喂样本 `i` 时用的时间戳（微秒）；`pump` 与 `skipToFed` 共用这一个算法，两边才对得上。 */
+  private feedTimestamp(loop: number, i: number): number {
+    const durationUs = this.duration > 0 ? this.duration * 1e6 : 0;
+    return Math.round(loop * durationUs + this.track!.times[i] * 1e6);
   }
 
   /** 显示时间 ≤ `time` 的最新样本（按显示时间二分）；全都晚于 `time` 时取显示时间最早的。 */
@@ -793,7 +864,7 @@ export class CodecVideoPlayer {
       }
       const i = this.feedIndex;
       const offset = track.offsets[i] - block.base;
-      const timestamp = Math.round(this.feedLoop * durationUs + track.times[i] * 1e6);
+      const timestamp = this.feedTimestamp(this.feedLoop, i);
       try {
         decoder.decode({
           type: track.keys[i] ? "key" : "delta",
@@ -895,7 +966,8 @@ export class CodecVideoPlayer {
       `场景视频解码器 ${STALL_MS} ms 没有输出，重置后从当前位置接着解：${this.source.path}`,
       `媒体时间 ${time} s，已解 ${this.decoded} 帧，待解 ${this.pendingCount} 个`,
     );
-    this.seekTo(time);
+    // 卡住的解码器不能再等：完整跳转（换新解码器），不走 skipToFed
+    this.seekTo(time, true);
   }
 
   // —— 内部：退到软解 ——

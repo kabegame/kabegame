@@ -36,7 +36,10 @@ class FakeGif implements GifSource {
 /** GIF 与视频的尺寸表：路径 → 尺寸。 */
 const GIFS: Record<string, [number, number]> = { "a.gif": [100, 80], "b.GIF": [64, 64] };
 
-/** 8 帧、每帧 0.125 s、时长 1 s 的 MP4（关键帧是第 1、5 个样本）：所有视频文件的内容；`audio.mp4` 例外，是不认识的封装。 */
+/**
+ * 8 帧、每帧 0.125 s、时长 1 s 的 MP4（关键帧是第 1、5 个样本）：所有视频文件的内容；`audio.mp4` 例外，是不认识的封装，`long.mp4` 例外，
+ * 是 `LONG_MP4`。
+ */
 const MP4 = buildMp4({
   sizes: Array.from({ length: 8 }, () => 10),
   perChunk: [8],
@@ -44,6 +47,16 @@ const MP4 = buildMp4({
   timescale: 1000,
   stss: [1, 5],
   movie: [1000, 1000],
+}).bytes;
+
+/** 40 帧、每帧 0.125 s、时长 5 s，关键帧每 4 帧一个：开头只喂到 1 s 左右，往后跳是没喂过的位置（播放器换新解码器、要等它出帧）。 */
+const LONG_MP4 = buildMp4({
+  sizes: Array.from({ length: 40 }, () => 10),
+  perChunk: [40],
+  stts: [[40, 125]],
+  timescale: 1000,
+  stss: Array.from({ length: 10 }, (_, i) => 1 + 4 * i),
+  movie: [1000, 5000],
 }).bytes;
 
 function setup(decoder: FakeDecoderOptions = {}) {
@@ -70,7 +83,8 @@ function setup(decoder: FakeDecoderOptions = {}) {
     async readBlob(path) {
       blobReads.push(path);
       if (failing.has(path)) throw new Error("读不出");
-      return new Blob([(path === "audio.mp4" ? new Uint8Array(64) : MP4) as Uint8Array<ArrayBuffer>]);
+      const bytes = path === "audio.mp4" ? new Uint8Array(64) : path === "long.mp4" ? LONG_MP4 : MP4;
+      return new Blob([bytes as Uint8Array<ArrayBuffer>]);
     },
     codecFactories: fakeFactories(fake, decoder),
     report: { warn: (message, detail) => void fake.warnings.push([message, detail]) },
@@ -532,19 +546,32 @@ describe("UserTextureSources：视频", () => {
     expect(animation.drawn()).toMatchObject({ kind: "video", frame: { timestamp: 875_000 } });
   });
 
-  it("seekVideos 等到目标帧到手才返回：解码器停住期间不返回，恢复后交出目标帧", async () => {
+  it("seekVideos 等到目标帧到手才返回：跳到没喂过的位置（换新解码器）时，解码器停住期间不返回，恢复后交出目标帧", async () => {
     const fixture = setup();
-    await readyVideo(fixture, "ut", "v.mp4");
+    await readyVideo(fixture, "ut", "long.mp4");
     const animation = fixture.sources.crop("ut", SLOT)!.animation!;
     animation.drawn();
-    const decoder = fixture.fake.decoders[0];
-    decoder.halted = true;
     let done = false;
-    const seeking = fixture.sources.seekVideos(() => 0.3).then(() => void (done = true));
+    const seeking = fixture.sources.seekVideos(() => 3.3).then(() => void (done = true));
+    // 完整跳转同步建好新解码器：在它出帧（微任务）之前停住
+    expect(fixture.fake.decoders).toHaveLength(2);
+    const decoder = fixture.fake.decoders[1];
+    decoder.halted = true;
     await flush();
     expect(done).toBe(false);
     decoder.resume();
     await seeking;
+    expect(animation.drawn()).toMatchObject({ kind: "video", frame: { timestamp: 3_250_000 } });
+  });
+
+  it("seekVideos 跳到已经解出的帧：不等解码器（停住也当场返回）、不换解码器，交出目标帧", async () => {
+    const fixture = setup();
+    await readyVideo(fixture, "ut", "v.mp4");
+    const animation = fixture.sources.crop("ut", SLOT)!.animation!;
+    animation.drawn();
+    fixture.fake.decoders[0].halted = true;
+    await fixture.sources.seekVideos(() => 0.3);
+    expect(fixture.fake.decoders).toHaveLength(1);
     expect(animation.drawn()).toMatchObject({ kind: "video", frame: { timestamp: 250_000 } });
   });
 
