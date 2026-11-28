@@ -1709,6 +1709,38 @@ void main() {
         result
     }
 
+    /// WPE 自带 `effects/scroll` 的顶点段（`sign(s) * pow(s, 2.0)`，速度可以是负数）：`pow` 经 `kb_pow` 处理负底数，
+    /// 翻出来能过校验，负底数的修正落成逐分量的 `select`（GLSL 的 `mix(x, y, bvec)`）。
+    #[test]
+    fn scroll_effect_pow_with_negative_speed_translates() {
+        let vertex = "uniform mat4 g_ModelViewProjectionMatrix;
+uniform float g_Time;
+uniform float g_ScrollX; // {\"material\":\"speedx\",\"default\":0.2}
+uniform float g_ScrollY; // {\"material\":\"speedy\",\"default\":0.2}
+attribute vec3 a_Position;
+attribute vec2 a_TexCoord;
+varying vec2 v_TexCoord;
+varying vec2 v_Scroll;
+void main() {
+	gl_Position = vec4(a_Position, 1.0) * g_ModelViewProjectionMatrix;
+	v_TexCoord = a_TexCoord;
+	vec2 scroll = vec2(g_ScrollX, g_ScrollY);
+	scroll = sign(scroll) * pow(vec2(g_ScrollX, g_ScrollY), vec2(2.0, 2.0));
+	v_Scroll = scroll * g_Time;
+}";
+        let fragment = "varying vec2 v_TexCoord;
+varying vec2 v_Scroll;
+void main() { gl_FragColor = vec4(fract(v_TexCoord + v_Scroll), 0.0, 1.0); }";
+        let result = translate_ok(vertex, fragment);
+        let wgsl = result
+            .vertex
+            .as_ref()
+            .and_then(|stage| stage.wgsl.as_deref())
+            .unwrap();
+        assert!(wgsl.contains("select("), "{wgsl}");
+        assert!(wgsl.contains("abs("), "{wgsl}");
+    }
+
     /// 按块里的顺序列出（名字, 拆开时的阶段, 没被读）。
     fn unused_flags(result: &TranslateResult) -> Vec<(&str, Option<Stage>, bool)> {
         result

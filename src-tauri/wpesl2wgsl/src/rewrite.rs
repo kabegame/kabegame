@@ -1460,6 +1460,12 @@ fn uses_runtime_value(init: &str, runtime: &BTreeSet<&str>, hoisted: &BTreeSet<S
 /// HLSL 会把标量自动扩展成向量（`pow(v3, 2.4)`、`max(0, v3)`），GLSL 没有这些重载。
 /// 正文用到 `pow` / `max` / `min` 时，补一组覆盖原有重载与「标量扩展」的辅助函数，再用宏把调用指过去
 /// （辅助函数体在宏之前定义，里面的 `pow` 仍是内建）。
+///
+/// `kb_pow` 另外照 fxc 处理负底数、整数指数：fxc 把常数整数指数展开成乘法（`pow(x, 2.0)` 是 `x * x`），负底数照常得数学值；
+/// WGSL 的 `pow` 底数为负时结果不确定，Vulkan（NVIDIA）上是 NaN，而且指数经辅助函数的形参传进来，驱动也没法再按常数展开。
+/// WPE 自带的 `effects/scroll` 就靠它：`sign(s) * pow(s, 2.0)`，速度为负时整层的纹理坐标成了 NaN（3243449890 的音频条）。
+/// 这里按 `|a|^b` 算、奇数次幂补回负号；底数非负或指数不是整数时仍是内建 `pow`（底数非负时结果不变，负底数配非整数指数仍是 NaN，
+/// 同 fxc 的 `log` / `exp` 展开）。和 fxc 的差别：指数不是常数、运行时恰好是整数时 fxc 得 NaN，这里得数学值（同 Metal 的 `pow`）。
 fn broadcast_helpers(body: &str) -> String {
     const FLOAT_VECTORS: [&str; 3] = ["vec2", "vec3", "vec4"];
     const SAME_TYPE: [&str; 12] = [
@@ -1479,14 +1485,22 @@ fn broadcast_helpers(body: &str) -> String {
     ];
     let mut out = String::new();
     if calls(body, "pow") {
-        for ty in ["float", "vec2", "vec3", "vec4"] {
+        // 负底数、整数指数：|a|^b，奇数次幂补回负号；其余照内建 pow（见函数说明）。GLSL 的比较函数只收向量、没有逐分量的「与」，
+        // 标量用比较运算，向量用 lessThan / equal，两个条件用两层 mix 嵌套
+        out.push_str(
+            "float kb_pow(float a, float b) { float m = pow(abs(a), b); \
+             return mix(pow(a, b), mix(m, mix(m, -m, mod(b, 2.0) == 1.0), a < 0.0), b == floor(b)); }\n",
+        );
+        for ty in FLOAT_VECTORS {
             out.push_str(&format!(
-                "{ty} kb_pow({ty} a, {ty} b) {{ return pow(a, b); }}\n"
+                "{ty} kb_pow({ty} a, {ty} b) {{ {ty} m = pow(abs(a), b); \
+                 return mix(pow(a, b), mix(m, mix(m, -m, equal(mod(b, {ty}(2.0)), {ty}(1.0))), lessThan(a, {ty}(0.0))), \
+                 equal(b, floor(b))); }}\n"
             ));
         }
         for ty in FLOAT_VECTORS {
             out.push_str(&format!(
-                "{ty} kb_pow({ty} a, float b) {{ return pow(a, {ty}(b)); }}\n"
+                "{ty} kb_pow({ty} a, float b) {{ return kb_pow(a, {ty}(b)); }}\n"
             ));
         }
         out.push_str("#define pow kb_pow\n");
@@ -2263,9 +2277,29 @@ void main() { gl_FragColor = texSample2DBackBuffer(g_Texture1, v_TexCoord.xy, g_
     #[test]
     fn broadcast_helpers_only_when_called() {
         let helpers = broadcast_helpers("x = pow(v, 2.0); y = smin(a, b);");
-        assert!(helpers.contains("vec3 kb_pow(vec3 a, float b)"));
+        assert!(helpers.contains("vec3 kb_pow(vec3 a, float b) { return kb_pow(a, vec3(b)); }"));
         assert!(helpers.ends_with("#define pow kb_pow\n"));
         assert!(!helpers.contains("kb_min"));
+    }
+
+    /// 负底数、整数指数照 fxc 得数学值：每个同型重载先算 |a|^b，奇数次幂补回负号，只在底数为负、指数为整数时替换内建 pow。
+    #[test]
+    fn kb_pow_handles_negative_base_with_integral_exponent() {
+        let helpers = broadcast_helpers("x = pow(v, 2.0);");
+        assert!(helpers.contains(
+            "float kb_pow(float a, float b) { float m = pow(abs(a), b); return mix(pow(a, b), \
+             mix(m, mix(m, -m, mod(b, 2.0) == 1.0), a < 0.0), b == floor(b)); }\n"
+        ));
+        for ty in ["vec2", "vec3", "vec4"] {
+            assert!(
+                helpers.contains(&format!(
+                    "{ty} kb_pow({ty} a, {ty} b) {{ {ty} m = pow(abs(a), b); return mix(pow(a, b), \
+                     mix(m, mix(m, -m, equal(mod(b, {ty}(2.0)), {ty}(1.0))), lessThan(a, {ty}(0.0))), \
+                     equal(b, floor(b))); }}\n"
+                )),
+                "{helpers}"
+            );
+        }
     }
 
     fn uniform<'a>(program: &'a Program, name: &str) -> &'a UniformDecl {

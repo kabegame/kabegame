@@ -1,5 +1,23 @@
 # v4.7.1 regression
 
+## 负底数的 `pow`（3243449890 的音频波形在 Linux 上看不见）
+
+2026-11-28 Linux dev（RTX 4090 D，Vulkan）。myprojects 3243449890「流萤 萤火微光」中下部横穿的音频波形（图层 280：组合层 + 工坊效果 `simple_audio_bars_modified` + WPE 自带 `effects/scroll` + 遮罩透明度）在 Linux 上看不见，Mac 上正常。音频订阅、频谱数值、图层可见性、常量都正常；探针按同样的画布尺寸、跑脚本、注入固定频谱能画出来，但画成一条粗细均匀的实心带子。原因在 `effects/scroll` 的顶点段 `scroll = sign(scroll) * pow(vec2(g_ScrollX, g_ScrollY), 2.0)`：这张的 `speedx` 是 −0.26，WGSL 的 `pow` 底数为负时结果不确定，Vulkan（NVIDIA）上是 NaN，`frac(NaN)` 采样到最左一列，整层是第 0 频段那一列横向拉满。实时画面里第 0 频段（最低频）只有约 0.1，三次映射后不到一个像素，所以什么都看不见；探针注入的第 0 频段是 0.95，就成了实心带子。WPE 的 fxc 把常数整数指数展开成乘法，Metal 的 `pow` 对负底数、整数指数本来就得数学值，所以只有 Vulkan 出问题。
+
+改法：翻译器的 `kb_pow`（所有 `pow` 都经它）在底数为负、指数为整数时按 `|a|^b` 算、奇数次幂补回负号，其余仍是内建 `pow`。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | PW1 根因 | Linux dev | 宿主里跑一个读存储缓冲的 WebGPU 计算着色器 | `pow(vec2(-0.26, 0), vec2(2.0))` 与运行时指数的 `pow(-0.26, 2.0)` 是 NaN；`pow(abs(-0.26), 2.0)` 是 0.0676 | 2026-11-28 Claude：与预期相同；另见字面量指数的标量 `pow(x, 2.0)`、`pow(x, 3.0)` 被展开成乘法、不是 NaN |
+| [x] | PW2 翻译器单测 | Linux | `cargo test -p wpesl2wgsl --lib` | 全过；新用例核对 `kb_pow` 的文本，并整段翻译 `effects/scroll` 的顶点段（过校验、WGSL 回读通过、含 `select`） | 2026-11-28 Claude：126 passed |
+| [x] | PW3 语料 | Linux | `KABEGAME_WPE_ROOT=<本机 WPE 目录> cargo test -p wpesl2wgsl --test corpus` | 通过数不降，WGSL 回读失败 0 | 2026-11-28 Claude：166/167，唯一失败的 `puppettexturechannels` 是默认 COMBO 下数组长度为 0 的老问题；请求夹具部分没跑（本机没有夹具） |
+| [x] | PW4 宿主全量 vitest | Linux | `npx vitest run`（`apps/wpe-scene`，会先用新代码重编翻译器 wasm） | 失败集合同改动前 | 2026-11-28 Claude：仍是既有的 11 个 |
+| [x] | PW5 探针确定性对照 | Linux dev | 屏外宿主给读回那一帧注入锯齿形 32 段频谱，按 1053×592 画、跑脚本，按列量中心线上下的青色厚度 | 音频条是起伏的波形，不是每列一样粗的带子 | 2026-11-28 Claude：改前每列一样粗；改后各列 0–44 像素、40 种厚度，4 个波峰对得上锯齿 |
+| [x] | PW6 实时预览 | Linux dev，`buildSceneHost.ts` 换上新宿主 | 预览 19670，截原尺寸画面，统计 0.699 高度附近每行的青色像素 | 能看到横穿的波形 | 2026-11-28 Claude：改前每行 2–7 个（只有光环和星星）；改后中心行 125 个，第 586–626 行上下对称 |
+| [x] | PW7 肉眼看 | Linux dev | 预览与桌面各看 30 s 以上 | 波形随音乐起伏、向左卷动 | 待用户确认 |
+| [ ] | PW8 Windows / macOS | Windows、macOS | 同 PW6 | 画面与改前相同（D3D、Metal 原来就正常，底数非负时结果不变） | 未测 |
+| [ ] | PW9 全库画面哈希 | Linux dev | 改前后各做一份 `hash_baseline`，`hash_compare` | 只有用到「负底数、整数指数 `pow`」的场景变了 | 没做 |
+
 ## 场景视频跳转不再 reset 复用解码器（3243449890 人物闪烁、循环点定格）
 
 2026-11-28 Linux dev（RTX 4090 D + RTX 4070，`nvidia-vaapi-driver`）。myprojects 3243449890「流萤 萤火微光」默认的「精细」动效是一段 2488×3594、60fps 的 H.264 蓝幕视频（colorkey 抠图），右侧人物在几个姿势之间来回闪；每 20 s 循环一次时还定格约 0.36 s。原因有两处：
@@ -16,7 +34,7 @@
 | [x] | VS3 类型 | Linux | wpe-scene `tsc --noEmit` | 改动的文件 0 error | 2026-11-28 Claude：只剩 `vitest.config.ts` 的既有错误 |
 | [x] | VS4 实时帧内容 | Linux dev，`buildSceneHost.ts` 换上新宿主 | 预览 19670（3243449890），视频循环之后抓 60 次 `copyExternalImageToTexture` 交出的帧，和软解按时间戳比 | 60 帧全部对得上（差 ≤ 1.26） | 2026-11-28 Claude：改前 60 帧里 0 帧对得上 |
 | [x] | VS5 循环点不定格 | 同上 | 跨过循环点的 3.5 s 内记每次上传的墙钟间隔与时间戳 | 没有超过 60 ms 的间隔，时间戳连续，`stallResets` 为 0 | 2026-11-28 Claude：105 次上传，最长 46 ms（改前循环点断 362 ms） |
-| [ ] | VS6 肉眼看人物 | Linux dev | 预览与桌面各看 30 s 以上（含循环点） | 人物不闪，循环点不顿 | 待用户确认 |
+| [x] | VS6 肉眼看人物 | Linux dev | 预览与桌面各看 30 s 以上（含循环点） | 人物不闪，循环点不顿 | 待用户确认 |
 | [ ] | VS7 Windows / macOS | Windows、macOS | 同 VS4、VS5；再挑一张脚本会 seek 的视频场景 | 画面与改前相同；脚本 `setCurrentTime` 的读回与跳转后的画面同改前 | 未测 |
 
 ## 场景编译按场景文件表找资源

@@ -346,6 +346,13 @@ WPE 在 D3D11 下每个阶段有自己的常量缓冲，但材质常量**按材�
      作者在循环前写 `[loop]` 也能编（工坊 `audio_yuan`，3784410673）；naga 不认，报 `found LeftBracket`。属性只是给 fxc 的优化提示，不改变结果。
      只认表里的名字且后面是语句关键字，数组下标（`a[i]`、`a[loop]`）不受影响，没有属性的正文逐字节不变。
      正文用到 `pow` / `max` / `min` 时，补一组「标量扩展」重载：HLSL 允许 `pow(v3, 2.4)`、`max(0, v3)`，GLSL 没有这些重载。
+     `kb_pow` 另照 fxc 处理**负底数、整数指数**（2026-11-28）：fxc 把常数整数指数展开成乘法（`pow(x, 2.0)` 即 `x * x`），负底数照常得数学值；
+     WGSL 的 `pow` 底数为负时结果不确定，Vulkan（NVIDIA）上是 NaN，指数经辅助函数的形参传进来，驱动也不能再按常数展开（实测：RTX 40 上
+     `pow(vec2(-0.26, 0), vec2(2.0))` 与运行时指数的 `pow(-0.26, 2.0)` 都是 NaN，字面量指数的标量 `pow` 被展开、不是 NaN；Metal 的 `pow`
+     对负底数、整数指数本来就得数学值）。辅助函数按 `|a|^b` 算、奇数次幂补回负号，只在底数为负且指数是整数时替换内建 `pow`（两层
+     `mix(x, y, bvec)`，即 WGSL 的 `select`），所以底数非负时结果不变、负底数配非整数指数仍是 NaN（同 fxc 的 `log` / `exp` 展开）。
+     起因是 WPE 自带的 `effects/scroll`：`sign(s) * pow(s, 2.0)`，速度为负时 `v_Scroll` 是 NaN、每个像素都采到最左一列（3243449890 的音频条在
+     Linux 上看不见，Mac 正常）。和 fxc 的差别：指数不是常数、运行时恰好是整数时 fxc 得 NaN，这里得数学值（同 Metal）。
 6. **naga**（`naga_stage.rs`）：
    - GLSL 450 前端负责解析和隐式类型转换：打开了嵌入 naga 的 HLSL 模式（`Options::hlsl_implicit`），GLSL 会报错的地方按 fxc 的隐式规则转换，见「HLSL 隐式转换」；
    - 按 WebGPU 基线（`Capabilities::empty()`）校验后输出 WGSL；

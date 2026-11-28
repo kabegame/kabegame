@@ -3,6 +3,7 @@
 ## 用户侧
 
 ### Fixed
+- 场景壁纸里用了「滚动」效果、往左滚的图层（如「流萤 萤火微光」中下部横穿的音频波形）在 Linux 上不再看不见或被拉成一条粗细均匀的带子；以前用 NVIDIA 显卡时这类图层整层只取到最左边一列，Mac 与 Windows 上正常。
 - 场景壁纸里的视频（如「流萤 萤火微光」右侧用视频做的人物）在 Linux 的 NVIDIA 显卡上不再在几张旧画面之间来回闪；带「Video texture controls」脚本的视频每次循环到结尾也不再定格一下。
 - 场景壁纸的脚本复制出来的图层，用到 Wallpaper Engine 自带资源或壁纸自己的资源时，不再被错改成创意工坊里的路径：以前会报不支持的特性（如 `model:missing:models/workshop/<编号>/util/solidlayer.json`，看板娘提示一次），复制出来的图层不显示。现在和 Wallpaper Engine 一样，资源在壁纸里、壁纸包里或 Wallpaper Engine 安装目录里都算存在。
 
@@ -14,5 +15,6 @@
 - 场景宿主（`apps/wpe-scene`）的 vite build 与 vitest 开始前自动重建两个 wasm 依赖并拷进 `src/`（`apps/wpe-scene/wasmDeps.ts`，dev / build、dev 工具的 `buildSceneHost.ts`、手动构建与测试都经过它）：wpesl2wgsl 直接跑 cargo（增量，最新时约 0.5 s），wpefont 用新增的 `build:wpefont --if-stale`（输入指纹记在 `wpefont.wasm.inputs.json`：构建脚本、`src-tauri/wpefont/` 的源文件、三个子模块的提交与本地改动，没变就跳过、不碰工具链）；构建失败只告警、沿用旧产物。原来的 `WpefontPlugin` / `Wpesl2wgslPlugin` 只拷贝、不判断新旧，胶水或翻译器改了以后宿主会一直用旧 wasm（例如缺 P6f 的 `wpefont_msdf` 时带描边的文本层报 `text:engine`、整张退回预览图），已删除。
 
 ### Fixed
+- `wpesl2wgsl` 的 `kb_pow` 照 fxc 处理负底数、整数指数（`src/rewrite.rs` 的 `broadcast_helpers`）：fxc 把常数整数指数展开成乘法，负底数得数学值；WGSL 的 `pow` 底数为负时结果不确定，Vulkan（NVIDIA）上是 NaN，而指数经辅助函数的形参传入后驱动也不能再按常数展开。改为底数为负且指数为整数时按 `|a|^b` 算、奇数次幂补回负号（两层 `mix(x, y, bvec)`，即 WGSL 的 `select`），其余仍是内建 `pow`：底数非负时结果不变，负底数配非整数指数仍是 NaN。起因是 WPE 自带 `effects/scroll` 的 `sign(s) * pow(s, 2.0)`。所有用到 `pow` 的着色器输出的 WGSL 文本都会变（多一次 `pow(abs(a), b)` 与选择）。
 - 场景视频播放器（`apps/wpe-scene/src/video/codecPlayer.ts`）的完整跳转改为关掉旧解码器、建新的再 `configure`，不再 `reset()` 复用：N 卡经 `nvidia-vaapi-driver` 硬解时，同一个 `VideoDecoder` reset + configure 之后吐出的帧内容是旧的（输出缓冲复用后画面不再更新）。目标帧已经喂进解码器时（`skipToFed`）不动解码器、只挪时钟，循环结尾脚本 `setCurrentTime(0)` 因此无缝；卡住重置仍走完整跳转。测试替身 `FakeEnv.nextConfigureError` 让下一个建出的解码器 configure 抛错。
 - Windows 打包收集 CEF 运行时不再要 `dxil.dll`（`scripts/plugins/os-plugin.ts` 的 `WINDOWS_CEF_RUNTIME_FILES`）：CEF 156（Chromium 156.0.8078.96）起上游不再分发它（`a26ddfd27`「win: dxil.dll is no longer distributed」），Windows 出货构建因此在收集这一步报「CEF 运行时缺少文件: dxil.dll」。缺它不影响 WebGPU 走 DXC：Dawn 的 `EnsureDXCLibraries` 只 `LoadLibrary("dxcompiler.dll")`、`CLSID_DxcValidator` 也从它的 `DxcCreateInstance` 取，`dxcAvailable` 在 `DAWN_USE_BUILT_DXC` 下恒为 `true` 且不检查任何文件，DXC 只有显式设了 `DXC_DXIL_DLL_PATH` 才加载外部 `dxil.dll`，`dxcompiler.dll` 的 `DllMain` 不碰它、PE 导入表里也没有它；实测有无 `dxil.dll` 两种配置下取 validator 与 compiler 都是 `S_OK` 且它从未被加载进进程。`.claude/plans/wpe-import/3-scene/phase-compile-cache.md` 里「缺 `dxil.dll` 让 Dawn 退回 FXC」的旧归因随之更正。
