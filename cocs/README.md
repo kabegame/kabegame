@@ -395,8 +395,8 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - 适用场景：编写/迁移 V8 插件；排查 startup snapshot 生成/失效/fallback、`Kabegame.fs` / `input` 只读挂载 / `Kabegame.ffmpeg`、`fetch`、`URL`、`crypto`、`DOMParser`；更新 JS 插件模板和类型声明；排查 V8 任务偶发卡死不动（`RefCell already borrowed`）或跑插件时进程闪退；排查 V8 后端 Android 交叉编译（依赖门控 / 自建预编译产物 / NDK 链接）或网络/`Response`/`Headers` 行为。
 
 - [crawler/TASK_CONFIG.md](crawler/TASK_CONFIG.md)
-  - 主题：收集弹窗的三层配置（plugin config ⊂ task config ⊂ 自动任务 `RunConfig`）、任务级 `isDryRun` 的冻结与继承规则、**任务级失败重试**（`retryCount` 0–10、`retry_attempt` / `retry_root_id` 重试链、只对运行期失败在 worker 收尾时立即按冻结快照重发新任务、运行前失败与取消不重试、`add_and_submit` 共用提交）、插件变量的前端转换与后端合并 / 校验 / 链式 `when` 过滤、路径类变量在冻结时解析成只读 VFS 挂载并把运行时 config 改写成虚拟路径，以及全局唯一 `taskConfig` 的回填与交互规则。
-  - 适用场景：改动收集弹窗、任务「再次执行」、「以此配置运行」、插件变量表单或运行配置回填；排查默认值优先级、显式 `null`、`required` 拦截、隐藏字段仍被提交、`when` 链未传播，或路径变量解析 / 改写失败；排查失败后没有重试、重试次数不对、取消后仍重试、定时任务的重试丢了运行配置归属。
+  - 主题：收集弹窗的三层配置（plugin config ⊂ task config ⊂ 自动任务 `RunConfig`）、任务级 `isDryRun` 的冻结与继承规则、**任务级失败重试**（`retryCount` 0–10、`retry_attempt` / `retry_root_id` 重试链、只对运行期失败在 worker 收尾时立即按冻结快照重发新任务、运行前失败与取消不重试、`add_and_submit` 共用提交）、插件变量的前端转换与后端合并 / 校验 / 链式 `when` 过滤、路径类变量在冻结时解析成只读 VFS 挂载并把运行时 config 改写成虚拟路径，全局唯一 `taskConfig` 的回填与交互规则，以及**收集弹窗的结构**（一个 `CollectDialog` 承载「本地」「网络」两组、来源登记表与面板约定 `panel.ts`；各面板「详细配置 → 任务设置 → 高级设置」，后两段是共用的 `TaskCommonSettings`，按来源 `hide-*` 露出字段、`ensureOutputAlbum` 统一新建输出画册）。
+  - 适用场景：改动收集弹窗、给收集弹窗加来源、调整某个来源露出的任务字段、任务「再次执行」、「以此配置运行」、插件变量表单或运行配置回填；排查选了「新建画册」后任务或配置的画册不对；排查默认值优先级、显式 `null`、`required` 拦截、隐藏字段仍被提交、`when` 链未传播，或路径变量解析 / 改写失败；排查失败后没有重试、重试次数不对、取消后仍重试、定时任务的重试丢了运行配置归属。
 
 - [../third-patches/deno/README.md](../third-patches/deno/README.md)
   - 主题：`deno_core` 的上游 vendor base 与 kabegame patch series。`third/deno` = `denoland/deno` monorepo submodule（pin `v2.9.0`，`libs/core` 与 crates.io deno_core 0.405.0 逐字节一致），经 `[patch.crates-io] deno_core = third/deno/libs/core` 单一来源消费；4 个 patch（扩展 JS 内嵌 / 共享 V8 platform 初始化 / Android Bionic errno / 内嵌行为 feature 门控）只作用于 `libs/core`，`deno task patch deno` 按 reset 模型全量应用。Deno CLI 一律使用官方二进制，与这组 patch 无关；`serde_v8`/`deno_ops` 作为 monorepo path 依赖单份解析（无 path-vs-registry 重复）。

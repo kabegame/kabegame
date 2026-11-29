@@ -57,41 +57,9 @@
         />
       </Field>
 
-      <Field v-if="!IS_ANDROID" :label="t('plugins.outputDir')">
-        <OutputDirSelect v-model="form.outputDir" :placeholder="t('plugins.outputDirPlaceholder')" />
-      </Field>
-
-      <Field :label="t('albums.outputAlbum')">
-        <AlbumPicker
-          v-model="outputAlbumId"
-          :scope="{ excludeIds: [HIDDEN_ALBUM_ID] }"
-          expand-label-dirs
-          :placeholder="t('plugins.defaultGalleryOnly')"
-          :picker-title="t('albums.outputAlbum')"
-          clearable
-        />
-      </Field>
-
-      <div class="flex flex-wrap gap-x-6 gap-y-4">
-        <Field class="min-w-56 flex-1" :label="t('plugins.maxConcurrentDownloads')">
-          <MaxDownloadsField v-model="maxConcurrentDownloads" />
-        </Field>
-        <Field class="min-w-56 flex-1" :label="t('plugins.dryRun')">
-          <label class="inline-flex min-h-8 cursor-pointer items-center gap-2 text-[12.5px] text-kb-fg-muted">
-            <Switch v-model="isDryRun" />
-            {{ t("plugins.dryRunDesc") }}
-          </label>
-        </Field>
-        <Field class="min-w-56 flex-1" :label="t('plugins.retryOnFail')">
-          <RetryCountField v-model="retryCount" />
-        </Field>
-      </div>
-
       <PluginVarsForm v-if="visiblePluginVars.length > 0" v-model="form.vars" :plugin-vars="visiblePluginVars" />
 
-      <Field :label="t('plugins.httpHeaders')">
-        <HttpHeadersEditor v-model="headersModel" />
-      </Field>
+      <TaskCommonSettings ref="settingsRef" :settings="settings" />
 
       <section ref="scheduleSectionRef" class="flex scroll-mt-2 flex-col gap-4">
         <SectionTitle>{{ t("autoConfig.schedule") }}</SectionTitle>
@@ -134,7 +102,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { kameMessage } from "@/utils/kameMessage";
 import { useI18n } from "@kabegame/i18n";
 import { IS_ANDROID, IS_WEB } from "@/env";
@@ -142,16 +110,13 @@ import AutoConfigDetailContent from "@/components/scheduler/AutoConfigDetailCont
 import AutoConfigRelatedTasks from "@/components/scheduler/AutoConfigRelatedTasks.vue";
 import TaskLogDialog from "@/components/task/TaskLogDialog.vue";
 import ScheduleSpecEditor from "@/components/scheduler/ScheduleSpecEditor.vue";
-import OutputDirSelect from "@/components/crawler/OutputDirSelect.vue";
 import PluginVarsForm from "@/components/crawler/PluginVarsForm.vue";
+import TaskCommonSettings from "@/components/crawler/TaskCommonSettings.vue";
 import { Alert, Button, Dialog, Field, Input, SectionTitle, Spinner, Switch, Textarea, useForm } from "@/components/ui";
 import { Copy, Pencil } from "@lucide/vue";
 import PluginPickerField from "@/components/PluginPickerField.vue";
-import HttpHeadersEditor from "@/components/crawler/HttpHeadersEditor.vue";
-import MaxDownloadsField from "@/components/crawler/MaxDownloadsField.vue";
-import RetryCountField from "@/components/crawler/RetryCountField.vue";
-import AlbumPicker from "@/components/albums/AlbumPicker.vue";
-import { HIDDEN_ALBUM_ID, fetchAlbum } from "@/services/albums";
+import { fetchAlbum } from "@/services/albums";
+import { defaultTaskSettings, type TaskSettings } from "@/composables/taskConfig";
 import { useCrawlerStore } from "@/stores/crawler";
 import { usePluginStore } from "@/stores/plugins";
 import { useAutoConfigDialogStore } from "@/stores/autoConfigDialog";
@@ -175,7 +140,7 @@ const router = useRouter();
 const taskLogDialogRef = ref<InstanceType<typeof TaskLogDialog> | null>(null);
 
 const { form, pluginVars, loadPluginVarDefs, loadPluginVars } = usePluginConfig();
-/** 编辑表单的校验：名称、源与插件变量（PluginVarsForm 的 Field）都注册在这里 */
+/** 编辑表单的校验：名称、源、插件变量（PluginVarsForm 的 Field）与新建画册名都注册在这里 */
 const editForm = useForm();
 const saving = ref(false);
 
@@ -227,12 +192,9 @@ const name = ref("");
 const description = ref("");
 const scheduleEnabled = ref(false);
 const scheduleSpec = ref<ScheduleSpec | undefined>();
-const headersModel = ref<Record<string, string>>({});
-/** 输出画册：与 task config 同义，定时任务也写入该画册 */
-const outputAlbumId = ref<string | null>(null);
-const maxConcurrentDownloads = ref<number | null>(null);
-const isDryRun = ref(false);
-const retryCount = ref(0);
+/** 任务设置与高级设置（TaskCommonSettings 就地编辑）；输出画册与 task config 同义，定时任务也写入该画册 */
+const settings = reactive<TaskSettings>(defaultTaskSettings());
+const settingsRef = ref<InstanceType<typeof TaskCommonSettings> | null>(null);
 
 const viewAlbumName = ref("");
 
@@ -296,14 +258,9 @@ const loadFromConfig = async (cfg: RunConfig) => {
   name.value = String(cfg.name ?? "");
   description.value = cfg.description ?? "";
   form.value.pluginId = cfg.pluginId;
-  form.value.outputDir = cfg.outputDir ?? "";
   await loadPluginVarDefs(cfg.pluginId);
   form.value.vars = normalizeVarsForUI(cfg.userConfig ?? {}, pluginVars.value as PluginVarDef[]);
-  headersModel.value = { ...(cfg.httpHeaders ?? {}) };
-  outputAlbumId.value = cfg.outputAlbumId ?? null;
-  maxConcurrentDownloads.value = cfg.maxConcurrentDownloads ?? null;
-  isDryRun.value = cfg.isDryRun;
-  retryCount.value = cfg.retryCount ?? 0;
+  Object.assign(settings, defaultTaskSettings(cfg));
 
   scheduleEnabled.value = !!cfg.scheduleEnabled;
   scheduleSpec.value = cfg.scheduleSpec ? cloneScheduleSpec(cfg.scheduleSpec) : undefined;
@@ -314,13 +271,8 @@ const resetCreateForm = () => {
   description.value = "";
   scheduleEnabled.value = false;
   scheduleSpec.value = undefined;
-  headersModel.value = {};
-  outputAlbumId.value = null;
-  maxConcurrentDownloads.value = null;
-  isDryRun.value = false;
-  retryCount.value = 0;
+  Object.assign(settings, defaultTaskSettings());
   form.value.pluginId = "";
-  form.value.outputDir = "";
   form.value.vars = {};
   pluginVars.value = [];
 };
@@ -369,12 +321,12 @@ const onPluginChange = async (pluginId: string) => {
   if (!pluginId) {
     pluginVars.value = [];
     form.value.vars = {};
-    headersModel.value = {};
+    settings.httpHeaders = {};
     return;
   }
   const { httpHeaders, outputDir } = await loadPluginVars(pluginId);
-  form.value.outputDir = outputDir;
-  headersModel.value = { ...httpHeaders };
+  settings.outputDir = outputDir;
+  settings.httpHeaders = { ...httpHeaders };
 };
 
 watch(scheduleEnabled, (enabled) => {
@@ -451,8 +403,11 @@ const handleSave = async () => {
     kameMessage.warning(t("autoConfig.needScheduleMode"));
     return;
   }
+  if (saving.value) return;
   saving.value = true;
   try {
+    // 选了「新建画册」时现场建好、写回 settings.outputAlbumId
+    if (!(await settingsRef.value?.ensureOutputAlbum())) return;
     await save();
   } finally {
     saving.value = false;
@@ -471,13 +426,13 @@ const save = async () => {
     description: description.value.trim() || undefined,
     pluginId: form.value.pluginId,
     url: "",
-    outputDir: form.value.outputDir || undefined,
+    outputDir: settings.outputDir || undefined,
     userConfig,
-    httpHeaders: { ...headersModel.value },
-    outputAlbumId: outputAlbumId.value || undefined,
-    maxConcurrentDownloads: maxConcurrentDownloads.value,
-    isDryRun: isDryRun.value,
-    retryCount: retryCount.value,
+    httpHeaders: { ...settings.httpHeaders },
+    outputAlbumId: settings.outputAlbumId || undefined,
+    maxConcurrentDownloads: settings.maxConcurrentDownloads,
+    isDryRun: settings.isDryRun,
+    retryCount: settings.retryCount,
     ...schedule,
   };
 

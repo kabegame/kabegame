@@ -2,7 +2,14 @@
 
 ## 用户侧
 
+### Changed
+- 「开始收集」各来源的表单统一成同一种布局：上面是这个来源自己的内容（选插件与参数、网页地址、要导入的路径、壁纸来源、Steam 条目），下面是「任务设置」（输出目录、输出画册、并发、空跑、失败重试），最下面是「高级设置」（HTTP 头），每个来源只显示用得上的项。插件来源原来把任务设置放在最上面，现在挪到插件参数下面；「本地 → 文件夹」的标签改成和其它来源一样的上下排列；「网页」原来的「保存到」改叫「任务设置」。
+- 「网络 → Steam」可以设置失败重试（拉取中途失败时自动重新提交）。
+- 自动配置的编辑框同样改成「插件与参数 → 任务设置 → 高级设置 → 定时」，输出画册也可以选「新建画册」，保存时才创建。
+
 ### Fixed
+- 「本地 → Wallpaper Engine 壁纸」与「网络 → Steam」选「新建画册」后不再没有名字输入框、提交出一个不存在的画册；插件来源的「保存为配置」选了「新建画册」时会先建好画册，配置里存的是真正的画册。
+- 「本地 → 文件夹」的导入任务没能创建时不再照样提示「已添加」。
 - 场景壁纸里用了「滚动」效果、往左滚的图层（如「流萤 萤火微光」中下部横穿的音频波形）在 Linux 上不再看不见或被拉成一条粗细均匀的带子；以前用 NVIDIA 显卡时这类图层整层只取到最左边一列，Mac 与 Windows 上正常。
 - 场景壁纸里的视频（如「流萤 萤火微光」右侧用视频做的人物）在 Linux 的 NVIDIA 显卡上不再在几张旧画面之间来回闪；带「Video texture controls」脚本的视频每次循环到结尾也不再定格一下。
 - 场景壁纸的脚本复制出来的图层，用到 Wallpaper Engine 自带资源或壁纸自己的资源时，不再被错改成创意工坊里的路径：以前会报不支持的特性（如 `model:missing:models/workshop/<编号>/util/solidlayer.json`，看板娘提示一次），复制出来的图层不显示。现在和 Wallpaper Engine 一样，资源在壁纸里、壁纸包里或 Wallpaper Engine 安装目录里都算存在。
@@ -10,6 +17,8 @@
 ## 开发侧
 
 ### Changed
+- 收集弹窗合成一个组件 `collect/CollectDialog.vue`（删掉 `CollectLocalDialog` / `CollectNetworkDialog`）：按 `openGroup` 显示「本地」或「网络」，来源的标签、主按钮文字、面板与 props 登记在 `SOURCES` 表里，桌面 `Dialog` 与紧凑档 `AndroidDrawer` 经 `createReusableTemplate` 共用正文与底部按钮；`panel.ts` 新增可选的 `secondary`（左下角次要按钮），`CrawlerTaskForm` 改守这个约定（emit `done`、经 `secondary` 交出「保存为配置」）。
+- 新增任务通用设置组件 `crawler/TaskCommonSettings.vue`（任务设置 + 高级设置，`hide-output-dir` / `hide-max-downloads` / `hide-retry` / `hide-http-headers`，就地编辑调用方的 reactive `TaskSettings`），收集弹窗五个来源与 `AutoConfigDialog` 共用；新建输出画册收进它的 `ensureOutputAlbum()`，删掉三份各写各的新建画册代码、`WpeImportSaveFields.vue` 与插件表单里 6 对草稿 computed。`composables/taskConfig.ts` 新增 `TaskSettings` / `defaultTaskSettings`，`addWpeImportTask` 与文件夹导入改走 `enqueueTask`。
 - dev 探针的 `renderFrame` 新增 `systemFonts`（`apps/wpe-scene/src/dev/probe.ts` → `prepareProbeTexts`），dev 插件的 `renderFrame` 与画面哈希（`scripts/kabegame-dev/scene.ts`、`hash.ts`）把 `wpe_scene_target` 的同一张系统字体表转交过去，探针与宿主读同一组系统字体。以前探针只收 `sceneAssets`、系统字体按 `C:\Windows\Fonts` 拼，Linux / macOS 上用 `systemfont_*` 的文本层在探针里整层不画。
 - 场景编译同一次只读一次 WPE `config.json`（`compile/postprocess.ts` 的 `wpeSettingsReader`，编译会话开头建、只交给读设置的几个函数）：后处理、反射、阴影、体积光跟随 WPE 时以前各读一遍，阴影档还可能在选灯与体积光两处各读一遍。
 - 场景编译按场景文件表找资源：`wpe_scene_files` 改成按来源分开返回（`project` / `pkg` / `assets`，各带 `dir`，目录不存在时不缓存），宿主把同一份表交给编译 Worker 里的 `SceneFs`（新模块 `compile/fileIndex.ts`）。表里没有的位置不再探（以前每个资源都先 `fetch(file:)` 探一次工程散文件，工坊场景几乎全落空），表里的按真实大小写读（Linux / macOS 上大小写与场景写法不同的文件也读得到），三处表里都没有才按原写法补探一次，没找到的整个会话记着、对象级重编译不再重探。`file:` 闸门对不存在的文件改记 debug 级 `file: not found`（原来是 info 级 `deny file … NotFound`）。dev 插件的 `renderFrame` 不跑脚本时也转交表。

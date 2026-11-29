@@ -106,25 +106,34 @@
       </button>
     </div>
 
-    <WpeImportSaveFields v-model:output-album-id="outputAlbumId" v-model:is-dry-run="isDryRun" />
+    <TaskCommonSettings
+      ref="settingsRef"
+      class="mt-1"
+      :settings="settings"
+      hide-output-dir
+      hide-max-downloads
+      hide-retry
+      hide-http-headers
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 /**
  * 「本地 → WPE 壁纸」：探测本机 Wallpaper Engine 壁纸目录（Steam 库自动发现 + 手选文件夹），
- * 交给内建 wpe-import 任务原地引用。宿主见 CollectLocalDialog；Steam 拉取在「网络 → Steam」（SteamImportPanel）。
+ * 交给内建 wpe-import 任务原地引用。宿主见 CollectDialog；Steam 拉取在「网络 → Steam」（SteamImportPanel）。
  */
 import { computed, onUnmounted, reactive, ref, type Component } from "vue";
 import { useI18n } from "@kabegame/i18n";
 import { Box, Check, Folder, FolderPlus, RefreshCw, Store, User, X } from "@lucide/vue";
-import { Alert, Button, Skeleton, Spinner, Tooltip } from "@/components/ui";
+import { Alert, Button, Skeleton, Spinner, Tooltip, useForm } from "@/components/ui";
 import { kameMessage } from "@/utils/kameMessage";
 import { invoke } from "@/api";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 import SectionTitle from "@/components/ui/SectionTitle.vue";
-import WpeImportSaveFields from "./WpeImportSaveFields.vue";
+import TaskCommonSettings from "@/components/crawler/TaskCommonSettings.vue";
+import { defaultTaskSettings, type TaskSettings } from "@/composables/taskConfig";
 import { addWpeImportTask } from "./wpeImport";
 
 /** 与后端 `WpeSourceInfo` 对应。 */
@@ -171,8 +180,11 @@ const submitting = ref(false);
 const sources = ref<WpeSourceInfo[]>([]);
 const selected = reactive<Record<string, boolean>>({});
 const extraDirs = ref<WpeSourceInfo[]>([]);
-const outputAlbumId = ref<string | null>(null);
-const isDryRun = ref(false);
+/** 任务设置（TaskCommonSettings 就地编辑）：只露出输出画册与空跑 */
+const settings = reactive<TaskSettings>(defaultTaskSettings());
+const settingsRef = ref<InstanceType<typeof TaskCommonSettings> | null>(null);
+/** 新建画册名注册进这个表单，提交时检查 */
+const form = useForm();
 
 const labelForKind: Record<string, string> = {
   workshop: "gallery.wpeSourceWorkshop",
@@ -306,9 +318,12 @@ async function submit() {
     return;
   }
   if (submitting.value) return;
+  if (!form.validate()) return;
   submitting.value = true;
   try {
-    if (await addWpeImportTask(localConfig(), outputAlbumId.value, isDryRun.value)) emit("done");
+    // 选了「新建画册」时现场建好、写回 settings.outputAlbumId
+    if (!(await settingsRef.value?.ensureOutputAlbum())) return;
+    if (await addWpeImportTask(localConfig(), settings)) emit("done");
   } finally {
     submitting.value = false;
   }

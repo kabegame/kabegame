@@ -1,38 +1,7 @@
 <template>
-  <div class="flex flex-col gap-4 [--kb-field-label-width:110px]">
-    <Field :label="$t('albums.outputAlbum')" orientation="horizontal">
-      <AlbumPicker
-        v-model="selectedOutputAlbumId"
-        :scope="{ excludeIds: [HIDDEN_ALBUM_ID] }"
-        expand-label-dirs
-        allow-create
-        :placeholder="$t('albums.notSpecifiedAddToGallery')"
-        :picker-title="$t('albums.outputAlbum')"
-        clearable
-      />
-    </Field>
-    <Field v-if="isCreatingNewOutputAlbum" :label="$t('albums.placeholderName')" orientation="horizontal" required>
-      <Input
-        v-model="newOutputAlbumName"
-        :placeholder="$t('albums.placeholderName')"
-        maxlength="50"
-        @keyup.enter="handleCreateOutputAlbum"
-      >
-        <template #suffix>
-          <span class="text-[11.5px] tabular-nums">{{ newOutputAlbumName.length }}/50</span>
-        </template>
-      </Input>
-    </Field>
-    <Field v-if="isCreatingNewOutputAlbum" :label="$t('albums.parentAlbum')" orientation="horizontal">
-      <AlbumPicker
-        v-model="newOutputAlbumParentId"
-        :scope="{ sections: ['normal'] }"
-        :placeholder="$t('albums.selectParentAlbum')"
-        :picker-title="$t('albums.parentAlbum')"
-      />
-    </Field>
-
-    <Field :label="$t('albums.selectPath')" orientation="horizontal">
+  <div class="flex flex-col gap-4">
+    <SectionTitle>{{ $t("gallery.folderSectionPaths") }}</SectionTitle>
+    <Field :label="$t('albums.selectPath')">
       <div class="flex flex-wrap gap-2">
         <Button @click="handleAddFiles">
           <FileText />
@@ -45,7 +14,7 @@
       </div>
     </Field>
 
-    <Field v-if="paths.length > 0" :label="$t('common.selectedPaths')" orientation="horizontal">
+    <Field v-if="paths.length > 0" :label="$t('common.selectedPaths')">
       <ul
         class="m-0 box-border max-h-[200px] list-none overflow-y-auto rounded-kb-md border border-solid border-kb-line p-0"
       >
@@ -64,17 +33,21 @@
       </ul>
     </Field>
 
-    <Field :label="$t('albums.recursiveSubdirsLabel')" orientation="horizontal">
+    <Field :label="$t('albums.recursiveSubdirsLabel')">
       <div class="flex min-h-8 items-center">
         <Checkbox v-model="recursive">{{ $t("albums.recursiveSubdirs") }}</Checkbox>
       </div>
     </Field>
-    <Field :label="$t('tasks.dryRunBadge')" orientation="horizontal">
-      <label class="flex min-h-8 cursor-pointer items-center gap-2.5">
-        <Switch v-model="isDryRun" />
-        <span class="text-[12.5px] text-kb-fg-muted">{{ $t("plugins.dryRunDesc") }}</span>
-      </label>
-    </Field>
+
+    <!-- 输出目录只在「再次执行」文件夹画册拖入的任务时隐式沿用（copy_to_dir），不露出 -->
+    <TaskCommonSettings
+      ref="settingsRef"
+      :settings="settings"
+      hide-output-dir
+      hide-max-downloads
+      hide-retry
+      hide-http-headers
+    />
   </div>
 </template>
 
@@ -84,18 +57,19 @@ let lastRecursive = true;
 </script>
 
 <script setup lang="ts">
-/** 「本地 → 文件夹」：选文件 / 文件夹交给内建 local-import 任务。宿主见 CollectLocalDialog。 */
-import { computed, ref, watch } from "vue";
+/** 「本地 → 文件夹」：选文件 / 文件夹交给内建 local-import 任务。宿主见 CollectDialog。 */
+import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "@kabegame/i18n";
 import { FileText, FolderOpen, X } from "@lucide/vue";
-import { Button, Checkbox, Field, Input, Switch, Tooltip } from "@/components/ui";
+import { Button, Checkbox, Field, SectionTitle, Tooltip, useForm } from "@/components/ui";
 import { kameMessage } from "@/utils/kameMessage";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { useCrawlerStore } from "@/stores/crawler";
-import { HIDDEN_ALBUM_ID, createAlbum } from "@/services/albums";
+import { LOCAL_IMPORT_PLUGIN_ID } from "@/stores/plugins";
 import { useImageTypes } from "@/composables/useImageTypes";
+import { enqueueTask } from "@/composables/useCrawlTaskLauncher";
+import { defaultTaskSettings, type TaskSettings } from "@/composables/taskConfig";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
-import AlbumPicker from "@/components/albums/AlbumPicker.vue";
+import TaskCommonSettings from "@/components/crawler/TaskCommonSettings.vue";
 import type { LocalImportInitialConfig } from "@/stores/collectDialogs";
 
 const { t } = useI18n();
@@ -106,25 +80,25 @@ const props = defineProps<{
 
 const emit = defineEmits<{ (e: "done"): void }>();
 
-const crawlerStore = useCrawlerStore();
 const { extensions: imageExtensions, load: loadImageTypes } = useImageTypes();
+/** 新建画册名注册进这个表单，提交时检查 */
+const form = useForm();
 
-const selectedOutputAlbumId = ref<string | null>(props.initialConfig?.outputAlbumId ?? null);
-const newOutputAlbumName = ref("");
-const newOutputAlbumParentId = ref<string | null>(null);
+/** 任务设置（TaskCommonSettings 就地编辑）；隐藏的 outputDir 带着「再次执行」时的同步目录 */
+const settings = reactive<TaskSettings>(
+  defaultTaskSettings({
+    outputDir: props.initialConfig?.outputDir,
+    outputAlbumId: props.initialConfig?.outputAlbumId,
+    isDryRun: props.initialConfig?.isDryRun,
+  }),
+);
+const settingsRef = ref<InstanceType<typeof TaskCommonSettings> | null>(null);
 const paths = ref<string[]>([...(props.initialConfig?.paths ?? [])]);
 const recursive = ref(props.initialConfig?.recursive ?? lastRecursive);
 watch(recursive, (value) => {
   lastRecursive = value;
 });
-const isDryRun = ref(props.initialConfig?.isDryRun ?? false);
-const isCreatingNewOutputAlbum = computed(() => selectedOutputAlbumId.value === "__create_new__");
-watch(selectedOutputAlbumId, (value) => {
-  if (value !== "__create_new__") {
-    newOutputAlbumName.value = "";
-    newOutputAlbumParentId.value = null;
-  }
-});
+const submitting = ref(false);
 
 async function handleAddFiles() {
   try {
@@ -179,80 +153,51 @@ function removeItem(idx: number) {
   paths.value.splice(idx, 1);
 }
 
-async function createOutputAlbum(showSuccess = true) {
-  const name = newOutputAlbumName.value.trim();
-  if (!name) {
-    kameMessage.warning(t("albums.enterAlbumNameFirst"));
-    return null;
-  }
-  try {
-    const parentId = newOutputAlbumParentId.value?.trim() || null;
-    const album = await createAlbum(name, { parentId, reload: false });
-    newOutputAlbumName.value = "";
-    newOutputAlbumParentId.value = null;
-    if (showSuccess) {
-      kameMessage.success(t("albums.albumCreated"));
-    }
-    return album;
-  } catch (e) {
-    console.error("创建画册失败:", e);
-    kameMessage.error(t("albums.createAlbumFailed"));
-    return null;
-  }
-}
-
-async function handleCreateOutputAlbum() {
-  const album = await createOutputAlbum();
-  if (album?.id) {
-    selectedOutputAlbumId.value = album.id;
-  }
-}
-
 async function submit() {
   if (paths.value.length === 0) {
     kameMessage.warning(t("albums.addPathFirst"));
     return;
   }
+  if (submitting.value) return;
 
   if (await guardDesktopOnly("localImport", { needSuper: true })) return;
+  if (!form.validate()) return;
 
-  let outputAlbumId: string | undefined;
-  if (selectedOutputAlbumId.value === "__create_new__") {
-    const album = await createOutputAlbum(false);
-    if (!album?.id) return;
-    outputAlbumId = album.id;
-  } else if (selectedOutputAlbumId.value) {
-    outputAlbumId = selectedOutputAlbumId.value;
-  }
-
-  // 文件夹画册「再次执行」：输出画册没改才沿用 copy_to_dir 与同步目录
+  // 文件夹画册「再次执行」：输出画册没改才沿用 copy_to_dir 与同步目录（新建画册必然是改了）
   const initialOutputAlbumId = props.initialConfig?.outputAlbumId ?? null;
   const preserveCopyToDir =
     props.initialConfig?.copyToDir === true &&
     typeof initialOutputAlbumId === "string" &&
-    selectedOutputAlbumId.value === initialOutputAlbumId;
+    settings.outputAlbumId === initialOutputAlbumId;
 
-  crawlerStore.addTask(
-    "local-import",
-    preserveCopyToDir ? props.initialConfig?.outputDir : undefined,
-    {
-      paths: paths.value,
-      recursive: recursive.value,
-      ...(preserveCopyToDir ? { copy_to_dir: true } : {}),
-    },
-    outputAlbumId,
-    undefined,
-    undefined,
-    "manual",
-    undefined,
-    isDryRun.value,
-  );
-
-  emit("done");
-  kameMessage.success(t("gallery.localImportTaskAdded"));
+  submitting.value = true;
+  try {
+    // 选了「新建画册」时现场建好、写回 settings.outputAlbumId
+    if (!(await settingsRef.value?.ensureOutputAlbum())) return;
+    const added = await enqueueTask({
+      pluginId: LOCAL_IMPORT_PLUGIN_ID,
+      outputDir: preserveCopyToDir ? settings.outputDir || undefined : undefined,
+      userConfig: {
+        paths: paths.value,
+        recursive: recursive.value,
+        ...(preserveCopyToDir ? { copy_to_dir: true } : {}),
+      },
+      outputAlbumId: settings.outputAlbumId || undefined,
+      isDryRun: settings.isDryRun,
+      triggerSource: "manual",
+    });
+    if (!added) {
+      kameMessage.error(t("gallery.localImportTaskFailed"));
+      return;
+    }
+    emit("done");
+    kameMessage.success(t("gallery.localImportTaskAdded"));
+  } finally {
+    submitting.value = false;
+  }
 }
 
 const canSubmit = computed(() => paths.value.length > 0);
 
-defineExpose({ submit, canSubmit, submitting: false });
+defineExpose({ submit, canSubmit, submitting });
 </script>

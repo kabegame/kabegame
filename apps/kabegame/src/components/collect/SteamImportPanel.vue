@@ -25,23 +25,32 @@
       />
     </template>
 
-    <WpeImportSaveFields v-model:output-album-id="outputAlbumId" v-model:is-dry-run="isDryRun" />
+    <TaskCommonSettings
+      ref="settingsRef"
+      class="mt-1"
+      :settings="settings"
+      hide-output-dir
+      hide-max-downloads
+      hide-http-headers
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 /**
  * 「网络 → Steam」：从 Steam 拉创意工坊订阅 / 工坊发现的壁纸，交给内建 wpe-import 任务。
- * 宿主见 CollectNetworkDialog；本机已有的 WPE 目录在「本地 → WPE 壁纸」（WpeLocalPanel）。
+ * 宿主见 CollectDialog；本机已有的 WPE 目录在「本地 → WPE 壁纸」（WpeLocalPanel）。
+ * 拉取走网络、可能中途失败，所以和本机导入不同，露出失败重试。
  */
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "@kabegame/i18n";
-import { SegmentedControl } from "@/components/ui";
+import { SegmentedControl, useForm } from "@/components/ui";
 import { kameMessage } from "@/utils/kameMessage";
 import SectionTitle from "@/components/ui/SectionTitle.vue";
 import WpeSteamPanel from "@/components/WpeSteamPanel.vue";
 import WpeSteamWorkshopList, { type SteamAllSubscriptions } from "@/components/WpeSteamWorkshopList.vue";
-import WpeImportSaveFields from "./WpeImportSaveFields.vue";
+import TaskCommonSettings from "@/components/crawler/TaskCommonSettings.vue";
+import { defaultTaskSettings, type TaskSettings } from "@/composables/taskConfig";
 import { addWpeImportTask } from "./wpeImport";
 
 const emit = defineEmits<{ (e: "done"): void }>();
@@ -49,8 +58,11 @@ const emit = defineEmits<{ (e: "done"): void }>();
 const { t } = useI18n();
 
 const submitting = ref(false);
-const outputAlbumId = ref<string | null>(null);
-const isDryRun = ref(false);
+/** 任务设置（TaskCommonSettings 就地编辑）：输出画册、空跑与失败重试 */
+const settings = reactive<TaskSettings>(defaultTaskSettings());
+const settingsRef = ref<InstanceType<typeof TaskCommonSettings> | null>(null);
+/** 新建画册名注册进这个表单，提交时检查 */
+const form = useForm();
 /** 面板登录好的账号 */
 const steamAccount = ref<string | null>(null);
 /** 两个页签共用的已选条目 id */
@@ -96,6 +108,7 @@ async function submit() {
     return;
   }
   if (submitting.value) return;
+  if (!form.validate()) return;
   // 不用本机自动来源（sources 传 null），带账号名与选中的条目（或「全部」时的分级），两者由任务取并集；
   // token 在后端插件数据的私有区里，任务按账号取。缺 WPE 时任务先顺带下载，不导入官方默认壁纸。
   const userConfig = {
@@ -106,7 +119,9 @@ async function submit() {
   };
   submitting.value = true;
   try {
-    if (await addWpeImportTask(userConfig, outputAlbumId.value, isDryRun.value)) emit("done");
+    // 选了「新建画册」时现场建好、写回 settings.outputAlbumId
+    if (!(await settingsRef.value?.ensureOutputAlbum())) return;
+    if (await addWpeImportTask(userConfig, settings)) emit("done");
   } finally {
     submitting.value = false;
   }

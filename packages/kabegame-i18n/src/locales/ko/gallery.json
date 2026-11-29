@@ -47,7 +47,7 @@
   "collectSourcePlugin": "플러그인",
   "collectSourceSteam": "Steam",
   "webpageSectionPage": "페이지",
-  "webpageSectionSaveTo": "저장 위치",
+  "folderSectionPaths": "가져올 경로",
   "webpageHeadersHint": "이 HTTP 헤더는 페이지를 읽을 때와 페이지에서 찾은 미디어(서드파티 도메인일 수 있음)를 다운로드할 때 전송됩니다. 신뢰할 수 없는 페이지에는 장기간 유효한 자격 증명을 입력하지 마세요.",
   "webpageTaskAdded": "웹페이지 수집 작업을 추가했습니다",
   "webpageTaskFailed": "웹페이지 수집 작업을 만들지 못했습니다",
@@ -152,6 +152,7 @@
     "credentials": "URL에 사용자 이름이나 비밀번호를 포함할 수 없습니다"
   },
   "localImportTaskAdded": "로컬 가져오기 작업 추가됨",
+  "localImportTaskFailed": "로컬 가져오기 작업을 만들지 못했습니다",
   "pleaseSelectFolder": "폴더를 선택해 주세요",
   "selectFailed": "선택 실패",
   "delete": "삭제",

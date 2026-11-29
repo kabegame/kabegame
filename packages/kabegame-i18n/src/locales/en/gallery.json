@@ -47,7 +47,7 @@
   "collectSourcePlugin": "Plugins",
   "collectSourceSteam": "Steam",
   "webpageSectionPage": "Page",
-  "webpageSectionSaveTo": "Save to",
+  "folderSectionPaths": "Paths to import",
   "webpageHeadersHint": "These HTTP headers are sent when reading the page and when downloading the media found on it (possibly on third-party domains). Do not enter long-lived credentials for untrusted pages.",
   "webpageTaskAdded": "Webpage collection task added",
   "webpageTaskFailed": "Failed to create the webpage collection task",
@@ -152,6 +152,7 @@
     "credentials": "The URL must not contain a username or password"
   },
   "localImportTaskAdded": "Local import task added",
+  "localImportTaskFailed": "Failed to create local import task",
   "pleaseSelectFolder": "Please select a folder",
   "selectFailed": "Selection failed",
   "delete": "Delete",

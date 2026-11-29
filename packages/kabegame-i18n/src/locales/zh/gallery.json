@@ -47,7 +47,7 @@
   "collectSourcePlugin": "插件",
   "collectSourceSteam": "Steam",
   "webpageSectionPage": "网页",
-  "webpageSectionSaveTo": "保存到",
+  "folderSectionPaths": "导入路径",
   "webpageHeadersHint": "这些 HTTP 头会用于读取页面及下载页面上发现的媒体（可能位于第三方域名），请勿向不可信页面填写长期有效的凭据。",
   "webpageTaskAdded": "已添加网页收集任务",
   "webpageTaskFailed": "网页收集任务创建失败",
@@ -152,6 +152,7 @@
     "credentials": "地址中不能包含用户名或密码"
   },
   "localImportTaskAdded": "已添加本地导入任务",
+  "localImportTaskFailed": "本地导入任务创建失败",
   "pleaseSelectFolder": "请选择文件夹",
   "selectFailed": "选择失败",
   "delete": "删除",

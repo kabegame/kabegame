@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { shallowMount } from "@vue/test-utils";
 import { createPinia } from "pinia";
-import { nextTick } from "vue";
+import { defineComponent, nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebpageCollectPanel from "./WebpageCollectPanel.vue";
 
@@ -58,12 +58,21 @@ vi.mock("@/stores/plugins", () => ({
 }));
 
 type Exposed = {
-  form: { url: string; outputDir: string; vars: Record<string, any> };
-  headers: Record<string, string>;
+  form: { url: string; vars: Record<string, any> };
+  settings: { httpHeaders: Record<string, string> };
   urlError: string | null;
   visibleVarDefs: Array<{ key: string; options?: Array<{ variable: string }> }>;
   handleSubmit: () => Promise<void>;
 };
+
+/** 通用设置的桩：没选「新建画册」时 ensureOutputAlbum 直接放行（它自己的行为见 TaskCommonSettings.test.ts） */
+const TaskCommonSettingsStub = defineComponent({
+  name: "TaskCommonSettings",
+  setup(_props, { expose }) {
+    expose({ ensureOutputAlbum: async () => true });
+    return () => null;
+  },
+});
 
 const wrappers: ReturnType<typeof shallowMount>[] = [];
 async function open(initialConfig?: {
@@ -75,7 +84,11 @@ async function open(initialConfig?: {
   // 面板每次打开都重新挂载，挂载即「打开」
   const wrapper = shallowMount(WebpageCollectPanel, {
     props: { initialConfig },
-    global: { plugins: [createPinia()], mocks: { $t: (key: string) => key } },
+    global: {
+      plugins: [createPinia()],
+      mocks: { $t: (key: string) => key },
+      stubs: { TaskCommonSettings: TaskCommonSettingsStub },
+    },
   });
   wrappers.push(wrapper);
   await nextTick();
@@ -111,7 +124,7 @@ describe("WebpageCollectPanel", () => {
       injectSurfCookie: false,
       injectCefUserAgent: true,
     });
-    expect(vm.headers).toEqual({
+    expect(vm.settings.httpHeaders).toEqual({
       Referer: "https://example.com/",
       Authorization: "Bearer rerun",
     });
@@ -121,7 +134,7 @@ describe("WebpageCollectPanel", () => {
     const vm = await open();
     expect(vm.form.vars).toMatchObject({ backend: "v8", injectSurfCookie: true, injectCefUserAgent: true });
     vm.form.url = "  https://example.com/gallery?p=2 ";
-    vm.headers = { Referer: "https://example.com/" };
+    vm.settings.httpHeaders = { Referer: "https://example.com/" };
     await vm.handleSubmit();
 
     expect(enqueueTask).toHaveBeenCalledTimes(1);
@@ -144,7 +157,7 @@ describe("WebpageCollectPanel", () => {
   it("forces empty headers and drops V8-only switches for WebView tasks", async () => {
     const vm = await open();
     vm.form.url = "https://example.com/";
-    vm.headers = { Cookie: "draft-from-v8" };
+    vm.settings.httpHeaders = { Cookie: "draft-from-v8" };
     vm.form.vars.backend = "webview";
     await nextTick();
     expect(vm.visibleVarDefs.map((def) => def.key)).toEqual(["backend"]);

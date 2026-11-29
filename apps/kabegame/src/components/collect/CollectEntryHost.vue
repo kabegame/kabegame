@@ -1,7 +1,6 @@
 <template>
   <!-- 收集入口的全部界面，全局唯一挂在 App.vue；入口只调 collectDialogs store -->
-  <CollectNetworkDialog />
-  <CollectLocalDialog v-if="!IS_WEB && !uiStore.isCompact" />
+  <CollectDialog />
 
   <!-- 选择收集方式：紧凑档是 picker，桌面是对话框 -->
   <CollectSourcePicker
@@ -46,7 +45,7 @@
 
 <script setup lang="ts">
 /**
- * 收集入口的全局宿主：「本地」「网络」两个对话框、选择收集方式层、紧凑档的媒体选择器。
+ * 收集入口的全局宿主：收集弹窗（「本地」「网络」两组）、选择收集方式层、紧凑档的媒体选择器。
  * 页头的「开始收集」（任何页面）与画廊空状态都只调 `useCollectDialogsStore()`，不再各页接事件。
  */
 import { computed } from "vue";
@@ -62,8 +61,7 @@ import { useCrawlerStore } from "@/stores/crawler";
 import { COLLECT_GROUPS, useCollectDialogsStore } from "@/stores/collectDialogs";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 import { kameMessage } from "@/utils/kameMessage";
-import CollectNetworkDialog from "./CollectNetworkDialog.vue";
-import CollectLocalDialog from "./CollectLocalDialog.vue";
+import CollectDialog from "./CollectDialog.vue";
 
 const { t } = useI18n();
 const uiStore = useUiStore();

@@ -16,6 +16,27 @@ import { fetchPluginUserDefault, type PluginUserDefault } from "@/composables/us
 export type TaskConfigInput = { pluginId: string } & Partial<Omit<TaskConfig, "pluginId">>;
 
 /**
+ * 任务通用设置：TaskConfig 去掉插件与插件参数。
+ * 所有任务表单（收集弹窗各来源、自动配置编辑框）都交给 `TaskCommonSettings` 就地编辑。
+ */
+export type TaskSettings = Omit<TaskConfig, "pluginId" | "userConfig">;
+
+/** 每个字段都可缺省或为 null：任务、运行配置与「再次执行」的初始参数都能直接传进来 */
+export type TaskSettingsInit = { [K in keyof TaskSettings]?: TaskSettings[K] | null };
+
+/** 补齐成一份完整的任务通用设置（缺省值同新建任务） */
+export function defaultTaskSettings(init: TaskSettingsInit = {}): TaskSettings {
+  return {
+    outputDir: init.outputDir ?? "",
+    outputAlbumId: init.outputAlbumId ?? null,
+    maxConcurrentDownloads: init.maxConcurrentDownloads ?? null,
+    isDryRun: init.isDryRun ?? false,
+    retryCount: init.retryCount ?? 0,
+    httpHeaders: { ...(init.httpHeaders ?? {}) },
+  };
+}
+
+/**
  * 只保留与 var 定义对齐且通过校验的字段；显式 `null` 原样保留，
  * 以便在下游 `matchUserConfigFromDefaults` 中抑制该 key 的默认值填充。
  */

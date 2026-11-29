@@ -4,6 +4,7 @@ import { IS_ANDROID, IS_WEB } from "@/env";
 import { useUiStore } from "@/stores/ui";
 import { trackEvent } from "@/track/umami";
 import { currentUrl } from "@/track/imageAnalytics";
+import type { TaskSettings } from "@/composables/taskConfig";
 
 /**
  * 收集入口只有两个：「本地」与「网络」，各是一个对话框，顶部分段切换来源。
@@ -16,6 +17,7 @@ import { currentUrl } from "@/track/imageAnalytics";
 export type CollectGroup = "local" | "network";
 export type LocalSource = "folder" | "wpe";
 export type NetworkSource = "plugin" | "webpage" | "steam";
+export type CollectSource = LocalSource | NetworkSource;
 
 /**
  * 各平台可用的来源（显隐规则只写在这里）：
@@ -29,24 +31,21 @@ export const NETWORK_SOURCES: readonly NetworkSource[] = IS_WEB
     : ["plugin", "webpage", "steam"];
 /** 当前平台的入口分组（Web 没有本地） */
 export const COLLECT_GROUPS: readonly CollectGroup[] = LOCAL_SOURCES.length ? ["local", "network"] : ["network"];
+/** 每组在当前平台可用的来源（即收集弹窗顶部的分段） */
+export const SOURCES_BY_GROUP: Readonly<Record<CollectGroup, readonly CollectSource[]>> = {
+  local: LOCAL_SOURCES,
+  network: NETWORK_SOURCES,
+};
 
-export interface WebpageCollectInitialConfig {
-  userConfig?: Record<string, any>;
-  outputDir?: string;
-  httpHeaders?: Record<string, string>;
-  outputAlbumId?: string | null;
-  isDryRun?: boolean;
-  retryCount?: number;
-}
+/** 「网络 → 网页」的「再次执行」初始参数：插件参数（含 url）+ 任务通用设置 */
+export type WebpageCollectInitialConfig = { userConfig?: Record<string, any> } & Partial<TaskSettings>;
 
-export interface LocalImportInitialConfig {
+/** 「本地 → 文件夹」的「再次执行」初始参数；`outputDir` 只在 `copyToDir` 时有意义（文件夹画册的同步目录） */
+export type LocalImportInitialConfig = Pick<Partial<TaskSettings>, "outputDir" | "outputAlbumId" | "isDryRun"> & {
   paths?: string[];
   recursive?: boolean;
-  outputAlbumId?: string | null;
-  outputDir?: string;
   copyToDir?: boolean;
-  isDryRun?: boolean;
-}
+};
 
 const LOCAL_SOURCE_KEY = "kabegame-collect-local-source";
 const NETWORK_SOURCE_KEY = "kabegame-collect-network-source";

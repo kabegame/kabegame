@@ -45,7 +45,6 @@
   "removedFromAlbumCount": "アルバムから {count} 枚の画像を削除しました",
   "removedFromAlbumSingle": "アルバムから画像を削除しました",
   "outputAlbum": "出力アルバム",
-  "notSpecifiedAddToGallery": "未指定（ギャラリーのみに追加）",
   "createNewAlbum": "+ 新規アルバム",
   "addToAlbumTitle": "アルバムに追加",
   "selectAlbum": "アルバムを選択",

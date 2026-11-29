@@ -50,7 +50,7 @@ const taskConfigRevision = ref(0); // 仅外部写入递增
 function setTaskConfig(cfg: TaskConfig | null) { taskConfig.value = cfg; taskConfigRevision.value++; }
 ```
 
-插件表单（`CrawlerTaskForm`，挂在「网络」对话框 `collect/CollectNetworkDialog` 的插件来源下）对来源无感：它不接收 props 配置、不读 lastRun、不区分入口，表单控件直接绑定
+插件表单（`CrawlerTaskForm`，挂在收集弹窗 `collect/CollectDialog`「网络」组的插件来源下）对来源无感：它不接收 props 配置、不读 lastRun、不区分入口，表单控件直接绑定
 `crawlerStore.taskConfig` 的字段，用户编辑即就地修改全局对象——所以关闭再打开「自然就是上次的值」。
 
 四条通路：
@@ -105,23 +105,45 @@ writeTaskConfig(input)  // 读插件定义 + fetchPluginUserDefault，整体替�
 
 ## 6. Dialog 交互
 
-表单分三段，顺序固定：
+收集弹窗只有一个组件 `collect/CollectDialog`：按 `openGroup` 显示「本地」或「网络」一组，顶部分段切换来源，
+每个来源一个面板；来源的标签、主按钮文字、面板与 props 登记在它的 `SOURCES` 表里，各平台可用的来源见
+`stores/collectDialogs.ts` 的 `SOURCES_BY_GROUP`。桌面是 `Dialog`，紧凑档是 `AndroidDrawer`，两者经 VueUse
+`createReusableTemplate` 共用正文与底部按钮（紧凑档的「本地」仍是 MediaPicker，不开这个弹窗）。面板只画正文，经
+`defineExpose` 交出 `panel.ts` 的约定（`submit` / `canSubmit` / `submitting` / 可选的 `hint` 与左下角次要按钮
+`secondary`），提交成功后 emit `done`；宿主不认识具体来源。
 
-1. **任务设置**（最上）：输出目录（仅非紧凑）、输出画册（含「新建画册」）、任务最大下载并发（`MaxDownloadsField`：「跟随全局」开关打开时存 `null`，关闭时以当前全局值为初值显示 `KbNumber`）、空跑开关与失败重试（`RetryCountField`：开关关闭存 `0`，打开默认 3，`KbNumber` 限 1–10）。
-2. **插件设置**（中间）：选择源 + 插件变量。
-3. **高级设置**（最下）：HTTP 头。
+每个面板的正文顺序固定为「详细配置 → 任务设置 → 高级设置」，后两段是共用组件 `crawler/TaskCommonSettings`：
 
-**没有选源时三段都显示**：任务设置/高级设置编辑的是组件内的本地草稿
-（`draftOutputDir` / `draftOutputAlbumId` / `draftHttpHeaders` / `draftMaxConcurrentDownloads` /
-`draftIsDryRun` / `draftRetryCount`），`taskConfig` 仍为 `null`；
+1. **详细配置**（最上）：插件来源是选择源 + 插件变量；网页是地址 + 插件变量；文件夹是路径与递归；WPE / Steam 是来源与条目。
+2. **任务设置**：输出目录（紧凑档一律不显示）、输出画册（含「新建画册」）、任务最大下载并发（`MaxDownloadsField`：「跟随全局」开关打开时存 `null`，关闭时以当前全局值为初值显示 `KbNumber`）、空跑开关与失败重试（`RetryCountField`：开关关闭存 `0`，打开默认 3，`KbNumber` 限 1–10）。
+3. **高级设置**（最下）：HTTP 头；所有高级字段都隐藏时整段不显示。
+
+`TaskCommonSettings` 不走 emit：`settings` 是调用方的 reactive 对象（类型 `TaskSettings`，即 `TaskConfig` 去掉
+`pluginId` / `userConfig`，缺省值由 `defaultTaskSettings()` 补齐），组件就地写字段；插件表单直接传全局 `taskConfig`。
+各来源用 `hide-*` 只露出有意义的字段，被隐藏的字段保持调用方给的值、提交时由面板决定传不传：
+
+| 来源 | 输出目录 | 输出画册 | 并发 | 空跑 | 重试 | HTTP 头 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 插件、自动配置编辑框 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 网页 | ✓ | ✓ | `hide-max-downloads` | ✓ | ✓ | 只在 V8 后端（`:hide-http-headers="!isV8"`，说明换成网页专用的） |
+| Steam | `hide-output-dir` | ✓ | `hide-max-downloads` | ✓ | ✓ | `hide-http-headers` |
+| 文件夹、WPE 本机 | `hide-output-dir` | ✓ | `hide-max-downloads` | ✓ | `hide-retry` | `hide-http-headers` |
+
+新建输出画册的名字与父画册由 `TaskCommonSettings` 持有，名字的必填校验注册进面板的 `useForm()`。面板提交时
+先 `form.validate()`，再 `await settingsRef.ensureOutputAlbum()`：选了「新建画册」就现场建好并把 id 写回
+`settings.outputAlbumId`，名字为空或创建失败返回 `false`（已提示），面板不创建任务；「保存为配置」与自动配置编辑框保存前同样调用。
+名字框里回车会当场建好并选中（提示「画册已创建」），提交路径不提示。
+
+**没有选源时三段都显示**：任务设置/高级设置编辑的是插件表单里的本地草稿 `draft`（`reactive(defaultTaskSettings())`），
+`taskConfig` 仍为 `null`；传给 `TaskCommonSettings` 的是 `tc ?? draft`。
 一旦选到源，草稿随 `writeTaskConfig({ pluginId, ...draft })` 一并并入 task config，
 不会白填。（已经选过源之后再换插件不带草稿，避免把上一个任务的目录/头带给新插件。）
 
 其余交互：
 
-- **header 右侧「运行配置」**：任何入口都显示，`modal.close()` 后跳自动配置页。
-- **footer 左下「保存为配置」**：弹名称 + 描述小对话框，写入 `addRunConfig({ ...tc, scheduleEnabled: false })`；
-  未选插件时禁用。保存的内容与提交一样按可见字段裁剪。
+- **header 右侧「运行配置」**：插件来源显示（登记表的 `runConfigsLink`），关闭弹窗后跳自动配置页。
+- **footer 左下「保存为配置」**：插件表单经 `secondary` 交给宿主；弹名称 + 描述小对话框，写入 `addRunConfig({ ...tc, scheduleEnabled: false })`；
+  未选插件时禁用。保存的内容与提交一样按可见字段裁剪，选了「新建画册」时先建好画册。
 - **无运行配置下拉、无定时表单**：定时只在自动配置页编辑。
 - 「开始收集」发起的任务一律是手动任务，**不带 `runConfigId`**；成功后关闭且不重置 `taskConfig`。
 
@@ -129,16 +151,18 @@ writeTaskConfig(input)  // 读插件定义 + fetchPluginUserDefault，整体替�
 
 | 位置 | 职责 |
 | --- | --- |
-| `apps/kabegame/src/components/collect/CollectNetworkDialog.vue` | 「网络」壳：桌面 `Dialog` / 紧凑 `AndroidDrawer`、来源分段（插件 / 网页 / Steam）、插件来源的 header 链接与「保存为配置」、footer 按钮 |
-| `apps/kabegame/src/components/crawler/CrawlerTaskForm.vue` | 表单主体、新建输出画册、保存为配置、提交 |
+| `apps/kabegame/src/components/collect/CollectDialog.vue` | 收集弹窗：「本地」「网络」两组共用，桌面 `Dialog` / 紧凑 `AndroidDrawer`、来源分段、来源登记表 `SOURCES`、header 链接、footer 按钮 |
+| `apps/kabegame/src/components/collect/panel.ts` | 面板与宿主的约定（`submit` / `canSubmit` / `submitting` / `hint` / `secondary`） |
+| `apps/kabegame/src/components/crawler/CrawlerTaskForm.vue` | 插件来源的表单：选源、插件变量、未选源时的草稿、保存为配置、提交 |
+| `apps/kabegame/src/components/crawler/TaskCommonSettings.vue` | 任务设置 + 高级设置（`hide-*`）、新建输出画册与 `ensureOutputAlbum` |
 | `apps/kabegame/src/components/crawler/PluginConfigForm.vue` | 插件变量区（UI 格式 ↔ 后端格式） |
-| `apps/kabegame/src/composables/taskConfig.ts` | `writeTaskConfig` / 优先级纯函数 / 翻译函数 |
-| `apps/kabegame/src/stores/collectDialogs.ts` | 两个收集对话框的开关、各平台可用来源、上次的来源（localStorage）、再次执行的初始参数 |
+| `apps/kabegame/src/composables/taskConfig.ts` | `writeTaskConfig` / 优先级纯函数 / 翻译函数 / `TaskSettings` 与 `defaultTaskSettings` |
+| `apps/kabegame/src/stores/collectDialogs.ts` | 收集弹窗当前打开的组、各平台可用来源（`SOURCES_BY_GROUP`）、上次的来源（localStorage）、再次执行的初始参数 |
 | `apps/kabegame/src/stores/crawler.ts` | `taskConfig` / `taskConfigRevision` / `RunConfig` 任务参数与实时并发命令 |
 
 ## 8. 失败重试
 
-失败重试是任务级冻结参数，与空跑同级：收集弹窗、网页收集与运行配置提供开关，本地导入、WPE 导入与 CLI 不提供
+失败重试是任务级冻结参数，与空跑同级：插件来源、网页收集、Steam 拉取与运行配置提供开关，本地导入、WPE 本机导入与 CLI 不提供
 （这些入口提交的任务 `retryCount` 恒为 0）。重试的本质是**用相同参数提交一个新任务**，单个任务的运行逻辑不变。
 
 **存储**（v050）：`tasks.retry_count`（配置次数，整条链相同）、`tasks.retry_attempt`（第几次重试，原任务 0）、

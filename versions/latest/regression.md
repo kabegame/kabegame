@@ -1,5 +1,25 @@
 # v4.7.1 regression
 
+## 收集弹窗合并与任务通用设置组件
+
+2026-11-29 Linux。两个收集宿主合成 `CollectDialog`，五个来源与自动配置编辑框的「输出目录 / 输出画册 / 并发 / 空跑 / 重试 / HTTP 头」收进 `TaskCommonSettings`（按来源 `hide-*`），新建输出画册统一走 `ensureOutputAlbum()`。顺带修掉三处：WPE 本机与 Steam 选「新建画册」会把 `"__create_new__"` 当画册 id 提交；插件来源「保存为配置」同样会把它存进配置；文件夹导入不等任务入队就提示成功。各来源露出的字段见 `cocs/crawler/TASK_CONFIG.md` §6 的表。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | CD1 类型检查 | Linux | `.claude/skills/check-kabegame/driver.sh --skip cargo` | vue-tsc 0 error | 2026-11-29 Claude：通过 |
+| [x] | CD2 通用设置单测 | Linux | `npx vitest run src/components/crawler/TaskCommonSettings.test.ts` | 6 个用例通过 | 2026-11-29 Claude：显隐（默认 / 全 hide / 紧凑档无输出目录）、没选新建直接放行、空名返回 false 不建画册、有名字建好并写回 id、创建失败保留选择 |
+| [x] | CD3 前端全量 | Linux | `apps/kabegame` 下 `npx vitest run` | 0 失败 | 2026-11-29 Claude：117 个文件、1232 个用例通过（`WebpageCollectPanel.test.ts` 改为读 `settings.httpHeaders`，通用设置用带 `ensureOutputAlbum` 的桩） |
+| [x] | CD4 各来源布局 | Linux、Windows、macOS 桌面 | 「开始收集 → 本地 / 网络」逐个切来源 | 都是「详细配置 → 任务设置 → 高级设置」，字段与 TASK_CONFIG §6 的表一致；文件夹面板是上下排列；只有插件来源标题右侧有「运行配置」、左下角有「保存为配置」 | 2026-11-29 Claude Linux dev（CDP 截图）：五个来源都符合；WPE 本机的「将导入 N 个」提示仍在左下角。Windows / macOS 未测 |
+| [x] | CD5 插件来源的草稿 | 桌面 | 没选源时先改输出画册、空跑、HTTP 头，再选一个源 | 改过的值都还在；提交后弹窗关闭、任务参数里是这些值 | 2026-11-29 Claude Linux：`taskConfig` 为 null 时打开空跑与失败重试，经 `onPluginChange` 选 anime-pictures 后 `taskConfig` 是 `isDryRun: true`、`retryCount: 3`，开关仍是开；「保存为配置」由禁用变可用。没有真的提交插件任务 |
+| [x] | CD6 新建画册 | 桌面 | 插件 / 网页 / 文件夹 / WPE 本机 / Steam 各选「新建画册」：先空名提交，再填名提交 | 空名时名字框标红、不创建任务；填名后建出画册，任务的 `outputAlbumId`（`tasks://id_<id>`）是新画册 | 2026-11-29 Claude Linux，WPE 本机（真实点选择器与「+ 新建画册」）：名字框出现并聚焦；空名提交时标红「请先输入画册名称」、弹窗不关、最新任务不变；填名并开空跑后提交，`wpe-import` 任务的 `outputAlbumId` 是新建画册的 id、弹窗关闭。其余来源共用同一个组件，没逐个点；测试画册与任务已删 |
+| [x] | CD7 保存为配置带新建画册 | 桌面 | 插件来源选「新建画册」填名后点「保存为配置」 | 先建好画册，配置里的输出画册是它 | 2026-11-29 Claude Linux：配置的 `output_album_id` 是新画册 id，`taskConfig.outputAlbumId` 也换成了它（改前存的是 `"__create_new__"`）；测试配置与画册已删 |
+| [x] | CD8 网页 WebView | 桌面 | 网页来源填 HTTP 头后把后端切到 WebView 再提交 | 高级设置整段消失，任务的 `httpHeaders` 为空；切回 V8 草稿还在 | 2026-11-29 Claude Linux：V8 时有高级设置、说明是网页专用的那句；切 WebView 后「高级设置」「HTTP 头」都不在、`settings.httpHeaders` 草稿保留。提交参数由单测覆盖，没真的提交 |
+| [ ] | CD9 Steam 重试 | Windows | Steam 来源打开失败重试设 2，提交 | 任务的 `retryCount` 为 2；WPE 本机没有这一项 | 2026-11-29 Claude Linux 只看了布局：Steam 有输出画册、空跑、失败重试，没有输出目录与并发；WPE 本机没有重试。本机没登录 Steam，提交未测 |
+| [x] | CD10 文件夹「再次执行」 | 桌面 | 拖进文件夹画册产生的导入任务「再次执行」：不改画册提交一次、改画册再提交一次 | 前者带 `copy_to_dir` 与同步目录，后者不带 | 2026-11-29 Claude Linux：dev 库里没有文件夹画册，用 `openLocal("folder", { copyToDir: true, outputAlbumId, outputDir, isDryRun: true })` 模拟、空目录、空跑：画册不变时任务带 `copy_to_dir: true` 与给的 `outputDir`；清空画册后两者都不带（`outputDir` 是后端缺省）。测试任务已删 |
+| [ ] | CD11 文件夹导入失败 | 桌面 | 让 `start_task` 失败（如断开后端）后提交 | 提示「本地导入任务创建失败」，弹窗不关 | 未测：没有现成办法让 `start_task` 失败 |
+| [x] | CD12 自动配置编辑框 | 桌面 | 新建 / 编辑自动配置，输出画册选「新建画册」填名保存 | 顺序为「基本信息 → 插件与参数 → 任务设置 → 高级设置 → 定时」；保存后配置的输出画册是新画册；查看态不变 | 2026-11-29 Claude Linux：编辑态顺序正确，画册、空跑、重试 3 次回填正确；改选「新建画册」填名保存后配置的输出画册是新画册、回到查看态显示新画册名。只测了编辑，没测新建 |
+| [ ] | CD13 紧凑档 | Android dev 或窄屏 Web dev | 打开「网络」抽屉逐个切来源 | 分段、主按钮与「保存为配置」正常，没有取消按钮；「本地」仍是系统媒体选择器；没有输出目录 | 未测：紧凑档只在 Web / Android 上生效，桌面 dev 切不出来 |
+
 ## Rust 全量单测清零（新库建表事务、并发补种子行）
 
 2026-11-28 Linux。三个 crate 加 `--no-fail-fast` 跑全量，只有 kabegame-core 有 3 个失败，`test-kabegame` 文档里的「约 20 个既有失败」早已过时：
