@@ -340,6 +340,8 @@ const templateLoading = computed(() => !resolvedTemplate.value && pluginTemplate
  * iframe srcdoc 是独立文档，无法继承主应用 :root 上的变量。
  * 用探测节点解析当前主题下的计算色，写入子文档 :root。插件模板写的是 var(--anime-*)，所以注入的变量名
  * 保留 --anime-* 这五个（插件约定，不改名），取值换成新 token 里同语义的颜色（--kb-*）。
+ * 滚动条同理：主应用的全局规则（anime-theme.css）进不了子文档，这里照抄一份，拇指色同样先算成计算色。
+ * 注入的样式在模板正文之前，模板自己写的滚动条样式照常覆盖它。
  */
 function buildDescriptionIframeThemeStyles(): string {
   if (typeof document === "undefined" || !document.body) return "";
@@ -364,6 +366,7 @@ function buildDescriptionIframeThemeStyles(): string {
   probe.style.borderColor = "var(--kb-line-strong)";
   const borderColor = getComputedStyle(probe).borderTopColor;
   const bgCard = snapColor("backgroundColor", "var(--kb-surface-raised)");
+  const scrollbarThumb = snapColor("backgroundColor", "var(--kb-scrollbar-thumb)");
 
   document.body.removeChild(probe);
 
@@ -375,7 +378,7 @@ function buildDescriptionIframeThemeStyles(): string {
     `--anime-bg-card:${bgCard}`,
   ].join(";");
 
-  return `<style>:root{${rules}}html,body{margin:0;padding:8px;background:var(--anime-bg-card);color:var(--anime-text-primary);}body{box-sizing:border-box;}</style>`;
+  return `<style>:root{${rules};scrollbar-color:${scrollbarThumb} transparent}*{scrollbar-width:thin}html,body{margin:0;padding:8px;background:var(--anime-bg-card);color:var(--anime-text-primary);}body{box-sizing:border-box;}</style>`;
 }
 
 const EJS_BRIDGE_NONCE = "kabegame-ejs-bridge";

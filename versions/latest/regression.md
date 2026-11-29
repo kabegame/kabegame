@@ -14,6 +14,7 @@
 | [ ] | SB6 隐藏的滚动区 | 桌面 | 画廊 / 画册 / 任务详情网格、分段控件、Tabs、侧栏菜单、插件页各面板 | 仍没有滚动条、能滚 | 只在画廊页核对了网格 |
 | [ ] | SB7 macOS / Windows | macOS、Windows | 同 SB2 | 同 Linux；macOS 系统设置为「滚动时显示」时为覆盖式，是否带颜色以实测为准 | 未测 |
 | [ ] | SB8 Web / Android | Web、Android dev | 浏览器与安卓 WebView 里看任意滚动区 | Chromium 系同桌面；Safari 不认 `scrollbar-color`，退回系统样式 | 未测 |
+| [x] | SB9 插件详情模板 | Linux dev | 打开带插件 EJS 模板的图片预览，滚动右栏「插件详情」 | iframe 里的滚动条同主应用 | 2026-11-29 Claude：iframe 是独立文档，全局规则进不去，原来是系统默认滚动条；改为 `ImagePluginDescriptionPanel` 往 srcdoc 的主题样式里写算好的拇指色与 `*{scrollbar-width:thin}`。CDP 读 iframe 内 `:root` 为 `thin` + 主题色 40%，konachan 图截图符合。来源页面快照的 iframe 不注入（保持原网页样子） |
 
 ## 收集弹窗合并与任务通用设置组件
 
