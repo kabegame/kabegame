@@ -49,6 +49,8 @@ export const THEME_VARIABLES: readonly string[] = [
   "--kb-pressed",
   "--kb-line",
   "--kb-line-strong",
+  "--kb-scrollbar-thumb",
+  "--kb-scrollbar-thumb-hover",
   "--kb-surface",
   "--kb-surface-raised",
   "--kb-glass",

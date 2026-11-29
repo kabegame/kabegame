@@ -8,14 +8,14 @@
       orientation="vertical"
       class="flex w-2.5 touch-none select-none p-0.5 transition-colors duration-150"
     >
-      <ScrollAreaThumb class="relative flex-1 rounded-full bg-[rgba(29,27,34,0.2)] hover:bg-[rgba(29,27,34,0.32)]" />
+      <ScrollAreaThumb class="relative flex-1 rounded-full bg-[var(--kb-scrollbar-thumb)] hover:bg-[var(--kb-scrollbar-thumb-hover)]" />
     </ScrollAreaScrollbar>
     <ScrollAreaScrollbar
       v-if="orientation !== 'vertical'"
       orientation="horizontal"
       class="flex h-2.5 touch-none select-none flex-col p-0.5 transition-colors duration-150"
     >
-      <ScrollAreaThumb class="relative flex-1 rounded-full bg-[rgba(29,27,34,0.2)] hover:bg-[rgba(29,27,34,0.32)]" />
+      <ScrollAreaThumb class="relative flex-1 rounded-full bg-[var(--kb-scrollbar-thumb)] hover:bg-[var(--kb-scrollbar-thumb-hover)]" />
     </ScrollAreaScrollbar>
     <ScrollAreaCorner />
   </ScrollAreaRoot>

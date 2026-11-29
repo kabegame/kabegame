@@ -1,5 +1,20 @@
 # v4.7.1 regression
 
+## 全局统一滚动条
+
+2026-11-29 Linux。原来只有设置页右侧面板有细的彩色滚动条（`Settings.vue` 里 `.settings-panel` 的 `scrollbar-width: thin` + `scrollbar-color`），其它地方是系统默认的灰色粗滚动条，`ScrollArea` 的拇指是写死的灰色。改为 `anime-theme.css` 全局：`:root` 设 `scrollbar-color: var(--kb-scrollbar-thumb) transparent`（继承到全部元素），`*` 设 `scrollbar-width: thin`；新 token `--kb-scrollbar-thumb` / `-hover`（`--kb-fg-subtle` 的 40% / 60%，主题可覆盖），`ScrollArea` 的拇指也用它。删掉设置页那条与三处重复的 `[scrollbar-width:thin]`。各处原有的隐藏（`scrollbar-width: none`）是类选择器，优先于 `*`，照旧隐藏；仓库里的 `::-webkit-scrollbar` 都只用来隐藏，且同一元素都设了 `scrollbar-width: none`，不受「设了标准属性后 webkit 伪元素不生效」影响。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | SB1 计算样式 | Linux dev | CDP 在主窗口画廊页读 `:root` 与全部可滚动元素的 `scrollbar-width` / `scrollbar-color` | `:root` 是主题色 40% + 透明；隐藏的仍是 `none`、其余 `thin` | 2026-11-29 Claude：`:root` 为 `#a78bfa` 40% + 透明；`image-grid-container hide-scrollbar` 为 `none`、占位 0；预览侧栏的标签列表、原生元数据为 `thin`、占位 10 px |
+| [x] | SB2 外观 | Linux dev | 打开图片预览，看右栏标签列表的滚动条 | 细、浅紫拇指、透明轨道，同设置页 | 2026-11-29 Claude：CDP 截图符合 |
+| [x] | SB3 单测 | Linux | `npx vitest run src/theme/colorTheme.test.ts src/components/ui/ui.test.ts` | 通过 | 2026-11-29 Claude：26 个用例通过 |
+| [ ] | SB4 设置页不变 | 桌面 | 打开设置，滚动右侧面板 | 与改前一样；左侧导航仍无滚动条 | 未逐像素对比：规则值与原来的 `.settings-panel` 相同 |
+| [ ] | SB5 切颜色主题 | 桌面 | 外观里切到别的颜色主题 | 各处滚动条拇指跟着变色 | 未测 |
+| [ ] | SB6 隐藏的滚动区 | 桌面 | 画廊 / 画册 / 任务详情网格、分段控件、Tabs、侧栏菜单、插件页各面板 | 仍没有滚动条、能滚 | 只在画廊页核对了网格 |
+| [ ] | SB7 macOS / Windows | macOS、Windows | 同 SB2 | 同 Linux；macOS 系统设置为「滚动时显示」时为覆盖式，是否带颜色以实测为准 | 未测 |
+| [ ] | SB8 Web / Android | Web、Android dev | 浏览器与安卓 WebView 里看任意滚动区 | Chromium 系同桌面；Safari 不认 `scrollbar-color`，退回系统样式 | 未测 |
+
 ## 收集弹窗合并与任务通用设置组件
 
 2026-11-29 Linux。两个收集宿主合成 `CollectDialog`，五个来源与自动配置编辑框的「输出目录 / 输出画册 / 并发 / 空跑 / 重试 / HTTP 头」收进 `TaskCommonSettings`（按来源 `hide-*`），新建输出画册统一走 `ensureOutputAlbum()`。顺带修掉三处：WPE 本机与 Steam 选「新建画册」会把 `"__create_new__"` 当画册 id 提交；插件来源「保存为配置」同样会把它存进配置；文件夹导入不等任务入队就提示成功。各来源露出的字段见 `cocs/crawler/TASK_CONFIG.md` §6 的表。

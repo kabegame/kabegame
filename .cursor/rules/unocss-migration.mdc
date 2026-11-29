@@ -64,6 +64,8 @@ shortcuts: [
 - 颜色、圆角、阴影取 `apps/kabegame/src/styles/tokens.css` 的 `--kb-*`：`text-kb-fg`、`bg-kb-hover`、
   `border-kb-line`、`rounded-kb-md`、`shadow-kb-pop`……透明度修饰（`/50`）对它们不生效。
 - 没有 Tailwind reset：`border` 配 `border-solid`；没有 tailwind-merge：不要在调用处叠同类工具类去覆盖组件变体，要不同就加变体。
+- 滚动条全局统一（`anime-theme.css`：`:root` 的 `scrollbar-color` 取 `--kb-scrollbar-thumb`、`*` 的 `scrollbar-width: thin`），
+  各处不写滚动条颜色；要隐藏写 `scrollbar-width: none`，不要用 `::-webkit-scrollbar`（设了 `scrollbar-width` 后 Chromium 不认它）。
 - `--anime-*` 已下线，`anime-theme.css` 只剩全局规则；颜色一律用 `--kb-*`（插件描述 iframe 里注入的 `--anime-*` 是插件约定，例外）。
 - 颜色主题（`src/theme/builtin/*.json`）只覆盖 `--kb-*`：颜色分主色 `--kb-primary` 与点缀色 `--kb-secondary` 两条线；新颜色若要跟主题，就在 `tokens.css` 里从这两条线 `color-mix`，不要写死品牌色。
 - 提示用 `toast`（`@/components/ui/toast`）、确认 / 输入框用 `messageBox`（`@/components/ui/messageBox`，调用方式同

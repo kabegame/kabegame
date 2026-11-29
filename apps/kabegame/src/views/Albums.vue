@@ -77,7 +77,7 @@
       <template #before-grid="{ totalCount, currentPage, pageSize: gridPageSize, jumpToPage }">
         <nav
           v-if="selectedAlbumId"
-          class="mb-3 min-w-0 overflow-x-auto pb-0.5 [scrollbar-width:thin]"
+          class="mb-3 min-w-0 overflow-x-auto pb-0.5"
           :aria-label="t('albums.breadcrumbLabel')"
         >
           <ol class="m-0 flex list-none items-center gap-1 whitespace-nowrap p-0 text-[13px] leading-5">

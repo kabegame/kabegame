@@ -1,5 +1,5 @@
 /*
- * 全局规则（body 字体与底色、可选中文本、隐藏滚动条等）。
+ * 全局规则（body 字体与底色、可选中文本、滚动条外观与隐藏等）。
  * 旧主题变量 --anime-* 已下线，颜色一律用 tokens.css 的 --kb-*。
  */
 
@@ -23,6 +23,20 @@ textarea,
   -webkit-user-select: text;
   -moz-user-select: text;
   -ms-user-select: text;
+}
+
+/* 滚动条外观：全应用统一的细滚动条，拇指取 --kb-scrollbar-thumb、轨道透明。
+ * scrollbar-color 会继承，写在 :root 上就落到所有滚动元素；scrollbar-width 不继承，用 * 落到每个元素。
+ * 两条都是零特异性，某处要隐藏照旧写 scrollbar-width: none（类选择器、工具类都比它具体）。
+ * Chromium 121 起，元素的 scrollbar-width / scrollbar-color 不是 auto 时 ::-webkit-scrollbar 不再生效，
+ * 所以不要用 ::-webkit-scrollbar 画或藏滚动条；藏一律写 scrollbar-width: none。
+ */
+:root {
+  scrollbar-color: var(--kb-scrollbar-thumb) transparent;
+}
+
+* {
+  scrollbar-width: thin;
 }
 
 /* 隐藏滚动条（仍可滚动）

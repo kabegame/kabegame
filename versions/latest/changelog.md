@@ -3,6 +3,7 @@
 ## 用户侧
 
 ### Changed
+- 全应用的滚动条统一成设置页那种细的、跟随颜色主题的浅色滚动条（以前只有设置页是这样，其它地方是系统默认的灰色滚动条）。
 - 「开始收集」各来源的表单统一成同一种布局：上面是这个来源自己的内容（选插件与参数、网页地址、要导入的路径、壁纸来源、Steam 条目），下面是「任务设置」（输出目录、输出画册、并发、空跑、失败重试），最下面是「高级设置」（HTTP 头），每个来源只显示用得上的项。插件来源原来把任务设置放在最上面，现在挪到插件参数下面；「本地 → 文件夹」的标签改成和其它来源一样的上下排列；「网页」原来的「保存到」改叫「任务设置」。
 - 「网络 → Steam」可以设置失败重试（拉取中途失败时自动重新提交）。
 - 自动配置的编辑框同样改成「插件与参数 → 任务设置 → 高级设置 → 定时」，输出画册也可以选「新建画册」，保存时才创建。
@@ -17,6 +18,7 @@
 ## 开发侧
 
 ### Changed
+- 滚动条改为全局统一（`styles/anime-theme.css`：`:root` 的 `scrollbar-color` 取新 token `--kb-scrollbar-thumb`，`*` 的 `scrollbar-width: thin`），`ScrollArea` 的拇指改用同一个 token（悬停 `--kb-scrollbar-thumb-hover`），两个 token 进颜色主题白名单；删掉设置页的 `.settings-panel` 规则与三处 `[scrollbar-width:thin]`。要隐藏写 `scrollbar-width: none`，不要再用 `::-webkit-scrollbar`。
 - 收集弹窗合成一个组件 `collect/CollectDialog.vue`（删掉 `CollectLocalDialog` / `CollectNetworkDialog`）：按 `openGroup` 显示「本地」或「网络」，来源的标签、主按钮文字、面板与 props 登记在 `SOURCES` 表里，桌面 `Dialog` 与紧凑档 `AndroidDrawer` 经 `createReusableTemplate` 共用正文与底部按钮；`panel.ts` 新增可选的 `secondary`（左下角次要按钮），`CrawlerTaskForm` 改守这个约定（emit `done`、经 `secondary` 交出「保存为配置」）。
 - 新增任务通用设置组件 `crawler/TaskCommonSettings.vue`（任务设置 + 高级设置，`hide-output-dir` / `hide-max-downloads` / `hide-retry` / `hide-http-headers`，就地编辑调用方的 reactive `TaskSettings`），收集弹窗五个来源与 `AutoConfigDialog` 共用；新建输出画册收进它的 `ensureOutputAlbum()`，删掉三份各写各的新建画册代码、`WpeImportSaveFields.vue` 与插件表单里 6 对草稿 computed。`composables/taskConfig.ts` 新增 `TaskSettings` / `defaultTaskSettings`，`addWpeImportTask` 与文件夹导入改走 `enqueueTask`。
 - dev 探针的 `renderFrame` 新增 `systemFonts`（`apps/wpe-scene/src/dev/probe.ts` → `prepareProbeTexts`），dev 插件的 `renderFrame` 与画面哈希（`scripts/kabegame-dev/scene.ts`、`hash.ts`）把 `wpe_scene_target` 的同一张系统字体表转交过去，探针与宿主读同一组系统字体。以前探针只收 `sceneAssets`、系统字体按 `C:\Windows\Fonts` 拼，Linux / macOS 上用 `systemfont_*` 的文本层在探针里整层不画。

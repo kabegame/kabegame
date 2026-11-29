@@ -82,6 +82,11 @@
   --kb-line: color-mix(in srgb, var(--kb-primary) 16%, transparent);
   --kb-line-strong: color-mix(in srgb, var(--kb-primary) 30%, transparent);
 
+  /* 滚动条拇指（轨道透明）：说明文字色的淡阶，跟着主题走。原生滚动条（anime-theme.css 的全局规则）与 ScrollArea 共用；
+     原生滚动条没有悬停态，-hover 只给 ScrollArea */
+  --kb-scrollbar-thumb: color-mix(in srgb, var(--kb-fg-subtle) 40%, transparent);
+  --kb-scrollbar-thumb-hover: color-mix(in srgb, var(--kb-fg-subtle) 60%, transparent);
+
   /* 强调与状态（状态色是定值，不归主题管） */
   --kb-accent: var(--kb-primary);
   --kb-danger: #ef4444;

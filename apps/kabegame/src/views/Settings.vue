@@ -812,9 +812,4 @@ onActivated(async () => {
 .settings-nav {
   scrollbar-width: none;
 }
-
-.settings-panel {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--kb-fg-subtle) 40%, transparent) transparent;
-}
 </style>

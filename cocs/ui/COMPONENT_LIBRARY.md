@@ -171,6 +171,11 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   其余图标一律 lucide。
 - 页面级的键盘 / 滚轮 / 点击处理要给浮层让路时，用 `layer.ts` 的 `isInAnyLayer(target)`（对话框、菜单、Reka 定位容器、
   提示消息都算层内），不要在业务里各写一份 `closest(...)`。
+- 滚动条全应用统一，不用各处写：`anime-theme.css` 在 `:root` 上设 `scrollbar-color: var(--kb-scrollbar-thumb) transparent`
+  （会继承）、在 `*` 上设 `scrollbar-width: thin`（不继承），拇指是 `--kb-fg-subtle` 的 40%，跟着颜色主题走；`ScrollArea`
+  的拇指用同一个 token（悬停取 `--kb-scrollbar-thumb-hover`）。要藏滚动条写 `scrollbar-width: none`（`[scrollbar-width:none]`，
+  类选择器比 `*` 具体）。不要再用 `::-webkit-scrollbar`：Chromium 121 起元素上 `scrollbar-width` / `scrollbar-color` 不是 `auto`
+  时它整个不生效，而全局规则让每个元素都不是 `auto`。
 - 改 `uno.config.pub.ts` 后，跑着的 dev 不会自动重载（它是被 `apps/kabegame/uno.config.ts` 间接引入的），
   `touch apps/kabegame/uno.config.ts` 即可；改 `bootstrap/app.ts`（如新增全局 css）要整页刷新。
 

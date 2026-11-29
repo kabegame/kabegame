@@ -14,7 +14,7 @@
       </Button>
     </template>
     <!-- 细滚动条留着：面板被压到一半时要看得出下面还有 -->
-    <div class="flex min-h-0 flex-auto flex-col overflow-y-auto px-3 pb-3 pt-0.5 [scrollbar-width:thin]">
+    <div class="flex min-h-0 flex-auto flex-col overflow-y-auto px-3 pb-3 pt-0.5">
       <section class="flex flex-none flex-col overflow-hidden rounded-kb-md border border-solid border-kb-line p-1">
         <WpeSettingsFields
           :fields="fields"
