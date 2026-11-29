@@ -138,21 +138,24 @@ V8 プラグインは自己完結した ES Module で、HTTP リクエスト、A
 
 | プラットフォーム | ダウンロードファイル | 説明 |
 | --- | --- | --- |
-| Windows x64 | `Kabegame-standard_<バージョン>_x64-setup.exe` | ダブルクリックでインストールします。 |
-| macOS Apple シリコン | `Kabegame-standard_<バージョン>_aarch64.dmg` | macOS 11 以降に対応。インストーラーはまだ署名されていません。 |
-| Linux amd64 | `Kabegame-standard_<バージョン>_amd64.deb` | `apt` でインストールします。 |
+| Windows x64 | `Windows-Kabegame-standard_<バージョン>_x64-setup.exe` | ダブルクリックでインストールします。 |
+| macOS Apple シリコン | `MacOS-Kabegame-standard_<バージョン>_aarch64.dmg` | macOS 11 以降に対応。インストーラーはまだ署名されていません。 |
+| Linux amd64 | `Linux-Kabegame-standard_<バージョン>_amd64.deb` | `apt` でインストールします。 |
 | Android | `Kabegame_<バージョン>_android-preview.apk` | Android 8.0 以降 |
 
-macOS の初回起動で開発元を検証できない、またはアプリが壊れていると表示された場合：
-
-```bash
-xattr -d com.apple.quarantine /Applications/Kabegame.app
-```
+> [!WARNING]
+> **macOS 版のインストーラーはまだ署名・公証されていません。** 初回起動時にシステムがブロックし、「壊れている」または「開発元を検証できません」と表示されますが、ファイルが実際に壊れているわけではありません。`Kabegame.app` を「アプリケーション」にドラッグしたあと、ターミナルで次のコマンドを実行して隔離属性を取り除き、もう一度開いてください：
+>
+> ```bash
+> xattr -d com.apple.quarantine /Applications/Kabegame.app
+> ```
+>
+> このコマンドを実行すると、macOS はこのアプリに対するセキュリティチェックを行わなくなります。本リポジトリの [Releases](https://github.com/kabegame/kabegame/releases) からダウンロードしたインストーラーにだけ使い、出どころの分からないアプリには実行しないでください。
 
 Linux へのインストール：
 
 ```bash
-sudo apt install ./Kabegame-standard_*_amd64.deb
+sudo apt install ./Linux-Kabegame-standard_*_amd64.deb
 ```
 
 画像はデフォルトでユーザーのピクチャディレクトリの `Pictures/Kabegame` に保存され、アプリをアンインストールしてもここにある画像は削除されません。より詳しいプラットフォーム要件、データディレクトリ、トラブルシューティングは[インストールドキュメント](https://kabegame.com/guide/installation/)を参照してください。
@@ -163,13 +166,13 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
 
 壁紙モードは、Kamechan をクリック -> 設定 -> 壁紙 -> 壁紙モード で切り替えます。
 
-- **ネイティブモード**：システム標準の壁紙 API を呼び出すため、Kabegame を終了しても壁紙が表示されたままです。ただし画像にしか対応していません。
+- **ネイティブモード**：システム標準の壁紙 API を呼び出すため、Kabegame を終了しても壁紙が表示されたままです。ただし画像にしか対応していません。例外は `wlr-layer-shell` に対応した Wayland デスクトップ（Hyprland、Sway、niri など）で、そこではネイティブモードを Kabegame 自身が描画するためすべての種類に対応しますが、Kabegame を終了すると壁紙も消えます。
 - **ウィンドウ／プラグインモード**：Kabegame がフルスクリーンのウィンドウを使い、オフスクリーンレンダリングや最背面への配置などの方法で壁紙を描画します。すべての壁紙に対応し、見た目はアプリ内のプレビューとほぼ同じです。
 
 ### 互換性表
-🖼️ は画像を設定可能、🎬 は動画 / Web / シーンを設定可能（「Web / シーン」は Wallpaper Engine の Web 壁紙とシーン壁紙のこと）、記号のないものは非対応です。ウィンドウモード（Windows、macOS）とプラグインモード（Linux）では Kabegame 自身が壁紙を描画するため、すべての種類をデスクトップに設定できます。
+🖼️ は画像を設定可能、🎬 は動画 / Web / シーンを設定可能（「Web / シーン」は Wallpaper Engine の Web 壁紙とシーン壁紙のこと）、記号のないものは非対応です。ウィンドウモード（Windows、macOS）、プラグインモード（Linux）、および `wlr-layer-shell` に対応した Wayland デスクトップのネイティブモードでは Kabegame 自身が壁紙を描画するため、すべての種類をデスクトップに設定できます。
 
-下表の GNOME のバージョンは `gnome-shell --version` で確認できます。デスクトップ環境は `echo $XDG_SESSION_DESKTOP`、表示プロトコル（Wayland / X11）は `echo $XDG_SESSION_TYPE` で確認できます。
+下表の GNOME のバージョンは `gnome-shell --version` で確認できます。デスクトップ環境は `echo $XDG_SESSION_DESKTOP`、表示プロトコル（Wayland / X11）は `echo $XDG_SESSION_TYPE` で確認できます。Wayland コンポジターが `wlr-layer-shell` に対応しているかは `wayland-info | grep zwlr_layer_shell_v1` で確認できます（何か出力されれば対応しています。`wayland-info` は `wayland-utils` パッケージに含まれます）。
 <table>
   <thead>
     <tr>
@@ -193,7 +196,7 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
       <td>🖼️ 🎬</td>
     </tr>
     <tr>
-      <td rowspan="8">Linux</td>
+      <td rowspan="9">Linux</td>
       <td>KDE Plasma 6 · Wayland</td>
       <td>🖼️</td>
       <td>🖼️ 🎬<br>GPU が使えるときは画面を GPU 上で直接受け渡し</td>
@@ -229,6 +232,11 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
       <td>切り替え時に、非対応の GNOME バージョンである旨を表示</td>
     </tr>
     <tr>
+      <td>その他の Wayland デスクトップ（コンポジターが <code>wlr-layer-shell</code> に対応、例：Hyprland、Sway、niri、River）</td>
+      <td>🖼️ 🎬<br>Kabegame 自身がデスクトップの背景レイヤーに描画し、プラグインは不要。Kabegame を終了すると壁紙も消える</td>
+      <td>プラグインモードなし（ネイティブモードですべての種類に対応）</td>
+    </tr>
+    <tr>
       <td>その他のデスクトップ</td>
       <td>🖼️<br>GNOME、Plasma の方式を順に試し、デスクトップがどちらにも対応していなければ設定できない</td>
       <td>プラグインモードなし</td>
@@ -244,9 +252,10 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
 
 ### その他の注意事項
 
-- ネイティブモードで動画、Web、シーン壁紙を設定しようとすると、ウィンドウ／プラグインモードへの切り替えを案内します。macOS と Linux のネイティブモードは GIF に対応していないため、GIF の場合も壁紙モードの切り替えが必要です。Android ではネイティブ壁紙のみに対応しています。
+- ネイティブモードで動画、Web、シーン壁紙を設定しようとすると、ウィンドウ／プラグインモードへの切り替えを案内します。macOS と Linux のネイティブモードは GIF に対応していないため、GIF の場合も壁紙モードの切り替えが必要です。ただし `wlr-layer-shell` に対応した Wayland デスクトップは例外で、ネイティブモードのまますべての種類を設定できます。Android ではネイティブ壁紙のみに対応しています。
 - ネイティブモードでは、WebP、AVIF、HEIC などシステムが対応しているとは限らない形式を、まず JPEG / PNG のコピーに変換してから設定します。
 - Linux のプラグインモードは、KDE Plasma 6 では `PipeWire` 経由で Kabegame の Plasma 壁紙プラグイン（プラグインモードへの切り替え時に自動インストール）に画面を送ります。GNOME では Kabegame の GNOME Shell 拡張機能が壁紙ウィンドウをデスクトップに配置します。拡張機能が入っていない場合はモード切り替え時にインストールを案内します。インストール後はいったんログアウトして再ログインし、改めて Kabegame を開いてプラグインモードに設定してください。GNOME のプラグインモードはまだ実験段階です。拡張機能は GNOME 50 で実機検証済みで、42–48 はシステムのインターフェースと照合しただけです。プラグインモード中に拡張機能が無効化されたり GNOME Shell が再起動したりすると、Kabegame はネイティブモードに戻して通知します。
+- `wlr-layer-shell` に対応した Wayland デスクトップ（Hyprland、Sway、niri、River など）では、Kabegame が見えないウィンドウでネイティブモードの壁紙を描画し、ディスプレイごとにデスクトップの背景レイヤーにサーフェスを作って画面を表示します。プラグインや拡張機能、ほかの壁紙ソフトは不要です。GPU が使えるときは画面をそのまま渡し、使えないときは自動的に共有メモリ経由に切り替えます。現在はすべてのディスプレイに同じ画面を表示し、縦横比が異なるディスプレイでは中央を切り抜きます。デスクトップ上のマウス移動とクリックは Web・シーン壁紙に伝わります。壁紙は Kabegame の実行中にだけ表示され、終了するか「壁紙を有効にする」をオフにすると消えます。swaybg、hyprpaper、swww などの壁紙ソフトも背景レイヤーに描画し、どれが上になるかはコンポジター次第なので、Kabegame を使うときは先に終了してください。
 - 現在の壁紙が現在の壁紙モードで表示できない場合（たとえば動画や Wallpaper Engine の壁紙のままネイティブモードに切り替えた場合）、デスクトップはそのままで、警告が表示されます。ウィンドウモードやプラグインモードへの切り替えに失敗した場合は切り替わらず、自動的にネイティブモードに戻ります。
 - シーン壁紙の描画には GPU（WebGPU）を使います。使える GPU がない場合はプレビュー画像だけを表示します。
 - Web 版にはデスクトップ壁紙がなく、「壁紙に設定」は Web の背景として設定するだけです。

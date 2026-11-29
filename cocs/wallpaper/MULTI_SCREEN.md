@@ -17,8 +17,8 @@
 | macOS · 窗口 | 每屏一窗，同一张 | 不可用（窗口模式暂不支持跨屏拼接） | 每屏一窗，各显示自己的目标 |
 | Windows · 窗口 | 一个窗口，只铺主屏 | 不可用 | 不可用（后续版本） |
 | macOS · 原生 | 每块屏各设一次，同一张 | 不可用（系统没有跨屏铺放） | 每块屏设自己目标的那张 |
-| Windows / Linux / Android · 原生 | 所有显示器同一张 | 不可用（后续版本） | 不可用（后续版本） |
-| Linux · Plasma 插件、Android | 只有这一项，不显示选择器 | — | — |
+| Windows / Linux（非 layer-shell）/ Android · 原生 | 所有显示器同一张 | 不可用（后续版本） | 不可用（后续版本） |
+| Linux · Plasma 插件、layer-shell 原生（[LINUX_LAYER_SHELL.md](LINUX_LAYER_SHELL.md)）、Android | 只有这一项，不显示选择器 | — | — |
 
 下面这些尚未实现，文档里提到它们的地方描述的是已经留好的接口，不是可用功能：
 

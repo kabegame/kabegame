@@ -1,5 +1,41 @@
 # v4.7.1 regression
 
+## Wayland layer-shell 原生壁纸
+
+2026-11-29 补文档（PR #33 合并时没有回归记录）。GNOME 与 KDE Plasma 以外、合成器暴露 `zwlr_layer_shell_v1` 的 Wayland 会话，原生模式由 Kabegame 自渲染：离屏壁纸窗口的帧提交到每个输出的背景层 surface。判定顺序与链路见 `cocs/wallpaper/LINUX_LAYER_SHELL.md`。2026-11-29 实测环境：宿主 Ubuntu 26.04 + KDE Plasma 6 Wayland（NVIDIA 专有驱动），在里面开嵌套 sway 1.11（wlroots 0.19，`--unsupported-gpu`，两块虚拟屏 1280×720 + 720×720），dev 以 `WAYLAND_DISPLAY` 指向嵌套 sway、桌面标识换成 sway、去掉 KDE 会话变量启动；截图用 grim，鼠标用 `swaymsg seat seat0 cursor`。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | LS1 检查命令 | Linux KDE Plasma 6 Wayland | `wayland-info \| grep zwlr_layer_shell_v1` | 有输出 | 2026-11-29 Claude：输出 1 行（KWin 也实现了这个协议） |
+| [x] | LS2 README 表格 | 四份 README | 数兼容性表的 `<tr>` 与每行 `<td>` | `rowspan="9"` 正好覆盖 9 行 Linux，列数一致 | 2026-11-29 Claude：四份都符合 |
+| [x] | LS3 判定 | Hyprland / Sway / niri | 启动后看日志 | 「检测到 Wayland zwlr_layer_shell_v1，启用通用 layer-shell 壁纸后端」；设置里壁纸模式只有原生 | 2026-11-29 Claude 嵌套 sway：日志「detected desktop environment: Unknown」「检测到 Wayland zwlr_layer_shell_v1，启用通用 layer-shell 壁纸后端」；能力表 `modes` 只有 `native`、`renderedMode` 为 `native` |
+| [x] | LS4 全部类型 | 同上 | 原生模式下依次设图片、GIF、视频、网页、场景壁纸 | 都直接生效，不弹「需要窗口模式」 | 2026-11-29 Claude 嵌套 sway：经 `set_wallpaper_by_image_id` 依次设 JPG、GIF、MP4、场景，背景层都画出来了（壁纸窗口调试面板 `media` 依次为 image / image / video / scene）。直接调命令，没经界面右键，「需要窗口模式」提示没走到 |
+| [x] | LS5 设置项 | 同上 | 打开设置的壁纸分区 | 显示过渡、暂停、音量、倍速；没有显示器模式选择器 | 2026-11-29 Claude 嵌套 sway：显示过渡（无 / 淡入淡出 / 滑动 / 缩放）、暂停、音量、倍速，没有显示器模式选择器；能力表样式五种。但「壁纸模式」「过渡效果」「暂停壁纸」的说明文字仍写「窗口模式…」「原生模式使用系统壁纸接口」，在 layer-shell 桌面上不对 |
+| [x] | LS6 多屏 | 同上，两块比例不同的屏 | 设一张壁纸 | 两块屏同一画面，比例不同的那块居中裁切 | 2026-11-29 Claude 嵌套 sway：1280×720 与 720×720 两块屏同一画面，720×720 的那块是正中 720 列；壁纸开着时新插上的 640×480 屏也立即有画面、居中裁切 |
+| [x] | LS7 鼠标 | 同上 | 设一张跟鼠标的网页 / 场景壁纸，在桌面上移动、点击 | 壁纸跟随与响应点击 | 2026-11-29 Claude 嵌套 sway：网页壁纸（3820189840）上用 `swaymsg seat seat0 cursor set/press/release` 点「让她学习」按钮，壁纸从 IDLE 切到 STUDY、日志多一条 `study.start` |
+| [x] | LS8 退出与关闭 | 同上 | 关掉「打开壁纸」，再打开；退出 Kabegame | 关掉时壁纸消失且不提示「系统壁纸保持现状」，再打开恢复；退出后壁纸消失 | 2026-11-29 Claude 嵌套 sway：关掉「打开壁纸」后两块屏都露出底色、没有「系统壁纸保持现状」提示，再打开恢复；停掉 dev 后整屏底色。另：壁纸开着时 `output WL-2 disable` / `enable`，WL-2 的画面随之消失又回来，日志无报错；sway 的 `output <名> unplug` 会让嵌套 sway 卡死在它与宿主 KWin 的连接上（gdb：`wl_display_dispatch_queue` 阻塞在 wlroots Wayland 后端），与 Kabegame 无关；强杀 sway 时 Kabegame 记 WARN「Wayland 读事件失败：连接被对方重置」，CEF 主窗口随之退出 |
+| [x] | LS9 轮播 | 同上 | 用含视频的画册轮播 | 视频也参与轮播 | 2026-11-29 Claude 嵌套 sway：开轮播、路径设为 `images://gallery/media-type/video`，立即切到视频 18829（`video/mp4`），没有被过滤成只留图片。测完还原路径与开关，轮播位置由 1772 变为 1 |
+| [x] | LS10 与 swaybg 同开 | 同上 | 先开 swaybg 再用 Kabegame | 记录谁在上面 | 2026-11-29 Claude 嵌套 sway 1.11：swaybg 先起、Kabegame 后起时 Kabegame 在上（前面各项都是这种）；Kabegame 先起、再起纯红 swaybg 时红色盖满整屏，关掉 swaybg 后 Kabegame 的画面立刻露出。sway 上是后起的在上面 |
+| [ ] | LS11 dmabuf 降级 | 同上，dmabuf 不可用的环境 | 设视频壁纸，看日志 | 降级为 CPU 帧后画面正常 | 2026-11-29 Claude 嵌套 sway（NVIDIA 专有驱动）：三次启动都协商出 12 个公共 modifier、全程走 dmabuf，没有降级日志；降级到共享内存的路径没触发，未测 |
+| [x] | LS12 KDE 不误走 | KDE Plasma 6 Wayland，内置插件在 | 启动后看日志 | 不启用 layer-shell 后端，插件模式照常可选 | 2026-11-29 Claude 本机 KDE Plasma 6 Wayland（内置插件在）：日志判 Plasma，没有 layer-shell 的日志行；能力表 `modes` 为 native、plasma-plugin，`renderedMode` 为 `plasma-plugin` |
+| [x] ❌ | LS13 KDE 落到 layer-shell | Plasma 5 Wayland，或 Plasma 6 没有内置插件 | 原生模式设壁纸 | 记录背景层表面是否被 plasmashell 桌面挡住 | 2026-11-29 Claude 本机 KDE Plasma 6 Wayland，以 `KDE_SESSION_VERSION=5` 启动模拟非 Plasma 6：判 Plasma 却启用了 layer-shell 后端、dmabuf 协商成功，能力表只剩原生模式；壁纸窗口 60 fps 出帧，背景层表面盖在 plasmashell 的桌面上面，整屏显示场景、挡住了桌面图标（用户目视确认，桌面右键菜单没有核对）。当时先触发 KWin「显示桌面」再截全屏，这个表面被一起藏起来，截图里只有原来的壁纸与图标，一度误记成「被桌面盖住、看不见」。所以 Plasma 5 Wayland（以及没有内置插件的 Plasma 6）上原生模式会盖住桌面图标，系统壁纸也不再设 |
+| [x] | LS14 KDE 排除（修复后） | 本机 KDE Plasma 6 Wayland，`KDE_SESSION_VERSION=5` | 改为按桌面排除 Plasma 后重跑 LS13 | 不启用 layer-shell，回到普通原生后端 | 2026-11-29 Claude：日志判 Plasma、没有 layer-shell 的日志行；能力表 `modes` 只有 native（非 Plasma 6 没有插件模式）、`renderedMode` 为 `plasma-plugin`；设置页「壁纸模式」是普通说明、「过渡效果」是新说明。check-kabegame 全量 0 error |
+| [ ] | LS15 layer-shell 桌面的设置说明 | Hyprland / Sway / niri | 打开设置的壁纸分区 | 「壁纸模式」显示「原生模式由 Kabegame 自己把壁纸画到桌面背景层…」，过渡与暂停的说明不提窗口模式 | 未测：改文案后没再起嵌套 sway |
+
+## 发布资产名带系统前缀
+
+2026-11-29 Linux。4.7.0 的 GitHub Release 上桌面安装包是手动改过名的（`Windows-` / `MacOS-` / `Linux-` 前缀），构建脚本仍产出不带前缀的 `Kabegame-standard_…`，AUR 的 `PKGBUILD` 与 `aur-publish.yml` 按带前缀的名字取 deb。`releaseAssetFileName` 改为直接产出带前缀的名字；CLI（`kabegame-cli-standard_<ver>_<os>_<arch>`）与 Android apk 不变。应用内更新 `updater/asset.rs` 只看 `-<mode>_` 与结尾，不用改。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | RA1 类型检查 | Linux | `deno check scripts/plugins/release-plugin.ts` | 通过 | 2026-11-29 Claude：通过 |
+| [x] | RA2 命名函数 | Linux | 在临时脚本里调 `releaseAssetFileName`，把 `process.platform` 依次设成 win32 / darwin / linux，再设 `OSPlugin.isAndroid` | 依次为 `Windows-Kabegame-standard_<ver>_x64-setup.exe`、`MacOS-Kabegame-standard_<ver>_<arch>.dmg`、`Linux-Kabegame-standard_<ver>_amd64.deb`、`Kabegame_<ver>_android-preview.apk` | 2026-11-29 Claude：四个都符合（本机 x64，macOS 一项是 `x64`，Apple 芯片上为 `aarch64`） |
+| [x] | RA3 与线上资产名一致 | GitHub | `gh release view v4.7.0 --json assets` | 桌面三个安装包与 RA2 的格式一致 | 2026-11-29 Claude：`Windows-Kabegame-standard_4.7.0_x64-setup.exe`、`MacOS-Kabegame-standard_4.7.0_aarch64.dmg`、`Linux-Kabegame-standard_4.7.0_amd64.deb` |
+| [ ] | RA4 Linux 出货构建 | Ubuntu 22.04 guest | `deno task b -c kabegame --release` | `.kabegame/release/` 里是 `Linux-Kabegame-standard_<ver>_amd64.deb` | 未测：release 构建只在 guest 里跑 |
+| [ ] | RA5 Windows / macOS 出货构建 | Windows、macOS | 同 RA4 | `Windows-Kabegame-standard_<ver>_x64-setup.exe` / `MacOS-Kabegame-standard_<ver>_aarch64.dmg` | 未测 |
+| [ ] | RA6 AUR dry run | GitHub Actions | 下一版发布后手动跑 `Publish to AUR (kabegame-bin)`，勾 `dry_run` | 找到 deb、校验通过、打印 diff | 未测 |
+| [ ] | RA7 应用内更新 | Windows、macOS | 装旧版本，检查更新 | 能匹配到带前缀的安装包并下载 | 未测：匹配规则没改，按代码只看 `-standard_` 与结尾 |
+
 ## 全局统一滚动条
 
 2026-11-29 Linux。原来只有设置页右侧面板有细的彩色滚动条（`Settings.vue` 里 `.settings-panel` 的 `scrollbar-width: thin` + `scrollbar-color`），其它地方是系统默认的灰色粗滚动条，`ScrollArea` 的拇指是写死的灰色。改为 `anime-theme.css` 全局：`:root` 设 `scrollbar-color: var(--kb-scrollbar-thumb) transparent`（继承到全部元素），`*` 设 `scrollbar-width: thin`；新 token `--kb-scrollbar-thumb` / `-hover`（`--kb-fg-subtle` 的 40% / 60%，主题可覆盖），`ScrollArea` 的拇指也用它。删掉设置页那条与三处重复的 `[scrollbar-width:thin]`。各处原有的隐藏（`scrollbar-width: none`）是类选择器，优先于 `*`，照旧隐藏；仓库里的 `::-webkit-scrollbar` 都只用来隐藏，且同一元素都设了 `scrollbar-width: none`，不受「设了标准属性后 webkit 伪元素不生效」影响。

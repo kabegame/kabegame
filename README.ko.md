@@ -138,21 +138,24 @@ V8 플러그인은 자체 완결형 ES Module로, HTTP 요청, API, HTML 파싱�
 
 | 플랫폼 | 다운로드 파일 | 설명 |
 | --- | --- | --- |
-| Windows x64 | `Kabegame-standard_<버전>_x64-setup.exe` | 더블클릭으로 설치합니다. |
-| macOS Apple 실리콘 | `Kabegame-standard_<버전>_aarch64.dmg` | macOS 11 이상을 지원하며, 설치 파일은 아직 서명되지 않았습니다. |
-| Linux amd64 | `Kabegame-standard_<버전>_amd64.deb` | `apt`로 설치합니다. |
+| Windows x64 | `Windows-Kabegame-standard_<버전>_x64-setup.exe` | 더블클릭으로 설치합니다. |
+| macOS Apple 실리콘 | `MacOS-Kabegame-standard_<버전>_aarch64.dmg` | macOS 11 이상을 지원하며, 설치 파일은 아직 서명되지 않았습니다. |
+| Linux amd64 | `Linux-Kabegame-standard_<버전>_amd64.deb` | `apt`로 설치합니다. |
 | Android | `Kabegame_<버전>_android-preview.apk` | Android 8.0 이상 |
 
-macOS 첫 실행 시 개발자를 확인할 수 없거나 앱이 손상되었다고 표시되면:
-
-```bash
-xattr -d com.apple.quarantine /Applications/Kabegame.app
-```
+> [!WARNING]
+> **macOS 설치 파일은 아직 서명과 공증을 받지 않았습니다.** 처음 열 때 시스템이 막고 '손상되었다' 또는 '개발자를 확인할 수 없다'고 표시하지만, 파일이 실제로 손상된 것은 아닙니다. `Kabegame.app`을 '응용 프로그램'으로 끌어 놓은 뒤 터미널에서 아래 명령을 실행해 격리 속성을 제거하고 다시 여세요:
+>
+> ```bash
+> xattr -d com.apple.quarantine /Applications/Kabegame.app
+> ```
+>
+> 이 명령을 실행하면 macOS가 이 앱에 대한 보안 검사를 더 이상 하지 않습니다. 이 저장소의 [Releases](https://github.com/kabegame/kabegame/releases)에서 내려받은 설치 파일에만 사용하고, 출처를 알 수 없는 앱에는 실행하지 마세요.
 
 Linux 설치:
 
 ```bash
-sudo apt install ./Kabegame-standard_*_amd64.deb
+sudo apt install ./Linux-Kabegame-standard_*_amd64.deb
 ```
 
 이미지는 기본적으로 사용자 사진 디렉터리의 `Pictures/Kabegame`에 저장되며, 앱을 삭제해도 이곳의 이미지는 삭제되지 않습니다. 더 자세한 플랫폼 요구사항, 데이터 디렉터리, 문제 해결 방법은 [설치 문서](https://kabegame.com/guide/installation/)를 참고하세요.
@@ -163,13 +166,13 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
 
 배경화면 모드는 Kamechan 클릭 -> 설정 -> 배경화면 -> 배경화면 모드에서 전환합니다.
 
-- **네이티브 모드**: 시스템 기본 배경화면 API를 호출하므로 Kabegame을 종료해도 배경화면이 계속 표시됩니다. 단점은 이미지만 지원한다는 점입니다.
+- **네이티브 모드**: 시스템 기본 배경화면 API를 호출하므로 Kabegame을 종료해도 배경화면이 계속 표시됩니다. 단점은 이미지만 지원한다는 점입니다. 예외는 `wlr-layer-shell`을 지원하는 Wayland 데스크톱(Hyprland, Sway, niri 등)으로, 이곳에서는 Kabegame이 네이티브 모드를 직접 렌더링해 모든 유형을 지원하지만 Kabegame을 종료하면 배경화면도 사라집니다.
 - **창/플러그인 모드**: Kabegame이 전체 화면 창으로 오프스크린 렌더링, 맨 아래 레이어에 배치하기 등의 방식을 써서 배경화면을 렌더링합니다. 모든 배경화면을 지원하며, 앱 안의 미리보기와 거의 똑같이 보입니다.
 
 ### 호환성 표
-🖼️는 이미지 설정 가능, 🎬는 동영상 / 웹 / 장면 설정 가능('웹 / 장면'은 Wallpaper Engine의 웹 배경화면과 장면 배경화면을 뜻함)이며, 표시가 없으면 지원하지 않습니다. 창 모드(Windows, macOS)와 플러그인 모드(Linux)에서는 Kabegame이 직접 배경화면을 렌더링하므로 모든 유형을 바탕화면에 설정할 수 있습니다.
+🖼️는 이미지 설정 가능, 🎬는 동영상 / 웹 / 장면 설정 가능('웹 / 장면'은 Wallpaper Engine의 웹 배경화면과 장면 배경화면을 뜻함)이며, 표시가 없으면 지원하지 않습니다. 창 모드(Windows, macOS), 플러그인 모드(Linux), 그리고 `wlr-layer-shell`을 지원하는 Wayland 데스크톱의 네이티브 모드에서는 Kabegame이 직접 배경화면을 렌더링하므로 모든 유형을 바탕화면에 설정할 수 있습니다.
 
-아래 표의 GNOME 버전은 `gnome-shell --version`으로, 데스크톱 환경은 `echo $XDG_SESSION_DESKTOP`으로, 디스플레이 프로토콜(Wayland / X11)은 `echo $XDG_SESSION_TYPE`으로 확인할 수 있습니다.
+아래 표의 GNOME 버전은 `gnome-shell --version`으로, 데스크톱 환경은 `echo $XDG_SESSION_DESKTOP`으로, 디스플레이 프로토콜(Wayland / X11)은 `echo $XDG_SESSION_TYPE`으로 확인할 수 있습니다. Wayland 컴포지터가 `wlr-layer-shell`을 지원하는지는 `wayland-info | grep zwlr_layer_shell_v1`로 확인할 수 있습니다(출력이 있으면 지원하며, `wayland-info`는 `wayland-utils` 패키지에 들어 있습니다).
 <table>
   <thead>
     <tr>
@@ -193,7 +196,7 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
       <td>🖼️ 🎬</td>
     </tr>
     <tr>
-      <td rowspan="8">Linux</td>
+      <td rowspan="9">Linux</td>
       <td>KDE Plasma 6 · Wayland</td>
       <td>🖼️</td>
       <td>🖼️ 🎬<br>GPU를 쓸 수 있으면 화면을 GPU에서 바로 전달</td>
@@ -229,6 +232,11 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
       <td>전환할 때 지원하지 않는 GNOME 버전이라고 안내</td>
     </tr>
     <tr>
+      <td>기타 Wayland 데스크톱, 컴포지터가 <code>wlr-layer-shell</code> 지원(예: Hyprland, Sway, niri, River)</td>
+      <td>🖼️ 🎬<br>Kabegame이 바탕화면 배경 레이어에 직접 그리며 플러그인이 필요 없음. Kabegame을 종료하면 배경화면도 사라짐</td>
+      <td>플러그인 모드 없음(네이티브 모드에서 모든 유형 지원)</td>
+    </tr>
+    <tr>
       <td>기타 데스크톱</td>
       <td>🖼️<br>GNOME, Plasma 방식을 차례로 시도하며, 데스크톱이 둘 다 인식하지 못하면 설정되지 않음</td>
       <td>플러그인 모드 없음</td>
@@ -244,9 +252,10 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
 
 ### 기타 안내
 
-- 네이티브 모드에서 동영상, 웹, 장면 배경화면을 설정하면 창 / 플러그인 모드로 전환하도록 안내합니다. macOS와 Linux의 네이티브 모드는 GIF를 지원하지 않으므로 GIF도 배경화면 모드를 전환해야 합니다. Android에서는 네이티브 배경화면만 지원합니다.
+- 네이티브 모드에서 동영상, 웹, 장면 배경화면을 설정하면 창 / 플러그인 모드로 전환하도록 안내합니다. macOS와 Linux의 네이티브 모드는 GIF를 지원하지 않으므로 GIF도 배경화면 모드를 전환해야 합니다. 단, `wlr-layer-shell`을 지원하는 Wayland 데스크톱은 예외로, 네이티브 모드에서 바로 모든 유형을 설정할 수 있습니다. Android에서는 네이티브 배경화면만 지원합니다.
 - 네이티브 모드는 WebP, AVIF, HEIC처럼 시스템이 인식하지 못할 수도 있는 형식을 먼저 JPEG / PNG 사본으로 변환한 뒤 설정합니다.
 - Linux 플러그인 모드는 KDE Plasma 6에서 `PipeWire`를 통해 Kabegame의 Plasma 배경화면 플러그인(플러그인 모드로 전환할 때 자동 설치)으로 화면을 보냅니다. GNOME에서는 Kabegame의 GNOME Shell 확장이 배경화면 창을 바탕화면에 배치하며, 확장이 설치되어 있지 않으면 모드를 전환할 때 설치를 안내합니다. 설치한 뒤에는 로그아웃했다가 다시 로그인하고, Kabegame을 다시 열어 플러그인 모드로 설정하세요. GNOME 플러그인 모드는 아직 실험 단계입니다. 확장은 GNOME 50에서 실제로 테스트했고, 42–48은 시스템 인터페이스와 대조만 했습니다. 플러그인 모드에서 확장이 꺼지거나 GNOME Shell이 재시작되면 Kabegame은 네이티브 모드로 되돌리고 알려 줍니다.
+- `wlr-layer-shell`을 지원하는 Wayland 데스크톱(Hyprland, Sway, niri, River 등)에서는 Kabegame이 보이지 않는 창으로 네이티브 모드 배경화면을 렌더링하고, 디스플레이마다 바탕화면 배경 레이어에 서피스를 만들어 화면을 표시합니다. 플러그인, 확장, 다른 배경화면 프로그램이 필요 없습니다. 그래픽 카드를 쓸 수 있으면 화면을 그대로 넘기고, 쓸 수 없으면 자동으로 공유 메모리로 전환합니다. 현재는 모든 디스플레이에 같은 화면을 표시하며, 화면비가 다른 디스플레이에서는 가운데를 잘라 냅니다. 바탕화면에서의 마우스 이동과 클릭은 웹, 장면 배경화면에 전달됩니다. 배경화면은 Kabegame이 실행 중일 때만 표시되며, 종료하거나 '배경화면 켜기'를 끄면 사라집니다. swaybg, hyprpaper, swww 같은 배경화면 프로그램도 배경 레이어에 그리며 어느 쪽이 위에 오는지는 컴포지터가 정하므로, Kabegame을 쓸 때는 먼저 종료하세요.
 - 현재 배경화면을 현재 배경화면 모드에서 표시할 수 없으면(예: 동영상이나 Wallpaper Engine 배경화면인 상태에서 네이티브 모드로 전환한 경우) 바탕화면은 그대로 유지되고 경고가 표시됩니다. 창 모드나 플러그인 모드로의 전환에 실패하면 전환되지 않고 자동으로 네이티브 모드로 돌아갑니다.
 - 장면 배경화면은 그래픽 카드(WebGPU)로 렌더링하며, 사용할 수 있는 그래픽 카드가 없으면 미리보기 이미지만 표시합니다.
 - 웹 버전에는 바탕화면 배경화면이 없으며, '배경화면으로 설정'은 웹 배경으로만 설정됩니다.

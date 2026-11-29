@@ -2,6 +2,9 @@
 
 ## 用户侧
 
+### Added
+- Linux：Hyprland、Sway、niri、River 等支持 `wlr-layer-shell` 的 Wayland 桌面上，原生模式也能设视频、GIF、网页和场景壁纸，并支持过渡效果与鼠标交互。画面由 Kabegame 自己画到桌面背景层，不需要插件或别的壁纸程序；壁纸只在 Kabegame 运行时显示，每块显示器显示同一画面。
+
 ### Changed
 - 全应用的滚动条统一成设置页那种细的、跟随颜色主题的浅色滚动条（以前只有设置页是这样，其它地方是系统默认的灰色滚动条）。
 - 「开始收集」各来源的表单统一成同一种布局：上面是这个来源自己的内容（选插件与参数、网页地址、要导入的路径、壁纸来源、Steam 条目），下面是「任务设置」（输出目录、输出画册、并发、空跑、失败重试），最下面是「高级设置」（HTTP 头），每个来源只显示用得上的项。插件来源原来把任务设置放在最上面，现在挪到插件参数下面；「本地 → 文件夹」的标签改成和其它来源一样的上下排列；「网页」原来的「保存到」改叫「任务设置」。
@@ -9,6 +12,7 @@
 - 自动配置的编辑框同样改成「插件与参数 → 任务设置 → 高级设置 → 定时」，输出画册也可以选「新建画册」，保存时才创建。
 
 ### Fixed
+- Linux：KDE Plasma 5 的 Wayland 会话（以及没装 Kabegame Plasma 插件的 Plasma 6）上，原生模式不再把壁纸画成一层盖住桌面图标的画面，恢复成照常设置系统壁纸。
 - 「本地 → Wallpaper Engine 壁纸」与「网络 → Steam」选「新建画册」后不再没有名字输入框、提交出一个不存在的画册；插件来源的「保存为配置」选了「新建画册」时会先建好画册，配置里存的是真正的画册。
 - 「本地 → 文件夹」的导入任务没能创建时不再照样提示「已添加」。
 - 场景壁纸里用了「滚动」效果、往左滚的图层（如「流萤 萤火微光」中下部横穿的音频波形）在 Linux 上不再看不见或被拉成一条粗细均匀的带子；以前用 NVIDIA 显卡时这类图层整层只取到最左边一列，Mac 与 Windows 上正常。
@@ -17,7 +21,11 @@
 
 ## 开发侧
 
+### Added
+- 通用 Wayland layer-shell 原生壁纸后端（PR #33，`wallpaper/manager/layer_shell/`）：GNOME 与 KDE Plasma 以外、合成器暴露 `zwlr_layer_shell_v1` 的 Wayland 会话，原生后端换成 `LayerShellWallpaperManager`（离屏 CEF 壁纸窗口 + 每个 `wl_output` 一个背景层 surface，dmabuf 优先、`wl_shm` 兜底，`recover_layer_shell` 处理降级与断连）。「自渲染模式」改为按桌面算：后端 `rendered_wallpaper_mode()`、能力表新增 `renderedMode`、前端 `isRenderedWallpaperMode`，WPE / 视频 / GIF 能否显示、轮播过滤与设置项显隐都按它判断。补文档 `cocs/wallpaper/LINUX_LAYER_SHELL.md`，README、文档站壁纸页、多屏文档与 AGENTS.md 同步。
+
 ### Changed
+- `deno task b --release` 复制到 `.kabegame/release/` 的桌面安装包改成 GitHub Release 上的资产名，带系统前缀：`Windows-Kabegame-<mode>_<ver>_x64-setup.exe`、`MacOS-Kabegame-<mode>_<ver>_aarch64.dmg`、`Linux-Kabegame-<mode>_<ver>_amd64.deb`（`scripts/plugins/release-plugin.ts` 的 `releaseAssetFileName`）。4.7.0 起发布时是手动改名的，AUR 的 `packaging/aur/kabegame-bin/PKGBUILD` 与 `aur-publish.yml` 按 Linux 这个名字取 deb；CLI 与 Android apk 的名字不变。应用内更新只认 `-<mode>_` 与结尾，新旧两种名字都能匹配。四份 README 与安装文档的文件名跟着改，安装文档里 CLI 一列原来写错了（`Kabegame-cli-standard_<版本>_x64-setup.exe` 等），改成实际的 `kabegame-cli-standard_<版本>_windows_x64.exe` 等。
 - 滚动条改为全局统一（`styles/anime-theme.css`：`:root` 的 `scrollbar-color` 取新 token `--kb-scrollbar-thumb`，`*` 的 `scrollbar-width: thin`），`ScrollArea` 的拇指改用同一个 token（悬停 `--kb-scrollbar-thumb-hover`），两个 token 进颜色主题白名单；删掉设置页的 `.settings-panel` 规则与三处 `[scrollbar-width:thin]`。插件详情的 EJS iframe 是独立文档、全局规则进不去，由 `ImagePluginDescriptionPanel` 在注入的主题样式里写算好的拇指色与 `*{scrollbar-width:thin}`（模板自己的滚动条样式照常覆盖）。要隐藏写 `scrollbar-width: none`，不要再用 `::-webkit-scrollbar`。
 - 收集弹窗合成一个组件 `collect/CollectDialog.vue`（删掉 `CollectLocalDialog` / `CollectNetworkDialog`）：按 `openGroup` 显示「本地」或「网络」，来源的标签、主按钮文字、面板与 props 登记在 `SOURCES` 表里，桌面 `Dialog` 与紧凑档 `AndroidDrawer` 经 `createReusableTemplate` 共用正文与底部按钮；`panel.ts` 新增可选的 `secondary`（左下角次要按钮），`CrawlerTaskForm` 改守这个约定（emit `done`、经 `secondary` 交出「保存为配置」）。
 - 新增任务通用设置组件 `crawler/TaskCommonSettings.vue`（任务设置 + 高级设置，`hide-output-dir` / `hide-max-downloads` / `hide-retry` / `hide-http-headers`，就地编辑调用方的 reactive `TaskSettings`），收集弹窗五个来源与 `AutoConfigDialog` 共用；新建输出画册收进它的 `ensureOutputAlbum()`，删掉三份各写各的新建画册代码、`WpeImportSaveFields.vue` 与插件表单里 6 对草稿 computed。`composables/taskConfig.ts` 新增 `TaskSettings` / `defaultTaskSettings`，`addWpeImportTask` 与文件夹导入改走 `enqueueTask`。
@@ -28,6 +36,7 @@
 - 场景宿主（`apps/wpe-scene`）的 vite build 与 vitest 开始前自动重建两个 wasm 依赖并拷进 `src/`（`apps/wpe-scene/wasmDeps.ts`，dev / build、dev 工具的 `buildSceneHost.ts`、手动构建与测试都经过它）：wpesl2wgsl 直接跑 cargo（增量，最新时约 0.5 s），wpefont 用新增的 `build:wpefont --if-stale`（输入指纹记在 `wpefont.wasm.inputs.json`：构建脚本、`src-tauri/wpefont/` 的源文件、三个子模块的提交与本地改动，没变就跳过、不碰工具链）；构建失败只告警、沿用旧产物。原来的 `WpefontPlugin` / `Wpesl2wgslPlugin` 只拷贝、不判断新旧，胶水或翻译器改了以后宿主会一直用旧 wasm（例如缺 P6f 的 `wpefont_msdf` 时带描边的文本层报 `text:engine`、整张退回预览图），已删除。
 
 ### Fixed
+- `layer_shell::available()` 改为按桌面识别排除 KDE Plasma 与 GNOME（原来只排除「Plasma 6 且有内置插件」与 GNOME）：KWin 也实现了 `zwlr_layer_shell_v1`，Plasma 5 Wayland 与没有内置插件的 Plasma 6 会落到 layer-shell 后端，实测背景层表面盖在 plasmashell 的桌面上面、挡住桌面图标（用 KWin「显示桌面」截图时这个表面会被一起藏起来，别据此判断）。设置页的说明随之改正：layer-shell 桌面上「壁纸模式」用新文案 `wallpaperModeDescLayerShell`（原生模式由 Kabegame 自己渲染、退出后消失），「过渡效果」「暂停壁纸」的说明不再点名窗口模式（五种语言）。
 - `wpesl2wgsl` 的 `kb_pow` 照 fxc 处理负底数、整数指数（`src/rewrite.rs` 的 `broadcast_helpers`）：fxc 把常数整数指数展开成乘法，负底数得数学值；WGSL 的 `pow` 底数为负时结果不确定，Vulkan（NVIDIA）上是 NaN，而指数经辅助函数的形参传入后驱动也不能再按常数展开。改为底数为负且指数为整数时按 `|a|^b` 算、奇数次幂补回负号（两层 `mix(x, y, bvec)`，即 WGSL 的 `select`），其余仍是内建 `pow`：底数非负时结果不变，负底数配非整数指数仍是 NaN。起因是 WPE 自带 `effects/scroll` 的 `sign(s) * pow(s, 2.0)`。所有用到 `pow` 的着色器输出的 WGSL 文本都会变（多一次 `pow(abs(a), b)` 与选择）。
 - 场景视频播放器（`apps/wpe-scene/src/video/codecPlayer.ts`）的完整跳转改为关掉旧解码器、建新的再 `configure`，不再 `reset()` 复用：N 卡经 `nvidia-vaapi-driver` 硬解时，同一个 `VideoDecoder` reset + configure 之后吐出的帧内容是旧的（输出缓冲复用后画面不再更新）。目标帧已经喂进解码器时（`skipToFed`）不动解码器、只挪时钟，循环结尾脚本 `setCurrentTime(0)` 因此无缝；卡住重置仍走完整跳转。测试替身 `FakeEnv.nextConfigureError` 让下一个建出的解码器 configure 抛错。
 - `apps/wpe-scene` 单测的既有失败清零：不设 `KABEGAME_WPE_ROOT` 时的 11 个（手写 bundle / `takeDirty` 期望缺 P11e 的 `textures` / `textureVariants`、按 LWE 手造的 `TEXB0004` 字节、BC7 还在「格式表外照抛」列表里），设了之后才跑的 11 个（文本用例写死 `C:\Windows\Fonts`；3304642534 与 `dino_run` 的过时断言；语料用例的读取上限从固定的 80 MiB / 600 次改成按 pkg 大小与条目数给）。新增 `text/testFonts.ts`：Windows 上仍用 `%WINDIR%\Fonts`，别的平台用一个只有 `arial.ttf`（内容是 WPE `assets/fonts/NotoSans-Regular.ttf`）的临时目录。不设 root、应用管理的 WPE 目录、Steam 库的 WPE 目录三种配置下都是 0 失败。

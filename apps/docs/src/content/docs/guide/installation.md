@@ -11,9 +11,9 @@ Kabegame 面向 Windows、macOS、Linux 桌面与 Android 发布。桌面端是�
 
 | 平台 | 主程序包名 | 命令行工具（可选，单独下载） |
 |---|---|---|
-| Windows | `Kabegame-standard_<版本>_x64-setup.exe` | `Kabegame-cli-standard_<版本>_x64-setup.exe` |
-| macOS | `Kabegame-standard_<版本>_aarch64.dmg` | `Kabegame-cli-standard_<版本>_aarch64` |
-| Linux | `Kabegame-standard_<版本>_amd64.deb` | `Kabegame-cli-standard_<版本>_amd64` |
+| Windows | `Windows-Kabegame-standard_<版本>_x64-setup.exe` | `kabegame-cli-standard_<版本>_windows_x64.exe` |
+| macOS | `MacOS-Kabegame-standard_<版本>_aarch64.dmg` | `kabegame-cli-standard_<版本>_macos_aarch64` |
+| Linux | `Linux-Kabegame-standard_<版本>_amd64.deb` | `kabegame-cli-standard_<版本>_linux_amd64` |
 | Android | `Kabegame_<版本>_android-preview.apk` | 不适用 |
 
 :::note
@@ -22,28 +22,32 @@ Kabegame 面向 Windows、macOS、Linux 桌面与 Android 发布。桌面端是�
 
 ## Windows
 
-下载 `Kabegame-standard_<版本>_x64-setup.exe`，双击运行 NSIS 安装向导。
+下载 `Windows-Kabegame-standard_<版本>_x64-setup.exe`，双击运行 NSIS 安装向导。
 
 安装完成后安装目录默认位于 `C:\Program Files\Kabegame\`，开始菜单会出现 Kabegame 图标。
 
 ## macOS
 
-下载 `Kabegame-standard_<版本>_aarch64.dmg`，双击挂载后把 `Kabegame.app` 拖入「应用程序」。
+下载 `MacOS-Kabegame-standard_<版本>_aarch64.dmg`，双击挂载后把 `Kabegame.app` 拖入「应用程序」。
 
-由于安装包未签名，首次打开时 macOS Gatekeeper 会提示「已损坏」或无法验证开发者。在终端执行：
+:::caution[安装包未签名]
+macOS 安装包目前没有签名和公证。首次打开时 Gatekeeper 会拦下它，提示「已损坏」或无法验证开发者，这不是文件真的坏了。在终端执行下面的命令去掉隔离标记，再重新打开：
 
 ```bash
 xattr -d com.apple.quarantine /Applications/Kabegame.app
 ```
 
-命令完成后即可正常启动。最低系统要求为 macOS 11（Big Sur）。
+这条命令会让 macOS 不再对这个应用做安全检查。只对从 [GitHub Releases](https://github.com/kabegame/kabegame/releases) 下载的安装包这样做，不要对来路不明的应用执行。
+:::
+
+最低系统要求为 macOS 11（Big Sur）。
 
 ## Linux
 
-下载 `Kabegame-standard_<版本>_amd64.deb`，在终端执行：
+下载 `Linux-Kabegame-standard_<版本>_amd64.deb`，在终端执行：
 
 ```bash
-sudo dpkg -i Kabegame-*.deb
+sudo dpkg -i ./Linux-Kabegame-standard_*_amd64.deb
 ```
 
 如果提示依赖缺失，再执行以下命令补齐：
@@ -67,10 +71,6 @@ sudo apt-get install -f
 3. 首次启动会自动创建数据目录，无需额外配置。
 
 最低 Android 8.0（API 26+）。
-
-:::note
-Android 版不包含 `kabegame-cli`。
-:::
 
 ## `.kgpg` 文件关联
 

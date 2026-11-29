@@ -138,21 +138,24 @@ V8 插件是自包含的 ES Module，适合使用 HTTP 请求、API 和 HTML 解
 
 | 平台 | 下载文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `Kabegame-standard_<版本>_x64-setup.exe` | 双击安装。 |
-| macOS Apple 芯片 | `Kabegame-standard_<版本>_aarch64.dmg` | 支持 macOS 11 及以上；安装包暂未签名。 |
-| Linux amd64 | `Kabegame-standard_<版本>_amd64.deb` | 使用 `apt` 安装。 |
+| Windows x64 | `Windows-Kabegame-standard_<版本>_x64-setup.exe` | 双击安装。 |
+| macOS Apple 芯片 | `MacOS-Kabegame-standard_<版本>_aarch64.dmg` | 支持 macOS 11 及以上；安装包暂未签名。 |
+| Linux amd64 | `Linux-Kabegame-standard_<版本>_amd64.deb` | 使用 `apt` 安装。 |
 | Android | `Kabegame_<版本>_android-preview.apk` | Android 8.0 及以上 |
 
-macOS 首次启动若提示无法验证开发者或应用已损坏：
-
-```bash
-xattr -d com.apple.quarantine /Applications/Kabegame.app
-```
+> [!WARNING]
+> **macOS 安装包目前没有签名和公证。** 首次打开时系统会拦下它，提示「已损坏」或「无法验证开发者」，这不是文件真的坏了。把 `Kabegame.app` 拖进「应用程序」后，在终端执行下面的命令去掉隔离标记，再重新打开：
+>
+> ```bash
+> xattr -d com.apple.quarantine /Applications/Kabegame.app
+> ```
+>
+> 这条命令会让 macOS 不再对这个应用做安全检查。只对从本仓库 [Releases](https://github.com/kabegame/kabegame/releases) 下载的安装包这样做，不要对来路不明的应用执行。
 
 Linux 安装：
 
 ```bash
-sudo apt install ./Kabegame-standard_*_amd64.deb
+sudo apt install ./Linux-Kabegame-standard_*_amd64.deb
 ```
 
 图片默认保存在用户图片目录的 `Pictures/Kabegame`，卸载应用不会删除这里的图片。更完整的平台要求、数据目录和排障方法见[安装文档](https://kabegame.com/guide/installation/)。
@@ -163,13 +166,13 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
 
 壁纸模式通过 点击kamechan -> 设置 -> 壁纸 -> 壁纸模式 来切换。
 
-- **原生模式**: 调用系统原生的壁纸接口，能够在 Kabegame 退出的时候也显示，缺点是只支持图片。
+- **原生模式**: 调用系统原生的壁纸接口，能够在 Kabegame 退出的时候也显示，缺点是只支持图片。例外是支持 `wlr-layer-shell` 的 Wayland 桌面（Hyprland、Sway、niri 等）：那里的原生模式由 Kabegame 自己渲染，能设全部类型，但退出 Kabegame 后壁纸随之消失。
 - **窗口/插件模式**: Kabegame 通过一个全屏窗口通过离屏渲染、叠放底层等方式渲染壁纸，支持所有壁纸，效果和应用内预览几乎完全相同。
 
 ### 兼容性表格
-🖼️ 能设图片，🎬 能设视频 / Web / 场景（「Web / 场景」指 Wallpaper Engine 的网页壁纸与场景壁纸），没有标的就是不支持。窗口模式（Windows、macOS）与插件模式（Linux）由 Kabegame 自己渲染壁纸，所有类型都能设为桌面。
+🖼️ 能设图片，🎬 能设视频 / Web / 场景（「Web / 场景」指 Wallpaper Engine 的网页壁纸与场景壁纸），没有标的就是不支持。窗口模式（Windows、macOS）、插件模式（Linux）以及支持 `wlr-layer-shell` 的 Wayland 桌面上的原生模式由 Kabegame 自己渲染壁纸，所有类型都能设为桌面。
 
-以下 gnome 版本通过 `gnome-shell --version` 可获得。 桌面环境通过 `echo $XDG_SESSION_DESKTOP` 可得，显示协议（Wayland / X11）通过 `echo $XDG_SESSION_TYPE` 可得。
+以下 gnome 版本通过 `gnome-shell --version` 可获得。 桌面环境通过 `echo $XDG_SESSION_DESKTOP` 可得，显示协议（Wayland / X11）通过 `echo $XDG_SESSION_TYPE` 可得，Wayland 合成器是否支持 `wlr-layer-shell` 通过 `wayland-info | grep zwlr_layer_shell_v1` 可得（有输出即支持，`wayland-info` 在 `wayland-utils` 包里）。
 <table>
   <thead>
     <tr>
@@ -193,7 +196,7 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
       <td>🖼️ 🎬</td>
     </tr>
     <tr>
-      <td rowspan="8">Linux</td>
+      <td rowspan="9">Linux</td>
       <td>KDE Plasma 6 · Wayland</td>
       <td>🖼️</td>
       <td>🖼️ 🎬<br>能用显卡时直传画面</td>
@@ -229,6 +232,11 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
       <td>切换时提示 GNOME 版本不支持</td>
     </tr>
     <tr>
+      <td>其它 Wayland 桌面，合成器支持 <code>wlr-layer-shell</code>（如 Hyprland、Sway、niri、River）</td>
+      <td>🖼️ 🎬<br>Kabegame 自己把画面画到桌面背景层，不用装插件；退出 Kabegame 后壁纸随之消失</td>
+      <td>没有插件模式（原生模式已能设全部类型）</td>
+    </tr>
+    <tr>
       <td>其它桌面</td>
       <td>🖼️<br>按 GNOME、Plasma 的方式依次尝试，桌面不认就设不上</td>
       <td>没有插件模式</td>
@@ -244,9 +252,10 @@ sudo apt install ./Kabegame-standard_*_amd64.deb
 
 ### 其他说明
 
-- 原生模式下设视频、Web、场景壁纸时，会引导切到窗口 / 插件模式；macOS、Linux 的原生模式不支持 GIF 所以也需要切换壁纸模式。Android 上只支持原生壁纸。
+- 原生模式下设视频、Web、场景壁纸时，会引导切到窗口 / 插件模式；macOS、Linux 的原生模式不支持 GIF 所以也需要切换壁纸模式。支持 `wlr-layer-shell` 的 Wayland 桌面除外，那里的原生模式本身就能设全部类型。Android 上只支持原生壁纸。
 - 原生模式会把 WebP、AVIF、HEIC 等系统不一定认的格式先转成 JPEG / PNG 副本再设。
 - Linux 插件模式在 KDE Plasma 6 上经 `PipeWire` 把画面推给 Kabegame 的 Plasma 壁纸插件（切换到插件模式时自动安装）；在 GNOME 上由 Kabegame 的 GNOME Shell 扩展把壁纸窗口放到桌面，没装扩展时切换模式会提示安装，装完需要注销重新登录，再打开 Kabegame 设置为插件模式。GNOME 的插件模式还在实验阶段：扩展在 GNOME 50 上实测过，42–48 只按系统接口核对过；插件模式下扩展被关掉或 GNOME Shell 重启时，Kabegame 会切回原生模式并提示。
+- 支持 `wlr-layer-shell` 的 Wayland 桌面（Hyprland、Sway、niri、River 等）上，原生模式由 Kabegame 用一个看不见的窗口渲染，再给每块显示器在桌面背景层建一个表面把画面贴上去，不需要装插件、扩展或别的壁纸程序。能用显卡时直接传画面，不行时自动改走共享内存。目前每块显示器显示同一画面，比例不同的屏居中裁切；桌面上的鼠标移动和点击会传给网页、场景壁纸。壁纸只在 Kabegame 运行时显示，退出或关掉「打开壁纸」后就会消失。swaybg、hyprpaper、swww 这类壁纸程序也画在背景层，谁盖住谁由合成器决定，用 Kabegame 时请先关掉它们。
 - 当前壁纸在当前壁纸模式下显示不了（比如视频、Wallpaper Engine 壁纸切到原生模式）时，桌面保持不变并警告。如果切换到窗口或插件模式失败，则不会切换成功，而是自动退回原生模式。
 - 场景壁纸要用显卡（WebGPU）渲染，没有可用显卡时只显示预览图。
 - Web 版没有桌面壁纸，「设为壁纸」只设成Web背景。

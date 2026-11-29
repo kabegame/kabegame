@@ -511,6 +511,10 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - 主题：GNOME 下插件模式的 Shell 扩展（GNOME 42–51）。共享的 `core.js` 加两个包装（42–44 的 `imports.*`、45+ 的 ES 模块），应用安装时拼成 `extension.js` 并生成 `metadata.json`（`shell-version` 分两段、`session-modes` 含 `unlock-dialog`）；挂到桌面的手段另按 49 分（mutter 49 才公开 `Meta.Window.set_type`，按 42–51 各版本 typelib 核对过）：49+ 设成桌面类型，42–48 的 X11 窗口经 `xprop` 写桌面类型，Wayland 窗口压在最底层并滤出 Alt+Tab 与概览（已知局限）；与应用的约定（`PROTOCOL`、总线名字 `app.kabegame.Shell`、`app.kabegame.Shell1` 的 `Protocol` / `GetWindowFrame`）；应用侧的版本检查、安装（写进用户扩展目录、改 `enabled-extensions`、提示重新登录）、在线要求与掉线退回原生模式、开机等待；用嵌套 Shell 测试。
   - 适用场景：GNOME 上切插件模式提示版本不支持 / 要装扩展、装完重新登录仍不生效（扩展总开关、`disabled-extensions`）、插件模式自己退回原生模式（扩展掉线、锁屏、Shell 重启）、壁纸窗口没挂到桌面或在 Alt+Tab / 概览里出现、改扩展后要加 `PROTOCOL`、支持新的 GNOME 版本（核对接口后扩大 `SUPPORTED_SHELL`）。
 
+- [wallpaper/LINUX_LAYER_SHELL.md](wallpaper/LINUX_LAYER_SHELL.md)
+  - 主题：Linux 通用 Wayland layer-shell 壁纸后端（PR #33）。GNOME 与 KDE Plasma 以外、合成器暴露 `zwlr_layer_shell_v1` 的 Wayland 会话（Hyprland、Sway、niri、River 等），原生模式由 Kabegame 自己渲染：离屏 CEF 壁纸窗口出帧，`LayerShellSink` 给每个 `wl_output` 建背景层 surface 贴同一帧（比例不同时居中裁切，`wp_viewporter` 或 SHM 裁切），能用 dmabuf 就直传、否则 `wl_shm`，连续失败或卡住时 `recover_layer_shell` 在本会话关掉 dmabuf 重建，Wayland 断开同样重建；`wl_pointer` 的移动与左键注入壁纸 iframe；壁纸随进程退出或关掉「打开壁纸」移除。涵盖判定顺序与缓存、「自渲染模式」随桌面变化（后端 `rendered_wallpaper_mode`、能力表 `renderedMode`、前端 `isRenderedWallpaperMode`，WPE / 视频 / GIF 能否显示、轮播过滤、设置项显隐都按它）、显示器模式只有 `multiple`、与 swaybg 等同层壁纸程序的先后不受控，以及为什么按桌面整个排除 Plasma（KWin 也有这个协议，实测背景层表面盖在 plasmashell 桌面上面、挡住桌面图标；用「显示桌面」截图会把它一起藏掉，别据此判断）。
+  - 适用场景：在 Hyprland / Sway / niri 等桌面上排查原生模式设不上视频 / 网页 / 场景、壁纸不显示或被别的壁纸程序盖住、退出后壁纸消失（预期）、画面裁切或多屏不对、鼠标不跟、日志里 dmabuf 降级或 layer-shell 恢复；新增「这个模式能不能放视频」的判断（经 `renderedMode`，不写死模式名）；在 KDE 上意外走了 layer-shell 后端（应该不会：Plasma 会话一律排除）。
+
 - [wallpaper/NATIVE_WALLPAPER_COMPAT.md](wallpaper/NATIVE_WALLPAPER_COMPAT.md)
   - 主题：Linux / Windows 原生壁纸的图片格式兼容层。涵盖独立的 `wallpaper_compatible_path`、惰性 JPEG/PNG 转码与复用、样式重应用路径、best-effort 回退，以及删除图片时对兼容副本的安全清理；macOS 的原生后端经 `NSWorkspace` 逐屏设图、直接交原图，不接入这一层。
   - 适用场景：排查 GNOME/Windows 设置 WebP、AVIF、HEIC、HEIF 后壁纸空白；扩展原生壁纸格式白名单；维护兼容副本生命周期。
