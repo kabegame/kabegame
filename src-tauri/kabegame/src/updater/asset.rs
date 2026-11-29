@@ -1,9 +1,10 @@
 //! 按 平台 + 模式 + 架构 匹配 release 资产。
 //!
-//! 命名约定（见 README / 实测）：
-//!   Windows: `Kabegame-<mode>_<ver>_x64-setup.exe`
-//!   macOS:   `Kabegame-<mode>_<ver>_aarch64.dmg`
-//!   Linux:   `Kabegame-<mode>_<ver>_amd64.deb`（Linux 不走下载，仅诊断用）
+//! 命名约定（见 README / 实测；4.7.0 起带系统前缀，4.6.1 及以前没有前缀）：
+//!   Windows: `Windows-Kabegame-<mode>_<ver>_x64-setup.exe`
+//!   macOS:   `MacOS-Kabegame-<mode>_<ver>_aarch64.dmg`
+//!   Linux:   `Linux-Kabegame-<mode>_<ver>_amd64.deb`（Linux 不走下载，仅诊断用）
+//! 匹配只看 `-<mode>_` 与结尾，不看前缀，新旧两种命名都能匹配。
 
 use super::github::RawAsset;
 

@@ -134,7 +134,7 @@ ssh ubuntu22 'setsid bash /home/cm/code/kabegame/.vm/run-build.sh > \
 4. **构建主程序 + deb**：`deno task b -c kabegame --release` → `target/release/bundle/deb/*.deb`
    （Linux 打包目标仅 `deb`，无 appimage/rpm）。`--release` 触发 **ReleasePlugin**：
    `-C codegen-units=1`、构建后自动把 deb 以规范名
-   `Kabegame-<mode>_<ver>_amd64.deb` 复制到共享盘的 `release/`（host 直接可见），无需手拷。
+   `Linux-Kabegame-<mode>_<ver>_amd64.deb`（即 GitHub Release 与 AUR 用的资产名）复制到共享盘的 `release/`（host 直接可见），无需手拷。
 
 ## 验证（务必做）
 

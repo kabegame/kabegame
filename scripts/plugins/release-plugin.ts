@@ -35,6 +35,12 @@ function archForMacOS(): string {
   return process.arch;
 }
 
+// GUI 安装包名与 GitHub Release 上的资产名一致，桌面三平台带系统前缀：
+//   Windows-Kabegame-standard_1.2.3_x64-setup.exe
+//   MacOS-Kabegame-standard_1.2.3_aarch64.dmg
+//   Linux-Kabegame-standard_1.2.3_amd64.deb
+// AUR 的 packaging/aur/kabegame-bin/PKGBUILD 与 .github/workflows/aur-publish.yml 按 Linux 这个名字取 deb；
+// 应用内更新（src-tauri/kabegame/src/updater/asset.rs）只认 `-<mode>_` 与结尾，不看前缀。
 function releaseAssetFileName(params: {
   mode: string;
   version: string;
@@ -43,13 +49,13 @@ function releaseAssetFileName(params: {
   const { mode, version, srcPath } = params;
   const ext = path.extname(srcPath);
   if (OSPlugin.isWindows) {
-    return `Kabegame-${mode}_${version}_${archForWindows()}-setup${ext}`;
+    return `Windows-Kabegame-${mode}_${version}_${archForWindows()}-setup${ext}`;
   }
   if (OSPlugin.isLinux) {
-    return `Kabegame-${mode}_${version}_${archForDeb()}${ext}`;
+    return `Linux-Kabegame-${mode}_${version}_${archForDeb()}${ext}`;
   }
   if (OSPlugin.isMacOS) {
-    return `Kabegame-${mode}_${version}_${archForMacOS()}${ext}`;
+    return `MacOS-Kabegame-${mode}_${version}_${archForMacOS()}${ext}`;
   } else {
     return `Kabegame_${version}_android-preview${ext}`;
   }
