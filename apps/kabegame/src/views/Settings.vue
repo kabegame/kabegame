@@ -226,7 +226,11 @@
                 <SettingRow
                   v-if="IS_WINDOWS || IS_MACOS || IS_LINUX"
                   :label="$t('settings.wallpaperModeLabel')"
-                  :description="$t('settings.wallpaperModeDesc')"
+                  :description="
+                    wallpaperCapabilities.isRenderedMode('native')
+                      ? $t('settings.wallpaperModeDescLayerShell')
+                      : $t('settings.wallpaperModeDesc')
+                  "
                 >
                   <WallpaperModeSetting />
                 </SettingRow>
