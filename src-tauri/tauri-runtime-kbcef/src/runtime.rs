@@ -732,6 +732,10 @@ mod imp {
         close_requested: bool,
         /// 上层未拦截,已确认允许销毁,`can_close` 下次调用直接放行。
         close_confirmed: bool,
+        /// macOS:隐藏请求到达时窗口在原生全屏里,已先发起退出全屏,等过渡完成再隐藏
+        /// (见 `apply_windowed_window_set` 的 `Hide` 与 `on_window_fullscreen_transition`)。
+        #[cfg(target_os = "macos")]
+        hide_after_fullscreen_exit: bool,
     }
 
     /// CEF Views 窗口的内容区尺寸约束。
@@ -1333,6 +1337,31 @@ mod imp {
                 (self.emitter)(WindowEvent::Moved(PhysicalPosition::new(x, y)));
             }
 
+            /// macOS 的全屏切换是异步的:开始时 `is_completed` 为 0,动画结束后为 1。
+            /// 隐藏时退出全屏的那次过渡结束、窗口已不在全屏里,才真正隐藏。
+            #[cfg(target_os = "macos")]
+            fn on_window_fullscreen_transition(
+                &self,
+                window: Option<&mut cef::Window>,
+                is_completed: ::std::os::raw::c_int,
+            ) {
+                let Some(window) = window else { return };
+                if is_completed == 0 || window.is_fullscreen() != 0 {
+                    return;
+                }
+                // try_lock:同 on_window_bounds_changed,回调可能在本线程持锁的流程里同步到达,
+                // 拿不到锁就不隐藏(窗口留着,至少不黑屏)
+                let pending = self
+                    .shared
+                    .try_lock()
+                    .map(|mut shared| std::mem::take(&mut shared.hide_after_fullscreen_exit))
+                    .unwrap_or(false);
+                // 锁已释放:hide 可能同步回调别的 delegate 方法
+                if pending {
+                    window.hide();
+                }
+            }
+
             /// CEF Views 窗口激活态变化 → Tauri `Focused`。
             fn on_window_activation_changed(
                 &self,
@@ -1717,6 +1746,8 @@ mod imp {
                             quit: self.quit.clone(),
                             close_requested: false,
                             close_confirmed: false,
+                            #[cfg(target_os = "macos")]
+                            hide_after_fullscreen_exit: false,
                         })),
                         cef::Rect {
                             x: 0,
@@ -2626,6 +2657,8 @@ mod imp {
                 quit: windowed_quit(),
                 close_requested: false,
                 close_confirmed: false,
+                #[cfg(target_os = "macos")]
+                hide_after_fullscreen_exit: false,
             }));
 
             let mut detached_webview = None;
@@ -4077,6 +4110,15 @@ mod imp {
                 window.minimized = false;
             }
             WindowSet::Show => {
+                // 退出全屏的过渡还没结束时又要显示:撤销那次待办的隐藏(窗口仍会退出全屏)
+                #[cfg(target_os = "macos")]
+                {
+                    window
+                        .shared
+                        .lock()
+                        .expect("windowed state mutex poisoned")
+                        .hide_after_fullscreen_exit = false;
+                }
                 if let Some(ref cef_window) = cef_window {
                     cef_window.show();
                 }
@@ -4084,6 +4126,21 @@ mod imp {
             }
             WindowSet::Hide => {
                 if let Some(ref cef_window) = cef_window {
+                    // macOS 原生全屏的窗口独占一个 Space;Chromium 隐藏窗口只做 `orderOut:`、不管全屏,
+                    // 窗口没了 Space 却留着,整块屏变黑。先退出全屏,过渡结束后在
+                    // `on_window_fullscreen_transition` 里再隐藏。
+                    #[cfg(target_os = "macos")]
+                    if cef_window.is_fullscreen() != 0 {
+                        window
+                            .shared
+                            .lock()
+                            .expect("windowed state mutex poisoned")
+                            .hide_after_fullscreen_exit = true;
+                        cef_window.set_fullscreen(0);
+                        window.fullscreen = false;
+                        window.visible = false;
+                        return;
+                    }
                     cef_window.hide();
                 }
                 window.visible = false;
@@ -4184,6 +4241,15 @@ mod imp {
                 window.position = Some(position);
             }
             WindowSet::Fullscreen(v) => {
+                // 又要进全屏:之前因隐藏发起的退出全屏不再接着隐藏
+                #[cfg(target_os = "macos")]
+                if v {
+                    window
+                        .shared
+                        .lock()
+                        .expect("windowed state mutex poisoned")
+                        .hide_after_fullscreen_exit = false;
+                }
                 if let Some(ref cef_window) = cef_window {
                     cef_window.set_fullscreen(i32::from(v));
                 }

@@ -119,6 +119,7 @@ Android 不会把 CEF 放入 Kabegame 的依赖树。
 - `dispatch_cef_subprocess()` 创建实现 `CefAppProtocol` 的 `KabegameCefApplication`。macOS browser 主进程不调用 `execute_process`。
 - `Settings.browser_subprocess_path` 指向 exe 旁的扁平 `kabegame-cef-helper`（与 Linux/Windows 相同布局）；renderer/GPU/utility 全部由它承载，helper 与 browser 复用 runtime 内唯一的 `CefRuntimeApp` 和 renderer initialization-script handler。Chromium 156 起 `ChildProcessHost::GetChildPath()` 读到显式 `--browser-subprocess-path` 就原样返回、不做 macOS helper `.app` 变体改写，release（bundled）与 dev 裸跑都不再需要补丁（149 时靠已删除的 CEF 补丁 01）。
 - runtime 使用 `external_message_pump=1`，每轮非阻塞排空 NSApplication event queue，再执行 `do_message_loop_work()`。
+- 隐藏原生全屏的窗口：Chromium 的隐藏只做 `orderOut:`、不管全屏（`native_widget_ns_window_bridge.mm` 的 `SetVisibilityState`），窗口没了、它独占的全屏 Space 却留着，整块屏黑屏（真关闭窗口时 AppKit 会拆掉 Space，没有这个问题）。所以 windowed 窗口的 `hide` 在全屏时先 `set_fullscreen(0)`、记下 `hide_after_fullscreen_exit`，等 `on_window_fullscreen_transition` 报过渡完成且已不在全屏才真正 `hide`；过渡期间又 `show` 或再进全屏会撤销这次待办。再显示时窗口是非全屏的。
 - `framework_dir_path` 仍显式设为 canonicalize 后的真实路径（dev 的 `target/Frameworks` 是符号链接），与 dyld 实际加载路径一致；留空或不一致会导致 GPU 合成黑屏（JS/输入正常、画面全黑）。
 - 裸跑时 Chromium 到 exe 旁找 ANGLE，`chrome_debug.log` 里缺库表现为 `Failed to load .../libGLESv2.dylib` 与 `Exiting GPU process`，随后退回软件合成，`webgl`、`webgpu` 都是 `disabled_off`。`OSPlugin` 在 dev / start 前把 `libEGL.dylib`、`libGLESv2.dylib` 软链到 `target/<profile>`；GPU 进程只加载这两个，`libvk_swiftshader` 与 `libcef_sandbox` 不用链。打包版是 `.app`，走 framework 的 `Libraries`。
 

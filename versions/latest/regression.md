@@ -1,5 +1,25 @@
 # v4.7.1 regression
 
+## macOS 全屏时关闭主窗口黑屏
+
+2026-12-01 macOS。主窗口在原生全屏（绿色按钮）里点红色关闭按钮，整块屏变黑，只能切走 Space。关闭按钮被拦下改成隐藏主窗口
+（`hide_main_window`），CEF Views 在 macOS 上隐藏窗口走 Chromium 的 `NativeWidgetNSWindowBridge::SetVisibilityState`，只做
+`[window orderOut:]`、不管全屏，窗口没了而它独占的全屏 Space 还在。托盘「隐藏窗口」同一条路径，也会黑屏。
+
+改法：`tauri-runtime-kbcef` windowed 窗口的 `WindowSet::Hide` 在 macOS 上先查 `is_fullscreen`，是全屏就 `set_fullscreen(0)` 并记
+`hide_after_fullscreen_exit`，等 `WindowDelegate::on_window_fullscreen_transition` 报过渡完成且已不在全屏再 `hide`；过渡期间 `Show` 或
+`Fullscreen(true)` 撤销这次待办。不在全屏时行为不变，其它平台不变。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | MF1 编译 | macOS | `check-kabegame --skip vue` | 0 error；`tauri-runtime-kbcef` 没有新 warning | 2026-12-01 Claude |
+| [x] | MF2 全屏点红叉 | macOS dev | 绿色按钮进全屏，点红色关闭按钮 | 窗口先退出全屏（缩回原大小的动画），然后隐藏；回到原来的桌面 Space，不留黑屏 | 2026-12-01 Claude：`toggle_fullscreen` 进全屏，鼠标移到顶部唤出标题栏后用 CGEvent 真点红叉；0.25 s 时已回到原 Space、窗口在淡出，2.5 s 后整屏是原来的桌面，`is_visible` / `is_fullscreen` 都为 false |
+| [x] | MF3 托盘隐藏 | macOS dev | 全屏时托盘菜单「隐藏窗口」 | 同 MF2 | 2026-12-01 Claude：用 `plugin:window\|hide`（与 `hide_main_window` 同一个 `WindowSet::Hide`）代替点托盘菜单，结果同 MF2 |
+| [x] | MF4 再打开 | macOS dev | MF2 之后托盘「显示窗口」或点 Dock 图标 | 主窗口以非全屏显示、内容正常、能再进全屏 | 2026-12-01 Claude：dev 工具 `show_window`（show + set_focus），非全屏、画廊内容完整、拿到焦点；之后 MF3 / MF5 又进了两次全屏 |
+| [x] | MF5 过渡中又显示 | macOS dev | 全屏点红叉后在退出动画结束前马上点托盘「显示窗口」 | 窗口退出全屏后保持显示，不会被隐藏 | 2026-12-01 Claude：`hide` 后 0.1 s `show`，3 s 后 `is_visible` true、`is_fullscreen` false，窗口在桌面上 |
+| [ ] | MF6 非全屏不变 | macOS / Windows / Linux | 普通窗口状态点关闭按钮 | 立即隐藏，同改动前 | 2026-12-01 Claude：macOS 真点红叉，0.3 s 时已隐藏；Windows / Linux 未测（代码路径被 `cfg(target_os = "macos")` 挡掉，没有变化） |
+| [x] | MF7 壁纸窗口不受影响 | macOS dev | 窗口模式下全屏点红叉 | 桌面壁纸照常显示，壁纸窗口没被隐藏 | pass |
+
 ## 主窗口自绘标题栏（Linux）
 
 2026-12-06。Linux 上主窗口改为无边框（`decorations(false)` + `tauri_runtime_kbcef::custom_titlebar("main", 36)`，依赖 CEF 补丁 13），标题栏由前端的 `components/window/WindowTitleBar.vue` 绘制：整行是 CSS 拖动区（`app-region: drag`），runtime 的 `on_draggable_regions_changed` 把拖动区交给 `CefWindow::SetDraggableRegions`，移动 / 缩放 / 双击最大化 / 右键窗口菜单由系统处理；右侧三个按钮调 Tauri 窗口 API。标题栏在应用之外、高于所有浮层：铺满视口的浮层从标题栏下沿开始（UnoCSS `inset-app`，读 `<html>` 上的 `--kb-titlebar-h`），Reka 定位浮层的碰撞边距顶边加标题栏高度（`popperCollisionPadding`），启动页挂同一个标题栏，全屏时不画。Windows / macOS 的主窗口与畅游、爬虫、壁纸窗口仍是系统标题栏。
