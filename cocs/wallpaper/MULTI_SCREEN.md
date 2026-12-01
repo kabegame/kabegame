@@ -326,7 +326,7 @@ label 先到先得：建窗时取池里第一个空闲的（正在销毁、还�
 
 ### 挂载
 
-- **macOS**：`tauri_plugin_wemt::mount_to_desktop(window, 屏的矩形)` 把窗口设成无边框、桌面图标层之下、忽略鼠标，frame 设成那块屏的矩形。屏的矩形是左上原点的点坐标，换回 Cocoa 屏幕坐标时用主屏高度翻转 y（与枚举时的换算互逆）。建窗时位置与大小就按目标屏给，挂载时再精确铺一次。各窗口各自 frame 到各自的屏，与系统「显示器具有单独的空间」的设置无关。
+- **macOS**：`tauri_plugin_wemt::mount_to_desktop(window, 屏的矩形)` 把窗口设成无边框（直角：CEF 窗口要换掉 `CefNSWindow` 的 frame 类选择，见 wemt README）、桌面图标层之下、忽略鼠标，frame 设成那块屏的矩形。屏的矩形是左上原点的点坐标，换回 Cocoa 屏幕坐标时用主屏高度翻转 y（与枚举时的换算互逆）。建窗时位置与大小就按目标屏给，挂载时再精确铺一次。各窗口各自 frame 到各自的屏，与系统「显示器具有单独的空间」的设置无关。
 - **Windows**：没有显示器枚举，窗口不绑定屏，仍是建一个全屏窗口、经 `tauri-plugin-wemt` 挂到 WorkerW（见 [WINDOW_MOUNT_WEMT.md](WINDOW_MOUNT_WEMT.md)）。
 
 ### 布置

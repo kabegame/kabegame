@@ -1,5 +1,24 @@
 # v4.7.1 regression
 
+## macOS 壁纸窗口的四角是圆角
+
+2026-12-01 macOS 26。窗口模式下外接显示器的四个角露出系统桌面：壁纸窗口带圆角（约 24 pt）。内置屏同样是圆角，被屏幕自身的圆角和菜单栏挡住、看不出。
+CEF 在 macOS 上的无边框窗口其实是标题栏透明、隐藏的 Titled 窗口，`mount_to_desktop` 改成 Borderless 后 AppKit 按新 styleMask 换 frame，
+但 `+[CefNSWindow frameViewClassForStyleMask:]` 不看 styleMask、一律返回带标题栏的 `CefThemeFrame`，圆角遮罩留了下来。
+
+改法：`tauri-plugin-wemt` 挂载前在进程内把 `CefNSWindow` 的这个类方法换成「带 Titled 走 CEF 原实现、不带交给父类
+`NativeWidgetMacNSWindow`」（Chromium 自己的无边框 frame，同 Chromium 基类的规则），只换一次；没有 `CefNSWindow` 时不做。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | WC1 编译 | macOS | `check-kabegame --skip vue` | 0 error；`macos.rs` 没有新 warning | 2026-12-01 Claude |
+| [x] | WC2 外接屏直角 | macOS dev，内置屏 + 外接 4K | 窗口模式，`screencapture -o -l<窗口号>` 单独截两个壁纸窗口，读四角 alpha | 改前四角透明、沿边 48 px 才不透明；改后四角第一个像素就是 255 | 2026-12-01 Claude：两个窗口改前改后都按此对上 |
+| [x] | WC3 壁纸照常渲染 | macOS dev | 同 WC2，看外接屏窗口截图 | 场景壁纸 9097 照常画出 | 2026-12-01 Claude |
+| [x] | WC4 主窗口不受影响 | macOS dev | 单独截主窗口量四角 | 主窗口仍是标题栏窗口的圆角、红绿灯正常 | 2026-12-01 Claude：四角仍透明 48 px |
+| [ ] | WC5 壁纸交互 | macOS dev | 网页 / 场景壁纸的鼠标、点击（`tauri-plugin-cursor` 注入） | 和改前一样跟鼠标、点得进去 | 没做 |
+| [ ] | WC6 插拔显示器 | macOS dev | 拔掉、再接外接屏 | 重建的壁纸窗口也是直角 | 没做 |
+| [ ] | WC7 打包版 | macOS 打包 `.app` | 同 WC2 | 同 WC2 | 没做 |
+
 ## macOS 全屏时关闭主窗口黑屏
 
 2026-12-01 macOS。主窗口在原生全屏（绿色按钮）里点红色关闭按钮，整块屏变黑，只能切走 Space。关闭按钮被拦下改成隐藏主窗口
