@@ -65,7 +65,6 @@
   "noFilePath": "(파일 경로 없음)",
   "pluginNotExist": "플러그인이 존재하지 않습니다",
   "pluginNoDoc": "이 플러그인에는 문서가 없습니다",
-  "importSuccess": "가져오기 성공",
   "version": "버전",
   "targetDir": "대상 디렉터리",
   "tip": "팁",

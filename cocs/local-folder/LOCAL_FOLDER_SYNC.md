@@ -82,8 +82,10 @@ diff 对存在的媒体文件复用 `import_one`（WPE 壁纸子目录走 `sync_
 - 在网格中按 `Delete` 会把 album adapter 的 `remove` 命令委托给 `deleteFile`，经
   `batch_delete_images` 把源文件移入回收站；右键菜单继续隐藏“从画册移除”，只显示“删除文件”。
   无确认框的上划手势不会删除磁盘文件，仍提示改用 `Delete` 或右键操作。
-- 向文件夹画册拖入文件或文件夹会创建一个 `local-import` 任务：`outputAlbumId` 指向该画册，
-  任务级 `outputDir` 设为 `sync_folder`，并传入 `recursive: true`、`copy_to_dir: true`。文件夹
+- 向文件夹画册拖入文件或文件夹会打开本地导入弹窗，预填输出画册为该画册、勾选递归，并带上复制进同步目录的参数
+  （已在 `sync_folder` 直接下级的项去掉，见 [文件拖入](../ui/FILE_DROP_ZONES.md)）。确认提交后创建一个
+  `local-import` 任务：`outputAlbumId` 指向该画册，任务级 `outputDir` 设为 `sync_folder`，并传入 `recursive`、
+  `copy_to_dir: true`；提交前改了输出画册就不再复制，按普通导入处理。文件夹
   递归展开后扁平复制进同步目录，导入结果立即入库并挂到画册，不必等待下一轮同步。拖入的文件夹
   本身（或它里面的某个子目录）是 WPE 壁纸目录时，整个目录原样复制进同步目录并作为一行入库。
 

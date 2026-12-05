@@ -65,7 +65,6 @@
   "noFilePath": "(No file path provided)",
   "pluginNotExist": "Plugin does not exist",
   "pluginNoDoc": "This plugin has no documentation",
-  "importSuccess": "Import successful",
   "version": "Version",
   "targetDir": "Target directory",
   "tip": "Tip",

@@ -70,7 +70,7 @@ import { enqueueTask } from "@/composables/useCrawlTaskLauncher";
 import { defaultTaskSettings, type TaskSettings } from "@/composables/taskConfig";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 import TaskCommonSettings from "@/components/crawler/TaskCommonSettings.vue";
-import type { LocalImportInitialConfig } from "@/stores/collectDialogs";
+import { useCollectDialogsStore, type LocalImportInitialConfig } from "@/stores/collectDialogs";
 
 const { t } = useI18n();
 const props = defineProps<{
@@ -98,6 +98,18 @@ const recursive = ref(props.initialConfig?.recursive ?? lastRecursive);
 watch(recursive, (value) => {
   lastRecursive = value;
 });
+
+const collectStore = useCollectDialogsStore();
+// 弹窗开着时又拖入的路径：去重后追加，其它已填的不动（immediate：拖入时才切过来挂载的也要取）
+watch(
+  () => collectStore.pendingLocalPaths,
+  () => {
+    for (const p of collectStore.takePendingLocalPaths()) {
+      if (p && !paths.value.includes(p)) paths.value.push(p);
+    }
+  },
+  { immediate: true },
+);
 const submitting = ref(false);
 
 async function handleAddFiles() {

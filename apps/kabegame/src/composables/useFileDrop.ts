@@ -2,7 +2,7 @@ import { Ref, onUnmounted } from "vue";
 import { kameMessage } from "@/utils/kameMessage";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { invoke } from "@/api/rpc";
-import { DragFileItem, DragFilePlan, DragFileZone, hitTestDragZone } from "@/utils/dragFileZones";
+import { DragFileItem, DragFilePlan, DragFileZone, hitTestDragZones, resolveDragDrop } from "@/utils/dragFileZones";
 import { IS_ANDROID, IS_WEB } from "@/env";
 import { claimInternalDrag } from "@/utils/dragExport";
 // #region debug-drag
@@ -23,17 +23,20 @@ let sessionItems: DragFileItem[] | null = null;
 let sessionStarted = false;
 /** 本会话是否为应用内拖拽（会话开始时认领），是则全程静默 */
 let sessionInternal = false;
-/** over 阶段命中的热区与其 plan 缓存，避免同一热区内重复计算 */
-let lastZone: DragFileZone | null = null;
-let lastPlan: DragFilePlan | null = null;
+/**
+ * over 阶段的冒泡结果缓存，键是热区链上最内层热区的元素：落点还在同一个最内层热区里时，
+ * 链不变，不重复沿链调 plan()。lastHit 为 null 表示整条链都不接。
+ */
+let lastInnerEl: HTMLElement | null = null;
+let lastHit: { zone: DragFileZone; plan: DragFilePlan } | null = null;
 
 const clearSession = () => {
   sessionPaths = null;
   sessionItems = null;
   sessionStarted = false;
   sessionInternal = false;
-  lastZone = null;
-  lastPlan = null;
+  lastInnerEl = null;
+  lastHit = null;
 };
 
 /** 坐标换算：Tauri 事件 position 是物理像素，DOM rect 是 CSS 像素 */
@@ -42,16 +45,19 @@ const toCss = (p: { x: number; y: number }) => {
   return { x: p.x / r, y: p.y / r };
 };
 
-const resolveZone = (p: { x: number; y: number }) => {
+/** 落点上的热区链（由内到外） */
+const resolveChain = (p: { x: number; y: number }): DragFileZone[] => {
   const css = toCss(p);
   // 兜底：多显示器不同缩放时，Rust 侧用的是主显示器的 scale factor，
   // 换算可能偏；按 CSS 坐标全 miss 时再用原始物理值重试一次。
-  return hitTestDragZone(css.x, css.y) ?? hitTestDragZone(p.x, p.y);
+  const chain = hitTestDragZones(css.x, css.y);
+  return chain.length > 0 ? chain : hitTestDragZones(p.x, p.y);
 };
 
 /**
  * 文件拖拽 composable：路由层。
- * 只做类型探测 + 落点命中，具体接不接、导入什么行为下沉到各热区（DragFileZone）自己决定。
+ * 只做类型探测 + 落点命中，具体接不接、导入什么行为下沉到各热区（DragFileZone）自己决定；
+ * 落点上的热区由内到外依次询问，内层不接就冒到外层（见 resolveDragDrop）。
  */
 export function useFileDrop(fileDropOverlayRef: Ref<any>) {
   let fileDropUnlisten: (() => void) | null = null;
@@ -108,8 +114,8 @@ export function useFileDrop(fileDropOverlayRef: Ref<any>) {
           if (sessionInternal) {
             sessionPaths = null;
             sessionItems = null;
-            lastZone = null;
-            lastPlan = null;
+            lastInnerEl = null;
+            lastHit = null;
             fileDropOverlayRef.value?.hide();
             return;
           }
@@ -122,32 +128,34 @@ export function useFileDrop(fileDropOverlayRef: Ref<any>) {
             sessionItems = null;
             sessionPaths = null;
           }
-          lastZone = null;
-          lastPlan = null;
+          lastInnerEl = null;
+          lastHit = null;
           await bringWindowToFront();
         } else if (event.payload.type === "over") {
           if (sessionInternal || !sessionItems) return;
 
-          const zone = resolveZone(event.payload.position);
-          if (!zone) {
-            if (lastZone) {
+          const chain = resolveChain(event.payload.position);
+          const innerEl = chain[0]?.el ?? null;
+          if (!innerEl) {
+            if (lastInnerEl) {
               fileDropOverlayRef.value?.hide();
-              lastZone = null;
-              lastPlan = null;
+              lastInnerEl = null;
+              lastHit = null;
             }
             return;
           }
 
-          if (zone.el !== lastZone?.el) {
-            lastZone = zone;
-            lastPlan = zone.options.plan(sessionItems);
+          if (innerEl !== lastInnerEl) {
+            lastInnerEl = innerEl;
+            lastHit = resolveDragDrop(chain, sessionItems);
           }
 
-          if (lastPlan) {
+          // 浮层框住接下拖入的那个热区，不一定是最内层的
+          if (lastHit) {
             fileDropOverlayRef.value?.show({
-              rect: zone.rect(),
-              label: lastPlan.label,
-              hint: lastPlan.hint,
+              rect: lastHit.zone.rect(),
+              label: lastHit.plan.label,
+              hint: lastHit.plan.hint,
             });
           } else {
             fileDropOverlayRef.value?.hide();
@@ -159,8 +167,8 @@ export function useFileDrop(fileDropOverlayRef: Ref<any>) {
             return;
           }
           fileDropOverlayRef.value?.hide();
-          lastZone = null;
-          lastPlan = null;
+          lastInnerEl = null;
+          lastHit = null;
 
           const droppedPaths = event.payload.paths ?? [];
           // 没有任何文件（拖文字/链接、或拖出时未带文件）：无可导入内容，静默，不提示「此处不支持」
@@ -181,15 +189,15 @@ export function useFileDrop(fileDropOverlayRef: Ref<any>) {
             }
           }
 
-          const zone = resolveZone(event.payload.position);
-          const plan = zone && items ? zone.options.plan(items) : null;
+          const chain = resolveChain(event.payload.position);
+          const hit = items ? resolveDragDrop(chain, items) : null;
           clearSession();
 
-          if (!zone || !plan) {
+          if (!hit) {
             // #region debug-drag
             void sendDebugEvent(
               "drop_unsupported",
-              { zone: !!zone, plan: !!plan, items: items?.length },
+              { zone: chain.length > 0, plan: false, items: items?.length },
               { sessionId: "drag-internal" },
             );
             // #endregion debug-drag
@@ -198,7 +206,7 @@ export function useFileDrop(fileDropOverlayRef: Ref<any>) {
           }
 
           try {
-            await zone.options.onDrop(plan);
+            await hit.zone.options.onDrop(hit.plan);
           } catch (error) {
             console.error("[FileDrop] 处理文件拖入失败:", error);
             kameMessage.error(

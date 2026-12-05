@@ -342,6 +342,7 @@ import { createImageAnalytics } from "@/track/imageAnalytics";
 import AlbumsPageHeader from "@/components/header/AlbumsPageHeader.vue";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
+import { useCollectDialogsStore } from "@/stores/collectDialogs";
 import { useSettingKeyState } from "@/composables/useSettingKeyState";
 import { IS_ANDROID, IS_WEB } from "@/env";
 import { useI18n } from "@kabegame/i18n";
@@ -367,7 +368,7 @@ import { isLabelKey } from "@/utils/labelKey";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 import DragFileZone from "@/components/common/DragFileZone.vue";
 import type { DragFileItem, DragFilePlan } from "@/utils/dragFileZones";
-import { buildDropPlan, importDroppedFiles } from "@/utils/dragFileImport";
+import { buildDropPlan, dropConfigFor } from "@/utils/dragFileImport";
 import { pathqlFetch } from "@/services/pathql";
 import { rowToImageInfo } from "@/utils/imageRow";
 import { useAlbumQuery } from "@/composables/useAlbumQuery";
@@ -854,7 +855,8 @@ const handleCreateAlbum = async () => {
 };
 
 // ---------- 区域级文件拖入（导入当前选中画册）----------
-// 收藏 / 隐藏 / 标签目录 / 无选中的拒绝仍写在 plan() 开头，每次命中都读最新选中态。
+// 不可导入的画册（收藏 / 隐藏 / 标签目录 / 无选中）plan() 返回 null：冒到应用层根热区，按普通导入处理。
+// 每次命中都读最新选中态。
 const planDrop = (items: DragFileItem[]): DragFilePlan | null => {
   const target = selectedAlbum.value;
   if (!target || target.id === FAVORITE_ALBUM_ID || target.id === HIDDEN_ALBUM_ID || target.type === "label_dir") {
@@ -863,10 +865,12 @@ const planDrop = (items: DragFileItem[]): DragFilePlan | null => {
   return buildDropPlan(items, selectedAlbumName.value);
 };
 
-const onDropFiles = async (plan: DragFilePlan) => {
+// 松手先进本地导入弹窗，预填当前画册为输出画册（文件夹画册另带复制进同步目录）
+const onDropFiles = (plan: DragFilePlan) => {
   const target = selectedAlbum.value;
   if (!target) return;
-  await importDroppedFiles(plan, target);
+  const config = dropConfigFor(plan, target);
+  if (config) useCollectDialogsStore().dropLocal(config);
 };
 
 // ---------- 画册右键菜单（树节点） ----------

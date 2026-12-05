@@ -99,9 +99,11 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   （`views/Surf.vue` 的地址栏换 `Autocomplete`、站点卡片、记录详情与帮助对话框）。树里类型只靠图标形状区分、统一中性灰，
   强调色只给收藏的星与「轮播中」。画册的无调用方旧组件 `contextMenu/AlbumContextMenu.vue` 已删。
 - P7：插件页（`views/PluginBrowser.vue` 的列表、搜索、与卡片同尺寸的骨架 `plugin/PluginGridSkeleton.vue`、空状态、源管理三列列表、
-  新增 / 编辑源与导入源 `Dialog`）、插件详情（`views/PluginDetail.vue` 的安装 / 卸载确认换 `AlertDialog` 的 `action`；`plugin/` 下
-  详情主体、配置面板、文档渲染器与目录、PathQL 面板、右侧信息栏、卡片、快捷预览与走马灯、`KbLabel`）、外部导入 `.kgpg` 的
-  `import/PluginImportDialog.vue`（开关改 `v-model:open`）。插件文档看图换成新组件 `Lightbox`。
+  新增 / 编辑源 `Dialog`）、插件详情（`views/PluginDetail.vue` 的安装 / 卸载确认换 `AlertDialog` 的 `action`；`plugin/` 下
+  详情主体、配置面板、文档渲染器与目录、PathQL 面板、右侧信息栏、卡片、快捷预览与走马灯、`KbLabel`）、导入 `.kgpg` 的
+  `import/PluginImportDialog.vue`。插件文档看图换成新组件 `Lightbox`。
+  之后「导入源」不再有自己的对话框（按钮直接开文件选择）；`PluginImportDialog` 成了多选列表，没有 props，开关与条目在
+  `stores/pluginImport.ts`，点一行打开只读预览 `import/PluginPreviewDialog.vue`，见 [FILE_DROP_ZONES.md](FILE_DROP_ZONES.md)。
 
 - P8：运行配置页（`views/AutoConfigs.vue` 与 `components/scheduler/` 全部：卡片与插件卡片同一套外框，定时编辑气泡 `Popover` +
   `ScheduleSpecEditor`（`SegmentedControl`、快捷取值胶囊、`NumberField` / `Select`、新组件 `TimeField`），详情的分节 `DescriptionList`

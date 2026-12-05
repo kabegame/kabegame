@@ -1,5 +1,5 @@
 <template>
-  <DragFileZone class="flex w-full flex-col gap-2" :plan="planDrop" :on-drop="onDropPath">
+  <DragFileZone block class="flex w-full flex-col gap-2" :plan="planDrop" :on-drop="onDropPath">
     <KbSegmentedControl
       v-if="type === 'file_or_folder' || type === 'path'"
       class="self-start"
@@ -115,7 +115,10 @@ function extensionOf(path: string): string {
   return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
-/** 单个拖入项是否符合当前变量的类型与扩展名；不符合返回 null → 提示「此处不支持」 */
+/**
+ * 单个拖入项是否符合当前变量的类型与扩展名；不符合返回 null → 提示「此处不支持」。
+ * 热区带 block：拖错了东西不冒到外层（应用层的导入弹窗），用户的意图是填这个路径。
+ */
 function planDrop(items: DragFileItem[]): DragFilePlan | null {
   if (items.length !== 1) return null;
   const item = items[0];

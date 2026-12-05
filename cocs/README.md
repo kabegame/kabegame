@@ -395,7 +395,7 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - 适用场景：编写/迁移 V8 插件；排查 startup snapshot 生成/失效/fallback、`Kabegame.fs` / `input` 只读挂载 / `Kabegame.ffmpeg`、`fetch`、`URL`、`crypto`、`DOMParser`；更新 JS 插件模板和类型声明；排查 V8 任务偶发卡死不动（`RefCell already borrowed`）或跑插件时进程闪退；排查 V8 后端 Android 交叉编译（依赖门控 / 自建预编译产物 / NDK 链接）或网络/`Response`/`Headers` 行为。
 
 - [crawler/TASK_CONFIG.md](crawler/TASK_CONFIG.md)
-  - 主题：收集弹窗的三层配置（plugin config ⊂ task config ⊂ 自动任务 `RunConfig`）、任务级 `isDryRun` 的冻结与继承规则、**任务级失败重试**（`retryCount` 0–10、`retry_attempt` / `retry_root_id` 重试链、只对运行期失败在 worker 收尾时立即按冻结快照重发新任务、运行前失败与取消不重试、`add_and_submit` 共用提交）、插件变量的前端转换与后端合并 / 校验 / 链式 `when` 过滤、路径类变量在冻结时解析成只读 VFS 挂载并把运行时 config 改写成虚拟路径，全局唯一 `taskConfig` 的回填与交互规则，以及**收集弹窗的结构**（一个 `CollectDialog` 承载「本地」「网络」两组、来源登记表与面板约定 `panel.ts`；各面板「详细配置 → 任务设置 → 高级设置」，后两段是共用的 `TaskCommonSettings`，按来源 `hide-*` 露出字段、`ensureOutputAlbum` 统一新建输出画册）。
+  - 主题：收集弹窗的三层配置（plugin config ⊂ task config ⊂ 自动任务 `RunConfig`）、任务级 `isDryRun` 的冻结与继承规则、**任务级失败重试**（`retryCount` 0–10、`retry_attempt` / `retry_root_id` 重试链、只对运行期失败在 worker 收尾时立即按冻结快照重发新任务、运行前失败与取消不重试、`add_and_submit` 共用提交）、插件变量的前端转换与后端合并 / 校验 / 链式 `when` 过滤、路径类变量在冻结时解析成只读 VFS 挂载并把运行时 config 改写成虚拟路径，全局唯一 `taskConfig` 的回填与交互规则，以及**收集弹窗的结构**（一个 `CollectDialog` 承载「本地」「网络」两组、来源登记表与面板约定 `panel.ts`；各面板「详细配置 → 任务设置 → 高级设置」，后两段是共用的 `TaskCommonSettings`，按来源 `hide-*` 露出字段、`ensureOutputAlbum` 统一新建输出画册；「本地」组的 `openLocal` 与文件拖入入口 `dropLocal`：开着时只经待追加队列 `pendingLocalPaths` 追加路径、不重挂面板）。
   - 适用场景：改动收集弹窗、给收集弹窗加来源、调整某个来源露出的任务字段、任务「再次执行」、「以此配置运行」、插件变量表单或运行配置回填；排查选了「新建画册」后任务或配置的画册不对；排查默认值优先级、显式 `null`、`required` 拦截、隐藏字段仍被提交、`when` 链未传播，或路径变量解析 / 改写失败；排查失败后没有重试、重试次数不对、取消后仍重试、定时任务的重试丢了运行配置归属。
 
 - [../third-patches/deno/README.md](../third-patches/deno/README.md)
@@ -414,7 +414,7 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - 适用场景：排查文档/图片/模板加载、错误版本或预览失效、商店来源隔离、推荐配置导入态、启动插件负载和脚本按需读取。
 
 - [plugins/PLUGIN_ASSETS.md](plugins/PLUGIN_ASSETS.md)
-  - 主题：插件配图的**声明→打包→加载→展示**全链路，核心是**单一坐标系**。涵盖 `kbAssets` 路径数组（为何从 `kbDocAssets` 的「引用串→包内路径」对象收敛为一份插件根相对路径清单、与 `kbDoc` / `kbChangelog` 的职责划分、字段缺失即零资源、`kbDocAssets` 的打包硬错误 vs 加载 WARN 不对称）、**路径归一化契约**（8 条规则、`..` 越界判非法、引用一律按插件根解析而非 md 所在目录、不做大小写归一、Rust/TS 两份同构实现）、**为何交叉校验必须提到分支外**（删掉 md 正则回退后没有兜底，且由此实现「三个键互不依存」）、2MB/10MB 限额、保留声明顺序的 `Plugin.assetKeys` 及 HTTP 按需读取，以及「源」页面（右键）与插件选择器（hover）共用的快捷预览走马灯（路径 `banner` 前缀、声明顺序、通用 `HoverRevealPanel` 容器及其 `trigger`、为何未安装条目不出图、无图时不留 banner 区）与插件详情由路由改为弹窗。
+  - 主题：插件配图的**声明→打包→加载→展示**全链路，核心是**单一坐标系**。涵盖 `kbAssets` 路径数组（为何从 `kbDocAssets` 的「引用串→包内路径」对象收敛为一份插件根相对路径清单、与 `kbDoc` / `kbChangelog` 的职责划分、字段缺失即零资源、`kbDocAssets` 的打包硬错误 vs 加载 WARN 不对称）、**路径归一化契约**（8 条规则、`..` 越界判非法、引用一律按插件根解析而非 md 所在目录、不做大小写归一、Rust/TS 两份同构实现）、**为何交叉校验必须提到分支外**（删掉 md 正则回退后没有兜底，且由此实现「三个键互不依存」）、2MB/10MB 限额、保留声明顺序的 `Plugin.assetKeys` 及 HTTP 按需读取，以及「源」页面（右键）与插件选择器（hover）共用的快捷预览走马灯（路径 `banner` 前缀、声明顺序、通用 `HoverRevealPanel` 容器及其 `trigger`、为何未安装条目不出图、无图时不留 banner 区），以及插件详情页（独立路由 `/plugins/:pluginId`）与本地 `.kgpg` 只读预览共用的详情主体、`.kgpg` 多选导入列表。
   - 适用场景：给插件补配图；排查文档或更新日志图片「加载失败」、打包报「引用了未在 kbAssets 声明的本地资源」、单文件超 2MB 打包失败、残留 `kbDocAssets` 打包报错；改归一化规则；排查快捷预览面板不弹出或走马灯无图。
 
 - [plugins/PLUGIN_STORE_CACHE.md](plugins/PLUGIN_STORE_CACHE.md)
@@ -483,8 +483,15 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - 适用场景：写任何前端组件或样式前先读；该用哪个组件、`kb` 色板怎么用、新增或调整颜色主题、某个颜色不跟主题变、改了 `uno.config.pub.ts` 不生效、浮层停在左上角不定位、浮层被别的层盖住；提示消息 / 确认框 / 输入框该用哪个、`messageBox` 抛什么、测试里 mock 什么；表单怎么校验、下拉的空字符串选项报错、清空后选择框不显示占位；过滤 chip 面板里点子层把面板关掉、点 chip 关了又开；滚轮选择不停在选项上、级联后一列不对；菜单或动作条图标渲染报错（lucide 图标被当成按上下文的解析器）；插件文档看图在对话框里点不动；想引入组件库或从 `@kabegame/element-plus` 导入（已删除）。
 
 - [ui/FILE_DROP_ZONES.md](ui/FILE_DROP_ZONES.md)
-  - 主题：桌面文件拖入的**区域级**结构。涵盖窗口级 `useFileDrop` 与区域级 `<DragFileZone>`（注册表持有响应式 props）的分工、Enter `(0,0)` 与按 z 序（`elementsFromPoint` + 父链）命中契约、画廊/普通画册/文件夹画册统一走 `local-import` 扁平递归导入（文件夹画册带 `outputDir=sync_folder` + `copy_to_dir`）、收藏/隐藏拒绝规则、`KbPath` 的单文件/单文件夹拖入，以及应用自身拖出媒体通过 `dragstart` 标记 + `enter` 快照实现全程静默的原因。
-  - 适用场景：给页面新增/修改拖入热区；排查拖入无反应、弹窗遮挡仍导入画廊、错误创建同步画册、内部拖出误触发导入、提示「此处不支持」、浮层坐标或样式异常。
+  - 主题：桌面文件拖入的冒泡热区与确认弹窗。
+    - **结构**：窗口级 `useFileDrop`（类型探测、落点命中）与热区注册表（`<DragFileZone>` / `registerDragZone`，持有响应式 props）的分工；Enter `(0,0)`、物理像素换算与物理值兜底（根热区登记在 `body` 之后几乎不再触发）。
+    - **命中与冒泡**：`hitTestDragZones` 按 z 序（`elementsFromPoint` + 父链）返回由内到外的热区链，`resolveDragDrop` 沿链问 `plan()`，null 交给外层，`block` 不接也不外冒（只有 `KbPath`）。
+    - **应用层根热区**：`useAppFileDrop` 登记在 `document.body`（弹窗 teleport 到 body，弹窗上的落点也冒到它），`classifyAppDrop` 先去掉不支持的，全是 `.kgpg` 进插件包导入列表，有一个不是就进本地导入弹窗（混在里面的 `.kgpg` 忽略并提示），什么都不剩提示「此处不支持」。
+    - **现有热区**：根热区、画册页（可导入的画册拦下并预填输出画册，文件夹画册另带复制进同步目录、跳过已在同步目录直接下级的项；收藏 / 隐藏 / 标签目录 / 未选中冒到根）、`KbPath`；画廊与插件页没有自己的热区。
+    - **本地导入弹窗**：松手不直接提交，`dropLocal` 没开就带参数打开，「本地」开着就只追加路径（草稿不动、从 WPE 来源切回「文件夹」），追加经 store 的待追加队列 `pendingLocalPaths`（面板第一次切过去才挂载、`openLocal` 会重挂面板）。
+    - **插件包导入列表**：所有 `.kgpg` 入口（拖入、双击 / IPC、Android 回调、插件页「导入源」）都经 `stores/pluginImport.ts` 的 `request`，先解析完再开弹窗；拖入跳过同 id 同版本的已安装包、全部已导入只提示；开着时按路径追加；勾选后一次导入，点行打开只读预览 `PluginPreviewDialog`（每次重新解析拿新的预览 token）。
+    - **浮层与内部拖拽**：`FileDropOverlay` 用 `useLayerZIndex` 盖在对话框之上、框住接下拖入的热区，本地导入弹窗开着时文案是「添加 N 项到导入列表」，两个样式坑；应用自身拖出媒体靠 `dragstart` 起手时间戳 + 会话开始时 1 s 内认领一次实现静默（不能用 `dragend`），拖出窗口再拖回来按代码推断会被当成外部拖入。
+  - 适用场景：给页面新增 / 修改拖入热区或改分类规则；排查拖入无反应、松手只提示「此处不支持」、在弹窗上拖入、路径控件上拖错类型却弹出导入弹窗（少了 `block`）、拖到画册页没预填画册或文件夹画册没复制进同步目录、弹窗开着时再拖入草稿被清空或列表不变、插件包拖到任何页面后的列表 / 跳过已导入 / 混拖被忽略、浮层被对话框盖住或坐标偏移、内部拖出误触发导入、拖入文件夹却建了同步画册。
 
 - [ui/USER_MESSAGES.md](ui/USER_MESSAGES.md)
   - 主题：后端往前端发给用户看的提示的统一通道：`GlobalEmitter::emit_user_message(级别, i18n 键, 命名参数)` 广播 `user-message`（在「订阅全部」里，Tauri 各窗口、SSE、app IPC 都收得到），主窗口的 `services/userMessages.ts` 按当前语言翻译后交给看板娘（`kameMessage`，被挡住或关着时降级成 `toast`）；只在主窗口显示一次（壁纸窗口没有看板娘）；什么时候该发（调用方看不见、事后才知道的失败）、发了之后前端调用方只记日志；第一个用户是场景快捷方式的启动失败。

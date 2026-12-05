@@ -19,6 +19,18 @@ function toValue<T>(source: MaybeRefOrGetter<T>): T {
   return typeof source === "function" ? (source as () => T)() : unref(source as any);
 }
 
+/**
+ * 待装包相对已安装插件的按钮态（纯函数，列表里逐行判断时用）：
+ * 没有同 id 的已安装插件 → 安装；包的版本更新 → 更新；否则（同版本或更旧）→ 再次安装。
+ */
+export function pluginActionStateOf(
+  installed: Plugin | null | undefined,
+  plugin: Plugin,
+): Exclude<PluginActionState, "installed"> {
+  if (!installed) return "install";
+  return isUpdateAvailable(installed.version, plugin.version) ? "update" : "reinstall";
+}
+
 export function usePluginActionState(
   plugin: MaybeRefOrGetter<Plugin | null | undefined>,
   isRemote: MaybeRefOrGetter<boolean>,
@@ -33,10 +45,9 @@ export function usePluginActionState(
 
   const actionState = computed<PluginActionState>(() => {
     if (!toValue(isRemote)) return "installed";
-    const installed = installedMatch.value;
     const current = toValue(plugin);
-    if (!installed || !current) return "install";
-    return isUpdateAvailable(installed.version, current.version) ? "update" : "reinstall";
+    if (!current) return "install";
+    return pluginActionStateOf(installedMatch.value, current);
   });
 
   return { installedMatch, actionState };

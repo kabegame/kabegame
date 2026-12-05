@@ -4,12 +4,13 @@
   "video": "Video",
   "image": "Image",
   "dropSupportedTypes": "Supports folders, plugins (.kgpg), images or videos",
-  "importPluginFailed": "Failed to import plugin",
-  "addedLocalImport": "Local import task added",
   "importedPluginsCount": "Imported {count} plugins",
   "nothingToImport": "Nothing to import",
   "fileDropFailed": "Failed to process file drop",
   "dropUnsupportedHere": "These files can't be dropped here",
+  "dropIgnoredPlugins": "Ignored {count} plugin packages dropped along with them; drop plugin packages on their own",
+  "skippedImportedPlugins": "Skipped {count} plugin packages that are already imported",
+  "allPluginsImported": "All dropped plugin packages are already imported",
   "dropZone": {
     "galleryMedia": "Import {count} files to gallery",
     "galleryFolders": "Import media from {count} folders to gallery",
@@ -18,7 +19,9 @@
     "albumFolders": "Import media from {count} folders to \"{album}\"",
     "albumMixed": "Import {count} files and {folders} folders to \"{album}\"",
     "plugins": "Install {count} plugin packages",
-    "setPath": "Set to \"{name}\""
+    "appendPaths": "Add {count} items to the import list",
+    "setPath": "Set to \"{name}\"",
+    "confirmHint": "Release, then confirm in the dialog"
   },
   "pathPickFile": "Click to choose a file",
   "pathPickFolder": "Click to choose a folder",

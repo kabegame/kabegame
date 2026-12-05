@@ -4,12 +4,13 @@
   "video": "動画",
   "image": "画像",
   "dropSupportedTypes": "フォルダ、プラグイン（.kgpg）、画像、動画に対応",
-  "importPluginFailed": "プラグインのインポートに失敗しました",
-  "addedLocalImport": "ローカルインポートタスクを追加しました",
   "importedPluginsCount": "{count} 件のプラグインをインポートしました",
   "nothingToImport": "インポートするものはありません",
   "fileDropFailed": "ファイルドロップの処理に失敗しました",
   "dropUnsupportedHere": "ここにはこれらのファイルをドロップできません",
+  "dropIgnoredPlugins": "一緒にドロップされた {count} 件のプラグインパッケージは無視しました。プラグインパッケージは単独でドロップしてください",
+  "skippedImportedPlugins": "インポート済みのプラグインパッケージ {count} 件をスキップしました",
+  "allPluginsImported": "ドロップしたプラグインパッケージはすべてインポート済みです",
   "dropZone": {
     "galleryMedia": "{count} 件のファイルをギャラリーにインポート",
     "galleryFolders": "{count} 件のフォルダ内のメディアをギャラリーにインポート",
@@ -18,7 +19,9 @@
     "albumFolders": "{count} 件のフォルダ内のメディアを「{album}」にインポート",
     "albumMixed": "{count} 件のファイルと {folders} 件のフォルダを「{album}」にインポート",
     "plugins": "{count} 件のプラグインパッケージをインストール",
-    "setPath": "「{name}」に設定"
+    "appendPaths": "{count} 件をインポートリストに追加",
+    "setPath": "「{name}」に設定",
+    "confirmHint": "ドロップ後にダイアログで確認します"
   },
   "pathPickFile": "ファイルを選択",
   "pathPickFolder": "フォルダーを選択",

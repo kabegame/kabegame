@@ -112,6 +112,15 @@ writeTaskConfig(input)  // 读插件定义 + fetchPluginUserDefault，整体替�
 `defineExpose` 交出 `panel.ts` 的约定（`submit` / `canSubmit` / `submitting` / 可选的 `hint` 与左下角次要按钮
 `secondary`），提交成功后 emit `done`；宿主不认识具体来源。
 
+「本地」组的打开入口在 `stores/collectDialogs.ts`：`openLocal(来源?, 初始参数?)` 每次打开 `openSeq++`，宿主以它为 key
+重挂面板，所以每次打开都从干净的草稿开始；「再次执行」的初始参数 `LocalImportInitialConfig`（`paths`、`recursive`、
+`outputAlbumId`、`isDryRun`，文件夹画册另有 `copyToDir` + `outputDir`）只在那一次打开时生效。文件拖入走另一个入口
+`dropLocal(初始参数)`：「本地」没开时等同于 `openLocal("folder", 初始参数)`；已经开着时不重挂面板，只把 `paths`
+追加进待追加队列 `pendingLocalPaths`，停在别的来源时切到「文件夹」，其余字段不用，已填的草稿不动。`LocalFolderPanel`
+挂载时与队列变化时调 `takePendingLocalPaths()` 取走并按路径去重追加；用队列是因为面板第一次切到那个来源才挂载，
+挂没挂载都走同一条路。`openLocal` 开头清空队列。拖入的分类、画册预填与提交规则见
+[../ui/FILE_DROP_ZONES.md](../ui/FILE_DROP_ZONES.md)。
+
 每个面板的正文顺序固定为「详细配置 → 任务设置 → 高级设置」，后两段是共用组件 `crawler/TaskCommonSettings`：
 
 1. **详细配置**（最上）：插件来源是选择源 + 插件变量；网页是地址 + 插件变量；文件夹是路径与递归；WPE / Steam 是来源与条目。
@@ -157,7 +166,7 @@ writeTaskConfig(input)  // 读插件定义 + fetchPluginUserDefault，整体替�
 | `apps/kabegame/src/components/crawler/TaskCommonSettings.vue` | 任务设置 + 高级设置（`hide-*`）、新建输出画册与 `ensureOutputAlbum` |
 | `apps/kabegame/src/components/crawler/PluginConfigForm.vue` | 插件变量区（UI 格式 ↔ 后端格式） |
 | `apps/kabegame/src/composables/taskConfig.ts` | `writeTaskConfig` / 优先级纯函数 / 翻译函数 / `TaskSettings` 与 `defaultTaskSettings` |
-| `apps/kabegame/src/stores/collectDialogs.ts` | 收集弹窗当前打开的组、各平台可用来源（`SOURCES_BY_GROUP`）、上次的来源（localStorage）、再次执行的初始参数 |
+| `apps/kabegame/src/stores/collectDialogs.ts` | 收集弹窗当前打开的组、各平台可用来源（`SOURCES_BY_GROUP`）、上次的来源（localStorage）、再次执行的初始参数、文件拖入入口 `dropLocal` 与待追加路径队列 |
 | `apps/kabegame/src/stores/crawler.ts` | `taskConfig` / `taskConfigRevision` / `RunConfig` 任务参数与实时并发命令 |
 
 ## 8. 失败重试

@@ -111,7 +111,7 @@
   </div>
 
   <!-- 全局模态单例与页面布局同级，避免继承 app-container 的 flex、定位和裁剪规则 -->
-  <PluginImportDialog v-model:open="importDialogOpen" :kgpg-path="importKgpgPath" />
+  <PluginImportDialog />
   <!-- 桌面 / web 非紧凑用设置弹窗；Android（含平板宽屏、横屏手机）与紧凑布局用全屏设置页 -->
   <SettingsDialog v-if="!settingsUsesRoute" v-model:open="settingsOpen" />
   <!-- 桌面端自动更新：更新日志弹窗 + 下载进度弹窗（全局唯一，常驻以便下载中刷新存活） -->
@@ -156,6 +156,7 @@ import { useTaskDrawerStore } from "./stores/taskDrawer";
 import { storeToRefs } from "pinia";
 import FileDropOverlay from "./components/FileDropOverlay.vue";
 import PluginImportDialog from "./components/import/PluginImportDialog.vue";
+import { usePluginImportStore } from "./stores/pluginImport";
 import CollectEntryHost from "./components/collect/CollectEntryHost.vue";
 import MissedRunsDialog from "./components/scheduler/MissedRunsDialog.vue";
 import AutoConfigDialog from "./components/scheduler/AutoConfigDialog.vue";
@@ -166,6 +167,7 @@ import KamechanMascot from "./components/kamechan/KamechanMascot.vue";
 import { useActiveRoute } from "./composables/useActiveRoute";
 import { useWindowTitleSync } from "./composables/useWindowTitle";
 import { useFileDrop } from "./composables/useFileDrop";
+import { useAppFileDrop } from "./composables/useAppFileDrop";
 import { listen, emit, UnlistenFn } from "@/api/rpc";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@/api/rpc";
@@ -323,9 +325,8 @@ const modalStack = useModalStackStore();
 // 文件拖拽提示层引用
 const fileDropOverlayRef = ref<any>(null);
 
-// 外部导入插件对话框
-const importDialogOpen = ref(false);
-const importKgpgPath = ref<string | null>(null);
+// 外部导入插件（双击 .kgpg、IPC、Android 回调）：显式打开，不过滤已导入的包，照常可以再次安装
+const pluginImportStore = usePluginImportStore();
 
 // 路由视图 key，用于强制刷新组件
 const routerViewKey = ref(0);
@@ -350,6 +351,8 @@ const {
 
 // 文件拖拽
 const { init: initFileDrop } = useFileDrop(fileDropOverlayRef);
+// 应用层根热区：内层热区都不接的拖入最后落到这里（本地导入弹窗 / 插件包导入弹窗）
+useAppFileDrop();
 
 // 紧凑布局信号（Android 恒紧凑；web mode 跟随视口；Tauri 桌面永不紧凑）
 const uiStore = useUiStore();
@@ -638,8 +641,7 @@ onMounted(async () => {
       // 即使失败也继续显示 dialog
     }
 
-    importKgpgPath.value = event.payload.kgpgPath;
-    importDialogOpen.value = true;
+    void pluginImportStore.request([event.payload.kgpgPath]);
   });
 
   // Android 适配：供原生代码调用的全局方法
@@ -647,8 +649,7 @@ onMounted(async () => {
     (window as any).onKabegameImportPlugin = (path: string) => {
       console.log("[Android] Received import request:", path);
       // 触发相同的逻辑
-      importKgpgPath.value = path;
-      importDialogOpen.value = true;
+      void pluginImportStore.request([path]);
     };
   }
 

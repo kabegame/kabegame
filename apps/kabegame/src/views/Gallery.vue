@@ -2,11 +2,7 @@
   <div class="gallery-page">
     <div class="gallery-container" v-pull-to-refresh="pullToRefreshOpts">
       <div class="gallery-content-layout">
-        <DragFileZone
-          class="gallery-grid-pane"
-          :plan="(items) => buildDropPlan(items, null)"
-          :on-drop="(plan) => importDroppedFiles(plan, null)"
-        >
+        <div class="gallery-grid-pane">
           <ImageGrid
             ref="galleryViewRef"
             :adapter="adapter"
@@ -49,7 +45,7 @@
               </div>
             </template>
           </ImageGrid>
-        </DragFileZone>
+        </div>
       </div>
     </div>
   </div>
@@ -72,8 +68,6 @@ import { newRandomSortSeed } from "@/utils/galleryPath";
 import { IS_WEB } from "@/env";
 import { createImageAnalytics } from "@/track/imageAnalytics";
 import { useCollectDialogsStore } from "@/stores/collectDialogs";
-import DragFileZone from "@/components/common/DragFileZone.vue";
-import { buildDropPlan, importDroppedFiles } from "@/utils/dragFileImport";
 
 // 定义组件名称，确保 keep-alive 能正确识别
 defineOptions({
@@ -116,8 +110,7 @@ const handleEmptyStateCollect = () => {
   collectDialogs.openChooser("empty_state");
 };
 
-// ---------- 区域级文件拖入（画廊网格区域）----------
-// 接受规则由 DragFileZone 的 plan prop 承载；无需页面级 computed。
+// 文件拖入不在本页挂热区：落到画廊上的拖入冒到应用层根热区（useAppFileDrop），进本地导入弹窗
 
 // ---------- Gallery state ----------
 const galleryViewRef = ref<InstanceType<typeof ImageGrid> | null>(null);

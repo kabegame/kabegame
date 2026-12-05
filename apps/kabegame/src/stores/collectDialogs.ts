@@ -84,6 +84,11 @@ export const useCollectDialogsStore = defineStore("collectDialogs", () => {
   const chooserOpen = ref(false);
   /** 紧凑档的本地导入：系统媒体选择器（图片 / 视频 / 文件夹） */
   const mediaPickerOpen = ref(false);
+  /**
+   * 「本地」已经开着时又拖入的路径：文件夹面板挂载时与它变化时取走，合并进自己的列表。
+   * 用队列而不是直接调面板：面板第一次切过去才挂载，队列对挂没挂载是同一条路。
+   */
+  const pendingLocalPaths = ref<string[]>([]);
 
   /** 入口埋点（只在 Web 上报），事件名沿用画廊时期的 */
   function trackEntry(entry: string, from?: string) {
@@ -121,10 +126,36 @@ export const useCollectDialogsStore = defineStore("collectDialogs", () => {
   /** 打开「本地」；不给来源时停在上次的来源 */
   function openLocal(source?: LocalSource, initial?: LocalImportInitialConfig) {
     if (!LOCAL_SOURCES.length) return;
+    // 新的一次打开不带上一次没被取走的残留
+    pendingLocalPaths.value = [];
     if (source && LOCAL_SOURCES.includes(source)) localSource.value = source;
     localImportInitial.value = initial;
     openSeq.value++;
     openGroup.value = "local";
+  }
+
+  /**
+   * 拖入本地资源：「本地」没开就带着参数打开（停在「文件夹」）；已经开着就只追加路径，
+   * 输出画册等已填的草稿不动，停在别的来源时切到「文件夹」。
+   * 「网络」开着时等同于改开「本地」（换组、面板重挂）。
+   */
+  function dropLocal(config: LocalImportInitialConfig) {
+    if (!LOCAL_SOURCES.includes("folder")) return;
+    // 拖入本身就选了「本地」，「选择收集方式」层不再需要
+    chooserOpen.value = false;
+    if (openGroup.value === "local") {
+      localSource.value = "folder";
+      pendingLocalPaths.value = [...pendingLocalPaths.value, ...(config.paths ?? [])];
+      return;
+    }
+    openLocal("folder", config);
+  }
+
+  /** 取走待追加的路径（文件夹面板调用） */
+  function takePendingLocalPaths(): string[] {
+    const taken = pendingLocalPaths.value;
+    if (taken.length > 0) pendingLocalPaths.value = [];
+    return taken;
   }
 
   /** 打开「网络」；插件来源的参数由调用方先 `writeTaskConfig(...)` 写进全局 taskConfig */
@@ -148,9 +179,12 @@ export const useCollectDialogsStore = defineStore("collectDialogs", () => {
     openSeq,
     chooserOpen,
     mediaPickerOpen,
+    pendingLocalPaths,
     enter,
     openChooser,
     openLocal,
+    dropLocal,
+    takePendingLocalPaths,
     openNetwork,
     close,
   };

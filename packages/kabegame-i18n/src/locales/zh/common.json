@@ -65,7 +65,6 @@
   "noFilePath": "（未提供文件路径）",
   "pluginNotExist": "插件不存在",
   "pluginNoDoc": "该插件暂无文档",
-  "importSuccess": "导入成功",
   "version": "版本",
   "targetDir": "目标目录",
   "tip": "提示",

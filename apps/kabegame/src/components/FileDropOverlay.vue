@@ -19,25 +19,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "@kabegame/i18n";
 import { Upload } from "@lucide/vue";
-import { useModal } from "@/composables/useModal";
+import { useLayerZIndex } from "@/components/ui/layer";
 
 const { t } = useI18n();
-const fileDropModal = useModal();
 
 const visible = ref(false);
 const label = ref(t("common.dragDropText"));
 const hint = ref<string | undefined>(undefined);
 const overlayRect = ref<DOMRect | null>(null);
 
-watch(visible, (v) => (v ? fileDropModal.open() : fileDropModal.close()));
+// 非模态层：每次显示向全局计数器取新号，拖到打开着的对话框上时浮层画在对话框之上
+const zIndex = useLayerZIndex(visible);
 
 const overlayStyle = computed(() => {
   const rect = overlayRect.value;
   return {
-    zIndex: String(fileDropModal.zIndex.value),
+    zIndex: String(zIndex.value),
     top: `${rect?.top ?? 0}px`,
     left: `${rect?.left ?? 0}px`,
     width: `${rect?.width ?? 0}px`,

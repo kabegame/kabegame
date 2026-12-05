@@ -217,8 +217,11 @@ Windows 在 aura 分支里把 `mark_renderer_tainted=false` 传给 `PrepareDragD
 macOS 的 `org.chromium.chromium-initiated-drag` 保留不动——它只表示「来自 Chromium」，不触发过滤。
 
 **代价要记住**：摘掉标记后，把这份拖动再拖回本应用 webview 时，页面会像收到一次普通的系统
-文件拖入那样看到该文件（Linux 一直如此）。`useFileDrop` 的内部拖拽认领（`beginInternalDrag` +
-enter 快照）已覆盖这一情形，拖回本应用全程静默。
+文件拖入那样看到该文件（Linux 一直如此）。`useFileDrop` 的内部拖拽认领（`dragstart` 时
+`beginInternalDrag` 记下起手时刻，拖放会话开始时在 1 s 内认领一次、认领后清零，见
+[../ui/FILE_DROP_ZONES.md](../ui/FILE_DROP_ZONES.md)「应用内部拖拽静默」）只覆盖起手后在窗口内开始的那次会话：
+在窗口内松手全程静默。拖出窗口再拖回来是新的会话，认领已经用掉，按代码推断会被当成外部拖入
+（按图片分类，松手后打开本地导入弹窗）；这一条没有真机验证。
 
 ## 四层实现与维护文件
 

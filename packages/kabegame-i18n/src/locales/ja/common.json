@@ -65,7 +65,6 @@
   "noFilePath": "（ファイルパスが指定されていません）",
   "pluginNotExist": "プラグインが存在しません",
   "pluginNoDoc": "このプラグインにはドキュメントがありません",
-  "importSuccess": "インポートしました",
   "version": "バージョン",
   "targetDir": "保存先",
   "tip": "ヒント",
