@@ -21,9 +21,16 @@ Arch User Repository packaging files for [`kabegame-bin`](https://aur.archlinux.
 
 > 注意：请确保 Release 页面下存在名为 `Linux-Kabegame-standard_<版本>_amd64.deb` 的资产；如果仅调整 `depends` 等打包内容（未发新版本），先将修改提交到主仓库的 `src-tauri/kabegame/packaging/linux/aur/kabegame-bin/`，再手动触发 workflow 并传入对应 `tag` 与递增后的 `pkgrel`。
 
+## 仓库里这份的版本号
+
+`PKGBUILD` 的 `pkgver` 与 `.SRCINFO` 由 `deno task set-version` 跟着应用版本一起改（`scripts/set-version.ts` 的
+`updateAurPackageVersion`）。版本变了的时候 `pkgrel` 归 1，校验和写成 `SKIP`：新版本的 deb 要发版后才有，真实的校验和由上面的
+workflow 在发布到 AUR 时按 Release 上的 deb 填。所以仓库里这份是模板，推到 AUR 的那份才带真实校验和；想在发版前本地
+`makepkg` 试装，先照下面第 2 步把校验和换成真实值。
+
 ## 本地手动更新流程
 
-1. 修改 `PKGBUILD` 中的 `pkgver`（如有调整，重置 `pkgrel=1`）。
+1. 修改 `PKGBUILD` 中的 `pkgver`（如有调整，重置 `pkgrel=1`）；跟着应用发版时 `deno task set-version` 已经改好。
 2. 更新 `sha256sums_x86_64`：
    - 可直接从 GitHub Release 获取 `Linux-Kabegame-standard_<pkgver>_amd64.deb` 的 SHA-256 摘要；或
    - 运行 `updpkgsums`（来自 `pacman-contrib`）自动下载并更新校验和。

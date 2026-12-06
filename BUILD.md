@@ -188,4 +188,4 @@ Linux 一次构建同时出两个包，内容相同、只是包装不同：
 deno task set-version v4.7.0 
 ```
 
-这会替换几个文件里的字符串达到目的，目前没有试过alpha等实验标签。
+这会替换几个文件里的字符串达到目的（`Cargo.toml`、前端的 `.env`、Tauri 配置模板、两个 SDK 包、README 里的下载链接、AUR 包的 `PKGBUILD` 与 `.SRCINFO`），目前没有试过alpha等实验标签。
