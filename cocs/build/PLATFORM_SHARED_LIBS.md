@@ -10,7 +10,7 @@
 
 | 平台 | 暂存目录 | git 跟踪 | 内容 |
 |---|---|---|---|
-| Windows | `bin/windows/` | 否 | av*/swscale-*/swresample-* 由 os-plugin 在 build 期从 `bin/windows/x86_64/FFmpeg-build/install/bin` 收集(`.gitignore` 已忽略)。x264 静态嵌入 avcodec-\*.dll、libwinpthread 静态嵌入 avutil-\*.dll(见 `scripts/build-ffmpeg.ts`),均无需单独收集/打包 |
+| Windows | `bin/windows/` | 否 | av*/swscale-*/swresample-* 由 os-plugin 在 build 期从 `bin/windows/x86_64/FFmpeg-build/install/bin` 收集(`.gitignore` 已忽略)。x264 静态嵌入 avcodec-\*.dll、libwinpthread 静态嵌入 avutil-\*.dll(见 `scripts/build-ffmpeg.ts`),均无需单独收集/打包。**x264 这条是由校验保证的,不是自然成立的**:见下「Windows 的 x264 必须静态嵌入」|
 | Linux | `bin/linux/` | 否 | FFmpeg、x264 均静态链接；仅保留 `KABEGAME_BUNDLE_LIBS_EXTRA` 指定的额外动态库 |
 | macOS | `bin/macos/` | 否 | 仅保留 `KABEGAME_BUNDLE_LIBS_EXTRA` 逃生口；x264 已静态嵌入 FFmpeg,不随包分发任何 brew dylib |
 
@@ -106,6 +106,28 @@ macOS 的 CEF helper **不经模板变量注入**:三平台统一为 exe 旁的�
   "dmg": { "background": "packaging/macos/dmg/background.jpg" }
 }
 ```
+
+## Windows 的 x264 必须静态嵌入
+
+Windows 的 libav* 是 DLL(见本文「三平台暂存目录」),但 x264 必须**静态**嵌进 `avcodec-*.dll`:
+随包分发的只有 6 个 `av*`/`sw*` DLL,一旦 x264 成了动态依赖,产物就多一条 `libx264-165.dll`
+的 load-time 依赖,而它只存在于构建机的 MSYS2 里,最终用户启动即失败(4.7.0 的事故,
+见 [versions/latest/regression.md](../../versions/latest/regression.md))。
+
+这件事**不会自然成立**,它要同时满足两个条件,`scripts/build-ffmpeg.ts` 里各有对应处理:
+
+| 风险 | 为什么 | 处理 |
+|---|---|---|
+| PKG_CONFIG_PATH 被 login shell 重写 | 所有 bash 调用都用 `-lc`(要 MINGW64 的工具链),MSYS2 `/etc/profile` 第 53 行无条件把它设成 `/mingw64/lib/pkgconfig:...` | `MsysBridge.exportPrelude()` 在 script 内 profile 之后重新 `export` |
+| MSYS 风格路径对原生 pkgconf 无效 | configure 用的 `/mingw64/bin/pkg-config` 是原生 Win32 程序,`/d/…` 条目被静默忽略,随后回落到它的内置默认搜索路径 → 命中系统 x264 | `pkgConfigPath()` 产出 Windows 风格正斜杠路径,并用 `;` 分隔(盘符自带冒号) |
+
+命中系统包的指纹是 `.pc` 里的 `-DX264_API_IMPORTS`(把 x264 API 声明成 `__declspec(dllimport)`),
+它会出现在 `ffbuild/config.mak` 的 `CFLAGS` 里。两道校验分别守输入与产物:
+
+- `validateWindowsX264PkgConfig()` —— configure **之前**,确认 pkg-config 解析到的 `-L` 指向
+  `x264-build/install/lib`(那里只有 `libx264.a`)且不带 `-DX264_API_IMPORTS`;把失败挡在十几分钟编译之外。
+- `validateWindowsNoX264Dll()` —— 构建**之后**,用 `objdump -p` 读产物 PE 导入表,出现 `libx264*` 即 `die`。
+  这是 Windows 侧等价于 Linux 的 `validateLinuxStaticLink()` 的检查,此前缺失,事故因此一路漏到发版。
 
 ## 升级与运维
 

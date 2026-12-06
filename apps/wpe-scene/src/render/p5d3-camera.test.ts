@@ -826,7 +826,9 @@ describe("渲染器：每帧选相机对象（P5d 步骤 3 点 4）", () => {
     expect(last.zoom).toBe(3);
     const pose = activeCameraObject(bundle, renderer.sceneState!)!.pose;
     // 方案 A：产品按画布画，相机对象的视图投影带已换上的目标的投影裁切（换尺寸 / 换样式之后下一帧按新边距交）
-    const applied = (renderer as unknown as { applied: { edges: [number, number, number, number]; size: [number, number] } }).applied;
+    const applied = (
+      renderer as unknown as { applied: { edges: [number, number, number, number]; size: [number, number] } }
+    ).applied;
     expect(applied.edges).not.toBeNull();
     expect(frame).toEqual(
       orthographicCameraObjectFrame({

@@ -868,7 +868,9 @@ describe("轨迹", () => {
   });
 
   it("表外模块不执行，记在 skipped", () => {
-    const def = particle(systemJson({ operators: [{ name: "movement" }, { name: "collisionmodel", controlpoint: 0 }] }));
+    const def = particle(
+      systemJson({ operators: [{ name: "movement" }, { name: "collisionmodel", controlpoint: 0 }] }),
+    );
     const track = particleTrack({
       layers: [{ object: 0, name: "p", particle: def }],
       dts: [0.1],

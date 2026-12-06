@@ -249,6 +249,13 @@ export function usePanzoomPreview(visible: Ref<boolean>, enabled: Ref<boolean>, 
     instance?.handleUp(event);
   };
 
+  /**
+   * 底层的 Panzoom 实例。**只给开发期的「对齐到桌面」用**（`desktopAlign.ts`）：它要按量到的画布矩形
+   * 精确换算倍率与位移、临时放宽 `maxScale`、记下状态再还原，这些都超出上面那几个窄接口。
+   * 产品代码请用 `zoomTo` / `reset` / `startPan` 等，不要在这里绕过它们的钳制。
+   */
+  const getInstance = () => instance;
+
   return {
     wrapperRef,
     scale,
@@ -261,5 +268,6 @@ export function usePanzoomPreview(visible: Ref<boolean>, enabled: Ref<boolean>, 
     zoomTo,
     startPan,
     endPan,
+    getInstance,
   };
 }

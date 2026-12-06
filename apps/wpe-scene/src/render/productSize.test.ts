@@ -222,7 +222,6 @@ function layer(object: number, extra: Partial<SceneLayer> = {}): SceneLayer {
   };
 }
 
-
 function fields(extra: Partial<GeneralValues> = {}): GeneralValues {
   return { ...generalDefaults(), ...extra };
 }
@@ -261,7 +260,6 @@ function bundleOf(
     scripts: { list: [] },
   };
 }
-
 
 // ———— 渲染器 ————
 
@@ -674,11 +672,18 @@ describe("渲染器：光标与相机（按画布画 = 探针给了 canvas）", 
   it("正交带相机对象：换样式 / 换尺寸兑现之后，下一帧相机对象帧带新裁切（applyCrop 把它留给渲染器）", async () => {
     const { renderer, rect } = await start({ rect: { width: 1200, height: 600 } });
     renderer.setBackground([0, 0, 0]);
-    const camera = layer(1, { name: "camera 1", origin: [200, 100, 0], size: [], passes: [], camera: { fov: 50, zoom: 1 } });
+    const camera = layer(1, {
+      name: "camera 1",
+      origin: [200, 100, 0],
+      size: [],
+      passes: [],
+      camera: { fov: 50, zoom: 1 },
+    });
     await renderer.load(bundleOf([layer(0), camera], false));
     const scene = renderer.currentScene!;
     const setCamera = vi.spyOn(scene, "setCamera");
-    const frameOf = () => (setCamera.mock.lastCall![0] as { cameraObject?: { viewProjection: Float32Array } }).cameraObject!;
+    const frameOf = () =>
+      (setCamera.mock.lastCall![0] as { cameraObject?: { viewProjection: Float32Array } }).cameraObject!;
     const draw = () => {
       renderer.setPaused(true);
       renderer.redraw();
@@ -693,7 +698,9 @@ describe("渲染器：光标与相机（按画布画 = 探针给了 canvas）", 
     draw();
     const fit = Array.from(frameOf().viewProjection);
     expect(fit).not.toEqual(fill);
-    expect(internals(renderer).applied!.edges).toEqual(planSizedTarget([1920, 1080], [1200, 600], "fit", [0, 0, 0]).target.edges);
+    expect(internals(renderer).applied!.edges).toEqual(
+      planSizedTarget([1920, 1080], [1200, 600], "fit", [0, 0, 0]).target.edges,
+    );
     // 换尺寸（去抖后）：宽高比变了，相机对象帧再变
     fakeTimers();
     rect.width = 1500;

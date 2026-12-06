@@ -279,6 +279,7 @@
                   >
                     <ImageContent
                       ref="previewContentRef"
+                      :key="wallpaperReloadKey"
                       :image="previewImage"
                       prefer="original"
                       :video-playing="!wallpaperPaused"
@@ -334,6 +335,32 @@
                   />
                   <span class="zoom-progress-text">{{ zoomPercentText }}</span>
                 </div>
+                <!-- 开发期：把画布对齐到桌面壁纸，窗口当取景框和 Wallpaper Engine 比画面；再点一次还原。dev 构建才有 -->
+                <button
+                  v-if="IS_DEV && isPreviewWallpaper"
+                  class="control-btn"
+                  :class="{ 'is-active': desktopAligned }"
+                  type="button"
+                  title="对齐到桌面（开发）"
+                  aria-label="对齐到桌面（开发）"
+                  @click="toggleDesktopAlign($event)"
+                >
+                  <MonitorCheck />
+                </button>
+                <!-- 开发期：和桌面上的 WPE 同步起跑（会把桌面壁纸换成这张）；右键改补偿延时 -->
+                <button
+                  v-if="IS_DEV && isPreviewWallpaper"
+                  class="control-btn"
+                  :class="{ 'is-active': wpeSyncRunning }"
+                  type="button"
+                  :disabled="wpeSyncRunning"
+                  title="与 WPE 同步起跑（开发）：右键改补偿延时"
+                  aria-label="与 WPE 同步起跑（开发）"
+                  @click="startWpeSync"
+                  @contextmenu.prevent.stop="editWpeSyncDelay"
+                >
+                  <TimerReset />
+                </button>
                 <!-- 控制条定宽左对齐：缩放滑块撑开，全屏贴到最右；场景壁纸的播放速度在全屏左边（用户定；临时值，不保存；网页壁纸没有） -->
                 <PreviewSpeedControl
                   v-if="isPreviewScene"
@@ -450,10 +477,12 @@ import {
   ChevronsRight,
   Maximize,
   Minimize,
+  MonitorCheck,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  TimerReset,
   Trash2,
   TriangleAlert,
   X,
@@ -496,6 +525,9 @@ import { captureVideoCover, captureWpeCover, clearWpeSceneStorage } from "../../
 import PhotoSwipe from "photoswipe-vue/vue";
 import "photoswipe-vue/photoswipe.css";
 import { usePanzoomPreview } from "../../composables/usePanzoomPreview";
+import { useDesktopAlign } from "../../composables/useDesktopAlign";
+import { useWpeSyncStart } from "../../composables/useWpeSyncStart";
+import type { PanzoomObject } from "@panzoom/panzoom";
 import { useAudioKeepAlive } from "../../composables/useAudioKeepAlive";
 import { useModal } from "../../composables/useModal";
 import { compatibleToUrl, fileToUrl, thumbnailToUrl } from "../../utils/fileUrl";
@@ -513,7 +545,7 @@ import {
 import { confirmWpeForceRender } from "../../utils/wpeForceRender";
 import { clampPlaybackRate } from "../../utils/wpeSettings";
 import type { Plugin } from "@/stores/plugins";
-import { IS_ANDROID, IS_WEB } from "@/env.ts";
+import { IS_ANDROID, IS_DEV, IS_WEB } from "@/env.ts";
 
 const { t } = useI18n();
 /** 与模板 v-if 一致：Android（含平板宽屏）一律用 PhotoSwipe，不能按 isCompact 宽度断点判断。 */
@@ -738,6 +770,8 @@ let panzoomCanPan!: Ref<boolean>;
 /** 壁纸预览：覆盖层决定平移的起止（左键 / 中键，Ctrl+左键不平移） */
 let panzoomStartPan!: (event: PointerEvent) => boolean;
 let panzoomEndPan!: (event: PointerEvent) => void;
+/** 底层实例，只给开发期的「对齐到桌面」用 */
+let panzoomGetInstance!: () => PanzoomObject | null;
 // Android 上划删除相关状态
 const swipeDeleteActive = ref(false);
 const swipeDeleteReady = ref(false);
@@ -825,6 +859,7 @@ const markPreviewInteracting = () => {
   zoomTo: panzoomZoomTo,
   startPan: panzoomStartPan,
   endPan: panzoomEndPan,
+  getInstance: panzoomGetInstance,
 } = usePanzoomPreview(
   previewVisible,
   computed(() => !USE_PSWP),
@@ -833,6 +868,38 @@ const markPreviewInteracting = () => {
     onPanzoomEnd: markPreviewInteracting,
   },
 ));
+
+/**
+ * 开发期的「对齐到桌面」：把画布缩放 + 平移到与桌面壁纸完全重合，窗口成为取景框，可以和背后的 Wallpaper Engine
+ * 画面直接比对；窗口位置与大小不动。只在 dev 构建里渲染入口。
+ */
+const {
+  aligned: desktopAligned,
+  toggle: toggleDesktopAlign,
+  clear: clearDesktopAlign,
+} = useDesktopAlign({
+  getCanvas: () => wallpaperCanvasRef.value?.canvasEl ?? null,
+  getPanzoom: () => panzoomGetInstance(),
+});
+// 换图、关预览都会重置画面，对齐状态随之作废（没有可还原的了）
+watch([() => previewImage.value?.id, previewVisible], () => clearDesktopAlign());
+
+/** 加一就把壁纸内容整个重建（场景时钟从 0 开始），给开发期的「与 WPE 同步起跑」用 */
+const wallpaperReloadKey = ref(0);
+/**
+ * 开发期的「与 WPE 同步起跑」：重载场景 → 首帧处冻住 → 让 WPE 放同一张 → 等补偿延时 → 解冻，
+ * 两边画面于是从同一时刻开始跑。会改掉当前的桌面壁纸。只在 dev 构建里渲染入口。
+ */
+const {
+  running: wpeSyncRunning,
+  start: startWpeSync,
+  editDelay: editWpeSyncDelay,
+} = useWpeSyncStart({
+  imageId: () => (isPreviewWallpaper.value ? (previewImage.value?.id ?? null) : null),
+  paused: wallpaperPaused,
+  live: previewRendering,
+  reloadKey: wallpaperReloadKey,
+});
 
 const zoomPercent = computed(() => Math.round((panzoomScale?.value ?? 1) * 100));
 const zoomPercentText = computed(() => `${zoomPercent.value}%`);
