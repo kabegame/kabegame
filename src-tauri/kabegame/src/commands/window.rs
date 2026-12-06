@@ -13,6 +13,9 @@ pub(crate) fn hide_main_window<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> R
 
     // 不保存 window_state：用户要求每次居中弹出
     window.hide().map_err(|e| format!("隐藏窗口失败: {}", e))?;
+    // 托盘的切换项改成「显示窗口」（macOS 全屏时要先退出全屏、过一会儿才真正隐藏，不现查）
+    #[cfg(all(not(feature = "web"), not(mobile)))]
+    crate::tray::sync_window_item(&app, Some(false));
 
     Ok(())
 }

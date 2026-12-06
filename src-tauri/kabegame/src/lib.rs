@@ -608,6 +608,11 @@ pub(crate) fn configure_app(
                     }
                 }
             }
+            // 主窗口得失焦点时把托盘切换项的文字对一遍（最小化、还原等没有专门的事件）
+            #[cfg(not(feature = "web"))]
+            tauri::WindowEvent::Focused(_) if window.label() == "main" => {
+                tray::sync_window_item(window.app_handle(), None);
+            }
             tauri::WindowEvent::Destroyed => {
                 // 窗口没了：它的网页壁纸音频 / 媒体订阅随之作废（frame 级的释放见 on_webview_event）
                 if let Some(hub) = wpe_media::WpeMediaHub::existing() {

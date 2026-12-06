@@ -233,6 +233,7 @@
   "wallpaperModeConfirmOk": "繼續",
   "wallpaperModeSwitchSuccess": "壁紙模式已切換",
   "wallpaperModeSwitchFailed": "切換模式失敗",
+  "trayWallpaperActionFailed": "從托盤修改桌布設定失敗：{reason}",
   "wallpaperModeSwitchTimeout": "切換模式逾時：後端未在 30 秒內回應",
 
   "downloadIntervalTitle": "下載間隔時間",

@@ -46,6 +46,13 @@ tray:
   showWindow: ウィンドウを表示
   hideWindow: ウィンドウを隠す
   nextWallpaper: 次の壁紙
+  wallpaperEnabled: 壁紙を有効にする
+  wallpaperMode: 壁紙モード
+  displayMode: ディスプレイモード
+  wallpaperStyle: 壁紙スタイル
+  wallpaperTransition: トランジション効果
+  wallpaperRotation: 壁紙ローテーション
+  wallpaperPaused: 壁紙を一時停止
   quit: 終了
 
 notifications:

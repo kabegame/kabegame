@@ -233,6 +233,7 @@
   "wallpaperModeConfirmOk": "계속",
   "wallpaperModeSwitchSuccess": "배경화면 모드 전환됨",
   "wallpaperModeSwitchFailed": "모드 전환 실패",
+  "trayWallpaperActionFailed": "트레이에서 배경화면 설정을 변경하지 못했습니다: {reason}",
   "wallpaperModeSwitchTimeout": "모드 전환 타임아웃: 30초 내 응답 없음",
 
   "downloadIntervalTitle": "다운로드 간격",

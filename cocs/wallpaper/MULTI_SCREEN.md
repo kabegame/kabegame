@@ -188,7 +188,7 @@ pub struct Layout {
 ### 目标解析
 
 - `resolve_target(target: Option<&str>)`：`None` 或空串取默认目标；指定的目标必须在活跃集合里，否则报错（不能给休眠屏或别的显示器模式的目标设图）。
-- `target_at_cursor()`：托盘「下一张」用它。规则在纯函数 `target_for_cursor(layout, cursor_screen)` 里：
+- `target_at_cursor()`：托盘「下一张」与「显示方式」「过渡效果」两个子菜单用它。规则在纯函数 `target_for_cursor(layout, cursor_screen)` 里：
   - `single` 下取光标所在屏（`screens::screen_at_cursor()`）的目标；
   - 光标不在任何一块屏的矩形里、取不到光标位置，或那块屏不在当前布局里（刚接上、布局还没重算）时用默认目标；
   - `multiple` / `span` 只有一个目标，光标在哪都是它。
@@ -572,6 +572,7 @@ app IPC 的对应变体（协议 v5）见 [../cli/CLI_IPC.md](../cli/CLI_IPC.md)
 | 删画册（`kabegame-core/src/commands/album.rs`） | 所有目标（含不活跃的）里轮播路径以该画册为根的，路径置空、位置置 `-1` |
 | 删图、清空隐藏、整理（`commands/image.rs`、`storage/hidden_cleanup.rs`、`storage/organize.rs`） | 所有目标里指向被删图片的 `currentImageId` 清空 |
 | 托盘「下一张」（`tray.rs`） | `rotate(Some(target_at_cursor()))`：只切光标所在那块屏的目标，光标位置在菜单事件到达时读。逐屏独立以外的模式只有一个目标。macOS 每块屏都有菜单栏，从哪块屏的菜单栏点就切哪块屏 |
+| 托盘「显示方式」「过渡效果」（`tray.rs`） | 重排壁纸段时取 `target_at_cursor()` 的有效样式 / 过渡打勾并记下这个目标，点选项时带它调 `set_wallpaper_style` / `set_wallpaper_rotation_transition`；托盘图标 `Enter`（右键弹菜单前）会重排一次，所以从哪块屏的菜单栏打开就是哪块屏的目标。Linux 的 AppIndicator 不发托盘事件，但 Linux 只有一个目标 |
 | Android Worker | 读 `wallpaperTargets.multiple`；Android 只有 `multiple`、只有原生模式 |
 | dev 工具 `app_state`（`scripts/kabegame-dev/app.ts`） | 返回 `displayMode` 与 `targets`，不再有 `transition` / `transitionByMode` / `styleByMode` |
 

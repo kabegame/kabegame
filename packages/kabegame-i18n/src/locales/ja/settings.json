@@ -233,6 +233,7 @@
   "wallpaperModeConfirmOk": "続行",
   "wallpaperModeSwitchSuccess": "壁紙モードを切り替えました",
   "wallpaperModeSwitchFailed": "モードの切り替えに失敗しました",
+  "trayWallpaperActionFailed": "トレイから壁紙の設定を変更できませんでした：{reason}",
   "wallpaperModeSwitchTimeout": "モード切り替えタイムアウト：30秒以内に応答なし",
 
   "downloadIntervalTitle": "ダウンロード間隔",

@@ -781,12 +781,8 @@ const wpeWallpaperSettingFields = computed<WpeSettingKey[]>(() => {
 });
 // 「打开壁纸」关掉期间将其余壁纸控件置灰（还没读到值时按开启处理）
 const wallpaperDisabled = computed(() => settingsStore.values.wallpaperEnabled === false);
-// 普通 native 模式下关掉「打开壁纸」时提示用户系统壁纸保持现状、无法自动还原；layer-shell 原生模式会自动销毁桌面窗口，不提示
-watch(wallpaperDisabled, (disabled, prev) => {
-  if (disabled && !prev && wallpaperMode.value === "native" && !wallpaperCapabilities.isRenderedMode("native")) {
-    kameMessage.warning(t("settings.wallpaperDisabledNativeWarning"));
-  }
-});
+// 普通 native 模式下关掉「打开壁纸」的提示（系统壁纸保持现状、无法自动还原）由后端 `set_wallpaper_enabled` 经 user-message 发，
+// 设置页、托盘、IPC 都只提示一次；layer-shell 原生模式会自动销毁桌面窗口，不提示
 
 const settingsShowIds = computed(() => []);
 

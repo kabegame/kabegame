@@ -233,6 +233,7 @@
   "wallpaperModeConfirmOk": "Continue",
   "wallpaperModeSwitchSuccess": "Wallpaper mode switched",
   "wallpaperModeSwitchFailed": "Failed to switch mode",
+  "trayWallpaperActionFailed": "Couldn't change the wallpaper setting from the tray: {reason}",
   "wallpaperModeSwitchTimeout": "Mode switch timeout: no response in 30s",
 
   "downloadIntervalTitle": "Download interval",

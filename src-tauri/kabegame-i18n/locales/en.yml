@@ -46,6 +46,13 @@ tray:
   showWindow: Show Window
   hideWindow: Hide Window
   nextWallpaper: Next Wallpaper
+  wallpaperEnabled: Enable Wallpaper
+  wallpaperMode: Wallpaper Mode
+  displayMode: Display Mode
+  wallpaperStyle: Wallpaper Style
+  wallpaperTransition: Transition Effect
+  wallpaperRotation: Wallpaper Rotation
+  wallpaperPaused: Pause Wallpaper
   quit: Quit
 
 notifications:

@@ -255,6 +255,7 @@ pub fn ensure_main_window<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), St
         let _ = w.set_focus();
         #[cfg(target_os = "macos")]
         activate_macos_window(&w, &app_handle);
+        crate::tray::sync_window_item(&app_handle, Some(true));
         return Ok(());
     }
     create_main_window(&app_handle)?;
@@ -264,6 +265,7 @@ pub fn ensure_main_window<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), St
         let _ = w.set_focus();
         #[cfg(target_os = "macos")]
         activate_macos_window(&w, &app_handle);
+        crate::tray::sync_window_item(&app_handle, Some(true));
     }
     Ok(())
 }
@@ -500,10 +502,20 @@ pub fn start_event_loop<#[cfg(not(feature = "web"))] R: Runtime>(
             match &*event {
                 // 落盘是所有设置写入方的公共收口（命令、爬虫、壁纸轮播……都会改设置），
                 // 只能留在事件循环里；语言与并发等按 key 的副作用已下沉到各自 command。
-                AppEvent::SettingChange { .. } => {
+                AppEvent::SettingChange { changes } => {
                     if let Err(e) = Settings::trigger_debounce_save() {
                         tracing::warn!("保存设置失败 {}", e);
                     }
+                    // 托盘的壁纸段跟着设置走（设置页、托盘自己、CLI、GNOME 扩展掉线退回原生……任何入口改的都算）
+                    #[cfg(all(not(feature = "web"), not(mobile)))]
+                    if crate::tray::WALLPAPER_SECTION_KEYS
+                        .iter()
+                        .any(|key| changes.get(*key).is_some())
+                    {
+                        crate::tray::sync_wallpaper_section(&app);
+                    }
+                    #[cfg(any(feature = "web", mobile))]
+                    let _ = changes;
                 }
                 // surf 的所有导入路径最终都会广播 DownloadState，在这里统一反馈终态。
                 // 安卓上畅游下载也走 reqwest + 图库导入，同样在这里弹页内 toast。
