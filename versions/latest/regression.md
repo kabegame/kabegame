@@ -400,3 +400,13 @@ assets 缓存一次运行、工程目录 LRU 100，都不失效；宿主每次�
 | [ ] | TV9 路径类 | 任意 | 自定义插件的 `folder` 变量传绝对路径、相对路径、不存在的路径 | 绝对路径可用，后两种任务不启动 | 未测：只核对了 `input_mounts.rs`（非绝对路径报「必须是绝对路径」） |
 | [ ] | TV10 文档站渲染 | 任意 | `apps/docs` 起站点，看两页的新表格与页内链接（`#文本形式`、`#按类型传---var`） | 表格不错位，两个链接能跳到对应小节 | 未测：没有起文档站 |
 
+## v029 残留全局画册名索引：迁移加固与 v054 兜底清理
+
+2026-12-06 macOS。真实案例：本机 2026-08-12 的升级在 v029 上撞 UNIQUE constraint（备份 `images.db.pre-v029-index-fix-20260812-225552.bak`，v28 的库上 `idx_albums_name_ci` 与 `idx_albums_name_scoped` 并存——个别升级路径没真正走过 v006 的删除）。v029 剥除历史名称前缀会产生合法的跨层级同名，旧全局唯一索引还在就整个迁移回滚、应用起不来。改法：v029 开头先 `DROP INDEX IF EXISTS idx_albums_name_ci` 并 `CREATE UNIQUE INDEX IF NOT EXISTS idx_albums_name_scoped`；新增 v054 `drop_legacy_album_name_index` 给已越过 v029 但仍带旧索引的库兜底（残留索引是运行期地雷：跨层级建同名画册报 UNIQUE constraint），`LATEST_VERSION` 53 → 54。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | MI1 单测 | macOS | `kabegame-core` 的 `cargo test migrations`（经 `deno task test`） | v029 新用例 `drops_legacy_global_name_index_before_creating_cross_level_names`（带旧索引的库剥前缀成功、旧索引删除）与 v054 `drops_legacy_index_idempotently`（删两次幂等）通过，既有迁移用例不回归 | 2026-12-06 Claude：92 passed / 0 failed（`--lib migrations`） |
+| [ ] | MI2 编译 | macOS | `deno task check -c kabegame` | 0 error | 未单独跑：本次只改 kabegame-core 内部与版本文档，core 已随 MI1 的测试构建编译通过 |
+| [ ] | MI3 带旧索引的真实库升级 | 任一桌面 | 拿 pre-v029 备份（v28、双索引）当数据目录跑新版应用 | 启动页迁移一路跑到 v54，画册名剥前缀成功，`sqlite_master` 里没有 `idx_albums_name_ci` | 未测：本机 prod 库已在 v53（手修过），需要另找带旧索引的库或造一个 |
+| [ ] | MI4 已越过 v029 的库 | 任一桌面 | 给 v53 的库手动 `CREATE UNIQUE INDEX idx_albums_name_ci ON albums(LOWER(name))` 再启动新版 | v054 删掉它；之后在两个不同父级下建同名画册成功 | 未测 |

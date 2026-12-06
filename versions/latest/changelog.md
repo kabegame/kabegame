@@ -28,6 +28,7 @@
 - 场景壁纸里用了「滚动」效果、往左滚的图层（如「流萤 萤火微光」中下部横穿的音频波形）在 Linux 上不再看不见或被拉成一条粗细均匀的带子；以前用 NVIDIA 显卡时这类图层整层只取到最左边一列，Mac 与 Windows 上正常。
 - 场景壁纸里的视频（如「流萤 萤火微光」右侧用视频做的人物）在 Linux 的 NVIDIA 显卡上不再在几张旧画面之间来回闪；带「Video texture controls」脚本的视频每次循环到结尾也不再定格一下。
 - 场景壁纸的脚本复制出来的图层，用到 Wallpaper Engine 自带资源或壁纸自己的资源时，不再被错改成创意工坊里的路径：以前会报不支持的特性（如 `model:missing:models/workshop/<编号>/util/solidlayer.json`，看板娘提示一次），复制出来的图层不显示。现在和 Wallpaper Engine 一样，资源在壁纸里、壁纸包里或 Wallpaper Engine 安装目录里都算存在。
+- 很老的数据库升级上来时不再可能卡在「本地文件夹画册重整」迁移上（启动页报 UNIQUE constraint 升级失败）：早期版本的「画册名全局唯一」索引在个别升级路径上会残留到现在，剥除历史名称前缀出现跨层级同名时就会撞上它。现在该迁移会先删掉残留的旧索引；已经升级过去但仍带着旧索引的库也会被清理，之后在不同层级建同名画册不再无故报错。
 
 ## 开发侧
 
@@ -53,6 +54,7 @@
 
 ### Fixed
 - `layer_shell::available()` 改为按桌面识别排除 KDE Plasma 与 GNOME（原来只排除「Plasma 6 且有内置插件」与 GNOME）：KWin 也实现了 `zwlr_layer_shell_v1`，Plasma 5 Wayland 与没有内置插件的 Plasma 6 会落到 layer-shell 后端，实测背景层表面盖在 plasmashell 的桌面上面、挡住桌面图标（用 KWin「显示桌面」截图时这个表面会被一起藏起来，别据此判断）。设置页的说明随之改正：layer-shell 桌面上「壁纸模式」用新文案 `wallpaperModeDescLayerShell`（原生模式由 Kabegame 自己渲染、退出后消失），「过渡效果」「暂停壁纸」的说明不再点名窗口模式（五种语言）。
+- v029 `local_folder_rechain` 在剥除历史名称前缀之前先 `DROP INDEX IF EXISTS idx_albums_name_ci` 并确保 scoped 索引存在：个别升级路径（真实案例是一台 2026-08 升级的机器，v28 的库上两个索引并存）会把 v006 之前的全局画册名唯一索引带到 v029 门口，剥前缀产生合法的跨层级同名时整个迁移回滚、应用起不来。新增 v054 `drop_legacy_album_name_index` 给已越过 v029 但仍带旧索引的库兜底（残留索引会让运行期跨层级建同名画册报 UNIQUE constraint），`LATEST_VERSION` 提到 54。
 - `wpesl2wgsl` 的 `kb_pow` 照 fxc 处理负底数、整数指数（`src/rewrite.rs` 的 `broadcast_helpers`）：fxc 把常数整数指数展开成乘法，负底数得数学值；WGSL 的 `pow` 底数为负时结果不确定，Vulkan（NVIDIA）上是 NaN，而指数经辅助函数的形参传入后驱动也不能再按常数展开。改为底数为负且指数为整数时按 `|a|^b` 算、奇数次幂补回负号（两层 `mix(x, y, bvec)`，即 WGSL 的 `select`），其余仍是内建 `pow`：底数非负时结果不变，负底数配非整数指数仍是 NaN。起因是 WPE 自带 `effects/scroll` 的 `sign(s) * pow(s, 2.0)`。所有用到 `pow` 的着色器输出的 WGSL 文本都会变（多一次 `pow(abs(a), b)` 与选择）。
 - 场景视频播放器（`apps/wpe-scene/src/video/codecPlayer.ts`）的完整跳转改为关掉旧解码器、建新的再 `configure`，不再 `reset()` 复用：N 卡经 `nvidia-vaapi-driver` 硬解时，同一个 `VideoDecoder` reset + configure 之后吐出的帧内容是旧的（输出缓冲复用后画面不再更新）。目标帧已经喂进解码器时（`skipToFed`）不动解码器、只挪时钟，循环结尾脚本 `setCurrentTime(0)` 因此无缝；卡住重置仍走完整跳转。测试替身 `FakeEnv.nextConfigureError` 让下一个建出的解码器 configure 抛错。
 - `apps/wpe-scene` 单测的既有失败清零：不设 `KABEGAME_WPE_ROOT` 时的 11 个（手写 bundle / `takeDirty` 期望缺 P11e 的 `textures` / `textureVariants`、按 LWE 手造的 `TEXB0004` 字节、BC7 还在「格式表外照抛」列表里），设了之后才跑的 11 个（文本用例写死 `C:\Windows\Fonts`；3304642534 与 `dino_run` 的过时断言；语料用例的读取上限从固定的 80 MiB / 600 次改成按 pkg 大小与条目数给）。新增 `text/testFonts.ts`：Windows 上仍用 `%WINDIR%\Fonts`，别的平台用一个只有 `arial.ttf`（内容是 WPE `assets/fonts/NotoSans-Regular.ttf`）的临时目录。不设 root、应用管理的 WPE 目录、Steam 库的 WPE 目录三种配置下都是 0 失败。
