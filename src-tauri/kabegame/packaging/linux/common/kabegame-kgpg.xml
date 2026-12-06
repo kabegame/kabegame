@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--用来声明文件类型，但还不知道怎么打开-->
+<!-- 只声明文件类型（*.kgpg）与它的图标；由谁打开写在 kabegame.desktop 的 MimeType 里 -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-kabegame-kgpg">
     <comment>Kabegame 插件包</comment>

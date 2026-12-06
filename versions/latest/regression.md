@@ -574,3 +574,15 @@ assets 缓存一次运行、工程目录 LRU 100，都不失效；宿主每次�
 | [ ] | RP6 升级与卸载 | Fedora | 装一个版本号更高的包覆盖；再 `sudo dnf remove kabegame` | 升级时不清 Plasma 壁纸插件；卸载后 `/usr/lib/kabegame`、`/usr/lib/Kabegame` 不留空目录 | 未测 |
 | [ ] | RP7 Fedora 上的插件模式 | Fedora GNOME（Wayland、没有 DING）；Fedora KDE | GNOME 同「GNOME 桌面壁纸的鼠标与扩展更新」的 GP16、GP17；KDE 装 Plasma 壁纸插件并设一张视频壁纸 | 同各自的预期 | 未测：GNOME 45 以上走 ES 模块那份扩展包装；Plasma 壁纸插件是对着 Qt 6.6 编的 |
 | [ ] | RP8 deb 不受影响 | Ubuntu 22.04 | 装同一次构建出的 deb，卸载 | 同以前（`postrm.sh` 对 `remove` / `purge` 的行为没变） | 未测 |
+
+## Linux 安装后双击 `.kgpg` 打不开
+
+2026-12-07。用户在 Ubuntu 22.04 上装 deb 后双击 `.kgpg` 没有用 Kabegame 打开。原因：包里只有 `kabegame-kgpg.xml` 声明了类型 `application/x-kabegame-kgpg`，应用的 desktop 条目（`packaging/linux/common/kabegame.desktop`）没有 `MimeType`、`Exec` 也不带 `%f`，没有任何程序与这种类型关联；另一份带关联的 `packaging/linux/common/kabegame-kgpg.desktop` 从来没被打进包。改成在应用自己的 desktop 条目里写 `MimeType=application/x-kabegame-kgpg;` 与 `Exec={{exec}} %f`（程序本来就按参数里以 `.kgpg` 结尾的那个导入），删掉没用到的那份。deb 与 rpm 共用这个模板。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | KA1 关联登记 | host，临时的 XDG 数据目录 | 把 `kabegame-kgpg.xml` 与 desktop 条目放进一个空的数据目录，跑 `update-mime-database`、`update-desktop-database`，再 `gio mime application/x-kabegame-kgpg`；desktop 条目分别取已出的 4.7.1 deb 里的和改后的模板 | deb 里的：没有默认应用；改后的：默认应用是 `Kabegame.desktop`，`desktop-file-validate` 没有错误 | 2026-12-07 Claude：符合（两种下 `.kgpg` 都认成 `application/x-kabegame-kgpg`，差别只在有没有程序关联） |
+| [ ] | KA2 装 deb 后双击 | Ubuntu 22.04 | 装新出的 deb，在文件管理器里双击一个 `.kgpg` | Kabegame 启动（已在运行时把窗口带到前台）并打开插件包导入列表 | 未测：要重新出包 |
+| [ ] | KA3 应用已在运行时双击 | 同上 | Kabegame 开着，双击另一个 `.kgpg` | 不起第二个实例，已有的窗口打开导入列表 | 未测 |
+| [ ] | KA4 从应用菜单启动 | 同上 | 从应用菜单点 Kabegame | 照常启动，不弹导入列表（`%f` 为空） | 未测 |
+| [ ] | KA5 rpm | Fedora | 装新出的 rpm，双击一个 `.kgpg` | 同 KA2（没有安装后脚本，关联由系统的文件触发器刷新） | 未测 |
