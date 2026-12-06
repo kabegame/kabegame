@@ -65,6 +65,7 @@
 - 目录整理：GNOME Shell 扩展与 Plasma 壁纸插件从仓库根搬进 `src-tauri/kabegame/packages/`（`kabegame-gnome-shell-extension`、`kabegame-plasma-wallpaper-plugin`）；各平台的打包素材集中到 `src-tauri/kabegame/packaging/`：`linux/`（deb 与 rpm 共用的 `common/`：desktop 条目、MIME 定义、`postrm.sh`；只有 deb 用的 `deb/postinst.sh`；原仓库根的 `packaging/aur` → `aur/`）、`macos/`（`Info.plist`、内嵌的两份 plist、`dmg/`）、`windows/`（`windows-app.manifest`、`nsis/`）。`Info.plist` 不在 Tauri 约定的位置了，打包改由 `bundle.macOS.infoPlist` 指过去。`build:plasma-plugin` 发现构建目录是给别的源码路径配置的会清掉重配。
 - Android Studio 工程从 `src-tauri/kabegame/gen/android` 搬到 `src-tauri/kabegame/packages/kabegame-android`。上游 tauri-cli 把位置写死在 `gen/android`，新增 tauri 补丁 22：认环境变量 `TAURI_ANDROID_PROJECT_DIR`（`get_config` 的工程目录、CLI 与 Gradle 之间传参的文件、`tauri icon` 的安卓输出目录）。`mode-plugin.ts` 在安卓模式下设置它，路径的唯一来源是 `scripts/paths.ts` 的 `ANDROID_PROJECT_DIR_REL`；`.taurignore` 加上新目录（内置忽略只认 `gen/`）；发布脚本找 apk 的路径跟着改。拉取后要重新 `deno task patch tauri`。
 - `deno task set-version` 同步 AUR 包的版本号（`PKGBUILD` 的 `pkgver` 与 `.SRCINFO`）：版本变了时 `pkgrel` 归 1、校验和写成 `SKIP`（真实值由 `aur-publish.yml` 在发布时按 Release 上的 deb 填），版本没变不动。
+- `openssl` / `openssl-sys` 升到 0.10.82 / 0.9.118（只动 `Cargo.lock`）：0.9.111 不认 OpenSSL 4，在 Fedora 45（OpenSSL 4.0.3）上构建脚本直接报「This crate is only compatible with OpenSSL (version 1.0.2 through 1.1.1, or 3)…」。
 
 ### Fixed
 - `tauri-runtime-kbcef` 分发窗口事件（`emit_mapped_window_event`）时不再持着窗口表的借用：监听里同步调窗口 API（如 `Focused` 时读 `is_visible`）在主线程上会就地处理、再借一次窗口表，原来直接 `RefCell already borrowed` panic；改成同关窗请求的做法，监听表临时取出再调。

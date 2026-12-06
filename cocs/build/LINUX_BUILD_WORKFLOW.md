@@ -158,6 +158,10 @@ tauri-bundler 的 rpm 打包是纯 Rust 实现（`rpm` crate），不需要 `rpm
   不扫描二进制，写什么就是什么：列的是主程序与 `libcef.so` 的 `NEEDED`（`objdump -p <文件> | grep NEEDED`）去掉
   glibc / libgcc 与随包带的 `libcef.so`。托盘用的 `libayatana-appindicator3.so.1` 与 `libgtk-3.so.0` 由 fork 的
   tauri-cli 自动加（并去重）。**程序多链接了一个系统库时，deb 的 `depends` 与这里要一起加。**
+  写库名还有一个好处：发行版换了大版本的库时由它自己的兼容包接住。例：程序在 22.04 上链接的是 `libssl.so.3`，
+  Fedora 45 默认的 OpenSSL 已经是 4（`libssl.so.4`），但稳定仓库里有兼容包 `openssl3-libs` 提供
+  `libssl.so.3()(64bit)`，`dnf install` 会自动带上（2026-12-07 查的 Fedora 包元数据，未实装）。要是写成包名
+  `openssl-libs`，包装得上、程序却起不来。兼容包迟早会被发行版撤掉，到时要改成静态链接 OpenSSL 或换 rustls。
 - **文件布局同 deb**：`files` 与 deb 的那份逐项相同。随包的库在 `/usr/lib/kabegame/`，不能照 Fedora 的习惯换成
   `lib64`：主程序的 RUNPATH 是 `$ORIGIN/../lib/kabegame`。
 - **脚本**：没有安装后脚本，MIME / desktop / 图标缓存由发行版的文件触发器刷新。卸载后脚本与 deb 共用
