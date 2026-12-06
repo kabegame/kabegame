@@ -7,6 +7,7 @@ set -e
 #   没登录的用户改 Plasma 的桌面配置文件；
 # - 再删掉用户目录里带 Kabegame 标记（X-Kabegame-StreamProtocol）的那份。
 # 系统目录里别的包装的旧版（C++ / IPC 版）不碰。只在 remove / purge 时做，升级（upgrade）不动。
+# rpm 包的卸载后脚本也是这一份：rpm 传的第一个参数是还装着的份数，0 是卸载（升级是 1，不动）。
 # KABEGAME_POSTRM_DRY_RUN=1 时只打印要做的事。
 PLASMA_PLUGIN_ID="org.kabegame.wallpaper"
 
@@ -68,7 +69,7 @@ kabegame_remove_plasma_plugin() {
 }
 
 case "$1" in
-  remove|purge)
+  remove|purge|0)
     echo "[kabegame] Removing the Plasma wallpaper plugin..."
     kabegame_remove_plasma_plugin || true
 
@@ -83,6 +84,13 @@ case "$1" in
     echo "[kabegame] Cleaning icon cache..."
     command -v gtk-update-icon-cache >/dev/null 2>&1 && \
       gtk-update-icon-cache -f /usr/share/icons/hicolor || true
+
+    # rpm 只删包里登记的文件，放文件的子目录（locales/ 等）没登记成目录项，卸载后剩一串空目录；dpkg 自己会删
+    if [ "$1" = "0" ]; then
+      for dir in /usr/lib/kabegame /usr/lib/Kabegame; do
+        [ -d "$dir" ] && kabegame_run find "$dir" -depth -type d -empty -delete || true
+      done
+    fi
     ;;
 esac
 

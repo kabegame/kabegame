@@ -559,3 +559,18 @@ assets 缓存一次运行、工程目录 LRU 100，都不失效；宿主每次�
 | [ ] | MI2 编译 | macOS | `deno task check -c kabegame` | 0 error | 未单独跑：本次只改 kabegame-core 内部与版本文档，core 已随 MI1 的测试构建编译通过 |
 | [ ] | MI3 带旧索引的真实库升级 | 任一桌面 | 拿 pre-v029 备份（v28、双索引）当数据目录跑新版应用 | 启动页迁移一路跑到 v54，画册名剥前缀成功，`sqlite_master` 里没有 `idx_albums_name_ci` | 未测：本机 prod 库已在 v53（手修过），需要另找带旧索引的库或造一个 |
 | [ ] | MI4 已越过 v029 的库 | 任一桌面 | 给 v53 的库手动 `CREATE UNIQUE INDEX idx_albums_name_ci ON albums(LOWER(name))` 再启动新版 | v054 删掉它；之后在两个不同父级下建同名画册成功 | 未测 |
+
+## rpm 安装包
+
+2026-12-06。Linux 打包目标加 `rpm`（Fedora、openSUSE 等），和 deb 同一次构建、同一份二进制：`bundle.linux.rpm` 的依赖写库名能力（`lib*.so*()(64bit)`），文件布局同 deb，卸载后脚本与 deb 共用 `deb/postrm.sh`（认 rpm 传的 `0`，另清掉剩下的空目录）；`release-plugin.ts` 把 rpm 以 `Linux-Kabegame-<mode>_<ver>_x86_64.rpm` 复制到 `release/`。只做了配置与脚本，还没有出过包，RP3 起都要在 22.04 构建机与 Fedora 上做。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | RP1 配置合法 | host | 用 Linux 的上下文渲染 `tauri.conf.json.handlebars`，拿 `third/tauri` 的 `config.schema.json` 校验；再把 `rpm` 里一个键名改错校验一次 | 渲染结果合法（`targets` 为 `deb`、`rpm`，`rpm` 段有 30 项依赖与同 deb 的 `files`）；改错键名的被拒 | 2026-12-06 Claude：合法；`postRemoveScriptX` 被拒（`additionalProperties`） |
+| [x] | RP2 卸载脚本的参数 | host | `KABEGAME_POSTRM_DRY_RUN=1 sh deb/postrm.sh <参数>`，参数取 `0`、`1`、`remove`、`upgrade` | `0` 与 `remove` 走清理（Plasma 壁纸插件、缓存），`1` 与 `upgrade` 什么都不做 | 2026-12-06 Claude：符合（dry run 只打印，没有真的改桌面） |
+| [ ] | RP3 出包 | Ubuntu 22.04 构建机 | `deno task b -c kabegame --release` | `target/release/bundle/` 下 deb 与 rpm 都有；`release/` 里多一个 `Linux-Kabegame-standard_<版本>_x86_64.rpm`，deb 的名字不变 | 未测 |
+| [ ] | RP4 包的内容 | Fedora | `rpm -qp --requires`、`--scripts`、`-l` 看这个包 | 依赖都是 `lib*.so*()(64bit)`（含自动加的 `libgtk-3`、`libayatana-appindicator3`），没有 webkit；只有卸载后脚本；文件与 deb 的相同 | 未测 |
+| [ ] | RP5 安装与启动 | Fedora（GNOME Wayland，SELinux 强制模式） | `sudo dnf install ./<rpm>`，从应用菜单启动 | 依赖全部解析得到；主窗口正常显示，`ldd /usr/bin/kabegame` 没有 `not found`；`.kgpg` 文件关联到 Kabegame | 未测 |
+| [ ] | RP6 升级与卸载 | Fedora | 装一个版本号更高的包覆盖；再 `sudo dnf remove kabegame` | 升级时不清 Plasma 壁纸插件；卸载后 `/usr/lib/kabegame`、`/usr/lib/Kabegame` 不留空目录 | 未测 |
+| [ ] | RP7 Fedora 上的插件模式 | Fedora GNOME（Wayland、没有 DING）；Fedora KDE | GNOME 同「GNOME 桌面壁纸的鼠标与扩展更新」的 GP16、GP17；KDE 装 Plasma 壁纸插件并设一张视频壁纸 | 同各自的预期 | 未测：GNOME 45 以上走 ES 模块那份扩展包装；Plasma 壁纸插件是对着 Qt 6.6 编的 |
+| [ ] | RP8 deb 不受影响 | Ubuntu 22.04 | 装同一次构建出的 deb，卸载 | 同以前（`postrm.sh` 对 `remove` / `purge` 的行为没变） | 未测 |

@@ -51,9 +51,11 @@
     "active": true,
     {{#unless isAndroid}}
     "targets": [
-      {{#if isWindows}}"nsis"{{else if isMacOS}}"dmg"{{else if isLinux}}"deb"{{/if}}
+      {{#if isWindows}}"nsis"{{else if isMacOS}}"dmg"{{else if isLinux}}"deb", "rpm"{{/if}}
     ],
     {{/unless}}
+    {{!-- rpm 的 License 标签取这里（Cargo.toml 没写 license）；deb / dmg / nsis 不用它 --}}
+    "license": "GPL-3.0",
     {{!-- 只有非linux平台需要文件关联，linux用手动关联 desktop 文件 --}}
     {{#unless isLinux}}
     "fileAssociations": [
@@ -114,6 +116,39 @@
         "provides": ["kabegame"],
         "conflicts": ["kabegame"],
         "replaces": ["kabegame"]
+      },
+      {{!-- rpm（Fedora、openSUSE 等）：打包器是纯 Rust 的，和 deb 在同一次构建里出，不需要 rpmbuild。
+           - depends 写库名能力（`<soname>()(64bit)`）而不是包名：各发行版包名不同，库名相同；打包器不扫描二进制，
+             这里写什么就是什么。列的是主程序与 libcef.so 的 NEEDED（`objdump -p`）去掉 glibc / libgcc 与随包带的
+             libcef.so；托盘用的 libayatana-appindicator3 与 libgtk-3 由 tauri-cli 自动加。
+           - files 与 deb 的相同（主程序的 RUNPATH 是 $ORIGIN/../lib/kabegame，路径不能换成 lib64）。
+           - 不写安装后脚本：MIME、desktop、图标缓存由发行版的文件触发器刷新。卸载后脚本与 deb 共用一份，
+             它认 rpm 传的 0（卸载；升级是 1，不动）。
+           - 包名就是 kabegame，不要照 deb 写 provides / conflicts（和自己冲突）。 --}}
+      "rpm": {
+        "depends": [
+          "libgdk-3.so.0()(64bit)", "libgdk_pixbuf-2.0.so.0()(64bit)", "libcairo.so.2()(64bit)", "libpango-1.0.so.0()(64bit)",
+          "libglib-2.0.so.0()(64bit)", "libgobject-2.0.so.0()(64bit)", "libgio-2.0.so.0()(64bit)",
+          "libatk-1.0.so.0()(64bit)", "libatk-bridge-2.0.so.0()(64bit)", "libatspi.so.0()(64bit)",
+          "libX11.so.6()(64bit)", "libxcb.so.1()(64bit)", "libXcomposite.so.1()(64bit)", "libXdamage.so.1()(64bit)",
+          "libXext.so.6()(64bit)", "libXfixes.so.3()(64bit)", "libXrandr.so.2()(64bit)", "libxkbcommon.so.0()(64bit)",
+          "libgbm.so.1()(64bit)",
+          "libnss3.so()(64bit)", "libnssutil3.so()(64bit)", "libsmime3.so()(64bit)", "libnspr4.so()(64bit)",
+          "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)",
+          "libasound.so.2()(64bit)", "libdbus-1.so.3()(64bit)", "libudev.so.1()(64bit)", "libexpat.so.1()(64bit)",
+          "libpipewire-0.3.so.0()(64bit)"
+        ],
+        "recommends": ["libva-nvidia-driver"],
+        "files": {
+          {{#each linuxBins}}
+          "/usr/lib/kabegame/{{this}}": "../../bin/linux/{{this}}",
+          {{/each}}
+          "/usr/lib/kabegame/kabegame-cef-helper": "{{targetDir}}/release/kabegame-cef-helper",
+          "/usr/share/mime/packages/kabegame-kgpg.xml": "./deb/kabegame-kgpg.xml",
+          "/usr/share/icons/hicolor/256x256/mimetypes/application-x-kabegame-kgpg.png": "./icons/icon.png"
+        },
+        "desktopTemplate": "./deb/kabegame.desktop",
+        "postRemoveScript": "./deb/postrm.sh"
       }
     },
     {{/if}}

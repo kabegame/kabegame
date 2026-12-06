@@ -29,6 +29,13 @@ function archForDeb(): string {
   return process.arch;
 }
 
+// rpm 的架构记法（与打包器给文件名用的一致）。
+function archForRpm(): string {
+  if (process.arch === "x64") return "x86_64";
+  if (process.arch === "arm64") return "aarch64";
+  return process.arch;
+}
+
 function archForMacOS(): string {
   if (process.arch === "x64") return "x64";
   if (process.arch === "arm64") return "aarch64";
@@ -39,6 +46,7 @@ function archForMacOS(): string {
 //   Windows-Kabegame-standard_1.2.3_x64-setup.exe
 //   MacOS-Kabegame-standard_1.2.3_aarch64.dmg
 //   Linux-Kabegame-standard_1.2.3_amd64.deb
+//   Linux-Kabegame-standard_1.2.3_x86_64.rpm
 // AUR 的 packaging/aur/kabegame-bin/PKGBUILD 与 .github/workflows/aur-publish.yml 按 Linux 这个名字取 deb；
 // 应用内更新（src-tauri/kabegame/src/updater/asset.rs）只认 `-<mode>_` 与结尾，不看前缀。
 function releaseAssetFileName(params: {
@@ -52,7 +60,8 @@ function releaseAssetFileName(params: {
     return `Windows-Kabegame-${mode}_${version}_${archForWindows()}-setup${ext}`;
   }
   if (OSPlugin.isLinux) {
-    return `Linux-Kabegame-${mode}_${version}_${archForDeb()}${ext}`;
+    const arch = ext === ".rpm" ? archForRpm() : archForDeb();
+    return `Linux-Kabegame-${mode}_${version}_${arch}${ext}`;
   }
   if (OSPlugin.isMacOS) {
     return `MacOS-Kabegame-${mode}_${version}_${archForMacOS()}${ext}`;
@@ -87,18 +96,21 @@ function cliReleaseAssetFileName(params: {
   return `kabegame-cli-${mode}_${version}_${osLabel()}_${cliArch()}${ext}`;
 }
 
-function findBundleDir(root: string): string | null {
-  const p = OSPlugin.isAndroid ? path.join(root, "src-tauri", "kabegame", "gen", "android", "app", "build", "outputs", "apk", "universal", "release") 
-    : OSPlugin.isMacOS ? path.join(ARTIFACT_DIR, "release", "bundle", "dmg")
-    : OSPlugin.isWindows ? path.join(ARTIFACT_DIR, "release", "bundle", "nsis")
-    : OSPlugin.isLinux ? path.join(ARTIFACT_DIR, "release", "bundle", "deb")
-    : path.join(ARTIFACT_DIR, "release", "bundle");
-  try {
-    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) return p;
-  } catch {
-    // ignore
-  }
-  return null;
+// 安装包所在的目录。Linux 一次构建出 deb 与 rpm 两种，各在自己的目录里；只返回存在的。
+function findBundleDirs(root: string): string[] {
+  const bundle = path.join(ARTIFACT_DIR, "release", "bundle");
+  const candidates = OSPlugin.isAndroid ? [path.join(root, "src-tauri", "kabegame", "gen", "android", "app", "build", "outputs", "apk", "universal", "release")]
+    : OSPlugin.isMacOS ? [path.join(bundle, "dmg")]
+    : OSPlugin.isWindows ? [path.join(bundle, "nsis")]
+    : OSPlugin.isLinux ? [path.join(bundle, "deb"), path.join(bundle, "rpm")]
+    : [bundle];
+  return candidates.filter((p) => {
+    try {
+      return fs.existsSync(p) && fs.statSync(p).isDirectory();
+    } catch {
+      return false;
+    }
+  });
 }
 
 function pickBundleAssets(bundleDir: string, version: string): string[] {
@@ -115,11 +127,14 @@ function pickBundleAssets(bundleDir: string, version: string): string[] {
     return files.filter((p) => p.endsWith("-setup.exe"));
   }
   if (OSPlugin.isLinux) {
-    const preferred = files.filter(
-      (p) => p.endsWith(".deb") && p.includes(`_${version}_`),
-    );
-    if (preferred.length) return preferred;
-    return files.filter((p) => p.endsWith(".deb"));
+    // deb：Kabegame_<版本>_amd64.deb；rpm：Kabegame-<版本>-<release>.x86_64.rpm。目录里可能留着旧版本的包，
+    // 每种只取当前版本的；一个都对不上时退回该后缀的全部
+    const pick = (ext: string, marker: string) => {
+      const all = files.filter((p) => p.endsWith(ext));
+      const preferred = all.filter((p) => path.basename(p).includes(marker));
+      return preferred.length ? preferred : all;
+    };
+    return [...pick(".deb", `_${version}_`), ...pick(".rpm", `-${version}-`)];
   }
   if (OSPlugin.isMacOS) {
     return files.filter((p) => p.endsWith(".dmg"));
@@ -207,16 +222,16 @@ export class ReleasePlugin extends BasePlugin {
       // /dist 挂载直接落到 RELEASE_DIR,无需本 hook 再搬运。
       if (bs.context.mode?.isWeb) return;
 
-      const bundleDir = findBundleDir(ROOT);
-      if (!bundleDir) {
+      const bundleDirs = findBundleDirs(ROOT);
+      if (!bundleDirs.length) {
         throw new Error(
           `找不到构建产物目录：${path.relative(ROOT, path.join(ARTIFACT_DIR, "release", "bundle"))}`,
         );
       }
-      const assets = pickBundleAssets(bundleDir, version);
+      const assets = bundleDirs.flatMap((dir) => pickBundleAssets(dir, version));
       if (!assets.length) {
         throw new Error(
-          `未找到可复制的构建产物（bundleDir=${path.relative(ROOT, bundleDir)}）`,
+          `未找到可复制的构建产物（bundleDirs=${bundleDirs.map((dir) => path.relative(ROOT, dir)).join(", ")}）`,
         );
       }
 

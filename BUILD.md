@@ -33,7 +33,7 @@ sudo apt install build-essential pkg-config cmake ninja-build git curl file nasm
   libpipewire-0.3-dev libspa-0.2-dev
 ```
 
-包名按 Ubuntu 22.04。PipeWire 是插件模式推流和音频频谱要用的，会真的链接进程序（deb 也声明了 `libpipewire-0.3-0` 依赖）。
+包名按 Ubuntu 22.04。PipeWire 是插件模式推流和音频频谱要用的，会真的链接进程序（deb 与 rpm 也都声明了对它的依赖）。
 22.04 自带的 PipeWire 开发包是 0.3.48，Rust 绑定 pipewire-rs 原本对着它编不过，靠 [pipewire-rs 补丁](./third-patches/pipewire-rs/README.md)
 补上，所以要先做完 [三方补丁](#三三方补丁) 再编译 Kabegame，不需要另找新版的 PipeWire 开发包。
 要开发 Plasma 壁纸插件的话，再装 Qt ≥ 6.6 的开发包（`qt6-base-dev qt6-declarative-dev`，Ubuntu 24.10 起 apt 才有 6.6），
@@ -162,10 +162,22 @@ deno task dev -c kabegame
 deno task b -c kabegame --release
 ```
 
-这会构建 dmp（macos）、installer exe（windows）、deb（ubuntu 22）。
+这会构建 dmg（macos）、installer exe（windows）、deb 与 rpm（linux）。
 
-Linux 的 deb 要在 Ubuntu 22.04 里构建：程序对 glibc 的要求取决于构建机，22.04 的 glibc 2.35 能覆盖 22.04、Debian 12 以后的系统。
-打包前先按上面用 Qt 6.6 编好 Plasma 壁纸插件，再紧接着打包。虚拟机怎么搭、完整步骤与验证见 [Linux 构建工作流](./cocs/build/LINUX_BUILD_WORKFLOW.md)。
+Linux 一次构建同时出两个包，内容相同、只是包装不同：
+
+| 包 | 给谁 | 构建产物 | 复制到 `.kabegame/release/` 的名字 |
+| --- | --- | --- | --- |
+| deb | Ubuntu、Debian 等 | `target/release/bundle/deb/` | `Linux-Kabegame-standard_<版本>_amd64.deb` |
+| rpm | Fedora、openSUSE 等 | `target/release/bundle/rpm/` | `Linux-Kabegame-standard_<版本>_x86_64.rpm` |
+
+两个包都要在 Ubuntu 22.04 里构建：程序对 glibc 的要求取决于构建机，22.04 的 glibc 2.35 能覆盖 22.04、Debian 12 以后的系统，
+以及现在还在维护的 Fedora。rpm 不需要另找一台 Fedora 来出：打包器是纯 Rust 的，不用装 `rpmbuild`，也不用多装别的包。
+打包前先按上面用 Qt 6.6 编好 Plasma 壁纸插件，再紧接着打包。虚拟机怎么搭、完整步骤与验证见 [Linux 构建工作流](./cocs/build/LINUX_BUILD_WORKFLOW.md)
+（rpm 的依赖怎么写、卸载脚本与 deb 共用等见其中「rpm 包」一节）。
+
+程序多链接了一个系统库时，`tauri.conf.json.handlebars` 里 deb 的 `depends`（写包名）与 rpm 的 `depends`（写库名，如
+`libgtk-3.so.0()(64bit)`）要一起加，否则对应发行版上装得上却起不来。
 
 构建安卓用 `deno task b -c kabegame --android --release`
 构建web用 `deno task build:web`，这会启动一个docker容器构建，固定的 aliyun centos 分发系统。

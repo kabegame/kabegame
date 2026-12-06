@@ -7,6 +7,7 @@
 - 源插件包（.kgpg）可以一次拖入或选择多个：在导入列表里勾选后一起导入，点某一项可以查看它的详情。拖入或从「导入源」选择时，已经安装了同一版本的包会被跳过。
 - Linux：Hyprland、Sway、niri、River 等支持 `wlr-layer-shell` 的 Wayland 桌面上，原生模式也能设视频、GIF、网页和场景壁纸，并支持过渡效果与鼠标交互。画面由 Kabegame 自己画到桌面背景层，不需要插件或别的壁纸程序；壁纸只在 Kabegame 运行时显示，每块显示器显示同一画面。
 - Linux：标题栏中间在页面名旁边显示当前视图的 PathQL 路径（`images://gallery/…`，画廊、画册、任务详情、畅游图片四个页面有），筛选或排序一变就跟着变；路径长时可以用滚轮横向滚动，旁边的按钮一键复制完整路径，和「用当前视图轮播」用的是同一个路径。
+- Linux：新增 rpm 安装包（`Linux-Kabegame-standard_<版本>_x86_64.rpm`），给 Fedora、openSUSE 等用 rpm 的发行版，内容与 deb 相同。
 
 ### Changed
 - 托盘菜单的「显示窗口」「隐藏窗口」合成一项：主窗口开着时显示「隐藏窗口」，关着或最小化时显示「显示窗口」，点一下就切换。
@@ -48,6 +49,7 @@
 - 自绘标题栏的内容读 `composables/useWindowTitle.ts` 的三个只读值（`windowPreviewName` / `windowPageName` / `windowViewBody`）：`ImageGrid` 经新增的 `useWindowViewBody` 登记自己的 `viewBody`（与 `gridViewKey.path` 同值，非激活或路径无效时为空串），标题栏用 `viewRotationPath()` 得到完整路径；视图路径不进 `document.title`。侧栏顶部的 logo 在画了标题栏时不渲染。新增 `components/window/viewPathTokens.ts` 与文案 `window.copyViewPath` / `window.viewPathCopied`。
 - 主窗口的窗口框架（Linux）：CEF 补丁 15 给报了标题栏高度的无边框窗口换上 Chromium 客户端装饰框架 `FrameViewLinux` 的子类，得到阴影、四个 8 DIP 圆角、窗口外的缩放带，以及 `_GTK_FRAME_EXTENTS` / window geometry、输入与不透明区域；runtime 的窗口 delegate 在 Linux 上经 `titlebar_height` 报 `custom_titlebar` 登记的高度，并按 `FrameInsets`（窗口 bounds 与客户区的差，即阴影边距）换算：`inner_size` / `inner_position` / `Resized` 给客户区，`set_size` 设客户区，`set_position` 只挪位置、不再用记下的尺寸重设 bounds。前端 `useWindowFrameState().rounded`（`outerSize` 比 `innerSize` 大）决定那条 1 px 窗口边线弯不弯，半径 `WINDOW_CORNER_RADIUS`。窗口按钮改用这个框架里 Chromium 自己的 `FrameCaptionButton`（叠在页面标题栏上，顺序跟桌面的 `gtk-decoration-layout`），按钮没占的区域经 Window Controls Overlay 接口（`navigator.windowControlsOverlay`、`env(titlebar-area-*)`）给页面：`useWindowFrameState` 的 `nativeControls` / `controlsLeft` / `controlsRight`，`WindowTitleBar` 据此留位、不再画自己的按钮（没有原生按钮的运行环境仍画），按钮在左边时 logo 回侧栏；标题栏把自己的底色写进 `<meta name="theme-color">`，原生按钮据此取图标颜色。
 - 文档：插件清单字段页给每种 `kbConfig` 变量类型补上「文本形式」（把一个变量值写成一段文字的统一写法：整数、小数、布尔的真假词、逗号分隔的 `list` / `checkbox`、`options` 的 `variable` 或显示名、绝对路径，以及留空即清空等共用规则）；CLI 参考页的 `plugin run` 新增「按类型传 `--var`」，逐类型给出命令行写法、shell 引号、重复与不带 `=` 时的行为。
+- Linux 打包目标加 `rpm`：`tauri.conf.json.handlebars` 新增 `bundle.linux.rpm`（依赖写库名能力 `lib*.so*()(64bit)`，取主程序与 `libcef.so` 的 `NEEDED`；`files` 同 deb；卸载后脚本与 deb 共用 `deb/postrm.sh`，认 rpm 传的 `0` 并清掉剩下的空目录）与 `bundle.license`；`release-plugin.ts` 改成收 `bundle/deb` 与 `bundle/rpm` 两个目录，rpm 以 `Linux-Kabegame-<mode>_<ver>_x86_64.rpm` 复制到 `release/`（deb 的名字不变，更新器与 AUR 不受影响）。见 [Linux 构建工作流](../../cocs/build/LINUX_BUILD_WORKFLOW.md)「rpm 包」。
 
 ### Changed
 - `deno task b --release` 复制到 `.kabegame/release/` 的桌面安装包改成 GitHub Release 上的资产名，带系统前缀：`Windows-Kabegame-<mode>_<ver>_x64-setup.exe`、`MacOS-Kabegame-<mode>_<ver>_aarch64.dmg`、`Linux-Kabegame-<mode>_<ver>_amd64.deb`（`scripts/plugins/release-plugin.ts` 的 `releaseAssetFileName`）。4.7.0 起发布时是手动改名的，AUR 的 `packaging/aur/kabegame-bin/PKGBUILD` 与 `aur-publish.yml` 按 Linux 这个名字取 deb；CLI 与 Android apk 的名字不变。应用内更新只认 `-<mode>_` 与结尾，新旧两种名字都能匹配。四份 README 与安装文档的文件名跟着改，安装文档里 CLI 一列原来写错了（`Kabegame-cli-standard_<版本>_x64-setup.exe` 等），改成实际的 `kabegame-cli-standard_<版本>_windows_x64.exe` 等。

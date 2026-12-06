@@ -131,10 +131,11 @@ ssh ubuntu22 'setsid bash /home/cm/code/kabegame/.vm/run-build.sh > \
    6.6.3」。产物在树内 `bin/linux/x86_64/plasma-wallpaper-plugin-build/package/`，下一步打包时拷进 resources；没有产物
    时 deb 照常出、只是不带插件（插件模式只在已经装过插件的 Plasma 6 上可选）。CMake 构建目录按系统与 Qt 分开
    （`cmake-r<修订>-ubuntu-22.04-6.6.3-gcc_64`），不会和 host 开发用的那份互相污染。
-4. **构建主程序 + deb**：`deno task b -c kabegame --release` → `target/release/bundle/deb/*.deb`
-   （Linux 打包目标仅 `deb`，无 appimage/rpm）。`--release` 触发 **ReleasePlugin**：
-   `-C codegen-units=1`、构建后自动把 deb 以规范名
-   `Linux-Kabegame-<mode>_<ver>_amd64.deb`（即 GitHub Release 与 AUR 用的资产名）复制到共享盘的 `release/`（host 直接可见），无需手拷。
+4. **构建主程序 + deb + rpm**：`deno task b -c kabegame --release` → `target/release/bundle/deb/*.deb` 与
+   `target/release/bundle/rpm/*.rpm`（Linux 打包目标是 `deb` 与 `rpm`，无 appimage；rpm 见下「rpm 包」）。
+   `--release` 触发 **ReleasePlugin**：`-C codegen-units=1`、构建后自动把两个包以规范名
+   `Linux-Kabegame-<mode>_<ver>_amd64.deb`（即 GitHub Release 与 AUR 用的资产名）、
+   `Linux-Kabegame-<mode>_<ver>_x86_64.rpm` 复制到共享盘的 `release/`（host 直接可见），无需手拷。
 
 ## 验证（务必做）
 
@@ -145,6 +146,39 @@ objdump -T root/usr/bin/kabegame | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail
 # 新名符号：必须为 0
 objdump -T root/usr/bin/kabegame | grep -c __isoc23
 ```
+
+## rpm 包
+
+给 Fedora、openSUSE 等用 rpm 的发行版。和 deb 是同一次构建、同一份二进制，只是换一种包装，所以也在 22.04 guest 里出：
+tauri-bundler 的 rpm 打包是纯 Rust 实现（`rpm` crate），不需要 `rpmbuild`，也不需要 Fedora 构建机。glibc 地板同 deb（2.35）。
+
+配置在 `tauri.conf.json.handlebars` 的 `bundle.linux.rpm`：
+
+- **依赖写库名，不写包名**：`libgtk-3.so.0()(64bit)` 这种形式（rpm 的 soname 能力），各发行版包名不同、库名相同。打包器
+  不扫描二进制，写什么就是什么：列的是主程序与 `libcef.so` 的 `NEEDED`（`objdump -p <文件> | grep NEEDED`）去掉
+  glibc / libgcc 与随包带的 `libcef.so`。托盘用的 `libayatana-appindicator3.so.1` 与 `libgtk-3.so.0` 由 fork 的
+  tauri-cli 自动加（并去重）。**程序多链接了一个系统库时，deb 的 `depends` 与这里要一起加。**
+- **文件布局同 deb**：`files` 与 deb 的那份逐项相同。随包的库在 `/usr/lib/kabegame/`，不能照 Fedora 的习惯换成
+  `lib64`：主程序的 RUNPATH 是 `$ORIGIN/../lib/kabegame`。
+- **脚本**：没有安装后脚本，MIME / desktop / 图标缓存由发行版的文件触发器刷新。卸载后脚本与 deb 共用
+  `deb/postrm.sh`：deb 传 `remove` / `purge`，rpm 传还装着的份数（0 是卸载，升级是 1、不动），脚本两种都认；rpm 卸载时
+  另外删掉 `/usr/lib/kabegame`、`/usr/lib/Kabegame` 下剩的空目录（rpm 只删登记过的文件，放文件的子目录没登记成目录项）。
+- **包名**是 `kabegame`（产品名转小写），文件名 `Kabegame-<ver>-1.x86_64.rpm`。不要照 deb 写 `provides` / `conflicts`
+  `kabegame`：会和自己冲突。
+- `License` 标签取 `bundle.license`（`GPL-3.0`）。没有签名（要签设 `TAURI_SIGNING_RPM_KEY`），本地文件 `dnf install ./x.rpm`
+  默认不查签名。
+
+在 Fedora 上验证：
+
+```bash
+rpm -qp --requires <rpm>            # 依赖：都是 lib*.so*()(64bit)，没有 webkit
+rpm -qp --scripts <rpm>             # 只有 postuninstall
+sudo dnf install ./<rpm>            # 依赖都解析得到才装得上
+ldd /usr/bin/kabegame | grep "not found"   # 应当没有输出
+```
+
+2026-12-06 加的配置，**还没有出过包**：模板渲染结果过了 tauri 的配置 schema，卸载脚本用 `KABEGAME_POSTRM_DRY_RUN=1`
+分别以 `0` / `1` / `remove` / `upgrade` 跑过；真机项见 `versions/latest/regression.md`「rpm 安装包」。
 
 ## 踩坑清单（核心价值）
 
