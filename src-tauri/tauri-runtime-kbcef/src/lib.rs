@@ -117,7 +117,9 @@ pub fn disable_wheel_zoom(webview_label: &str) {
 /// - 该 label 的 webview 把页面的拖动区（CSS `app-region: drag / no-drag`）交给所在窗口，CEF 的无边框
 ///   框架视图据此把拖动区答成标题栏（移动、双击、右键窗口菜单都由系统处理）；没登记的 webview 一律不转发，
 ///   外部网页不能决定窗口哪里可拖（有边框窗口的框架视图同样认拖动区）。
-/// - macOS：该窗口无边框时仍保留红绿灯，垂直居中在 `height_dip` 高的标题栏里（尚未实现）。
+/// - Linux：该窗口无边框时换上 CEF 补丁 15 的客户端装饰框架（阴影、圆角、窗口外的缩放带、原生窗口按钮）。
+/// - macOS：该窗口无边框时仍保留红绿灯，垂直居中在 `height_dip` 高的标题栏里；水平位置是系统的，
+///   页面在标题栏左端给它留出位置。
 ///
 /// 无边框本身照常用 Tauri 的 `decorations(false)`。key 是 webview 的 label；主窗口的 window 与 webview
 /// 同名。

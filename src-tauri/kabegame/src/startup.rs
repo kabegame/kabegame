@@ -141,7 +141,7 @@ pub fn init_kgpg_plugin(
 }
 
 /// 主窗口自绘标题栏的高度（DIP）。与前端 `apps/kabegame/src/utils/windowFrame.ts` 的 `TITLEBAR_HEIGHT` 成对，改一处要改另一处。
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const MAIN_TITLEBAR_HEIGHT: f32 = 36.0;
 
 #[cfg(all(not(target_os = "android"), not(feature = "web")))]
@@ -174,8 +174,9 @@ pub fn create_main_window<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Resul
     // 补丁 10：iframe 上的 Ctrl+滚轮不缩放整个应用（主文档的由 App.vue 拦，子 frame 的它收不到）
     tauri_runtime_kbcef::disable_wheel_zoom("main");
 
-    // 主窗口由应用页自己画标题栏：页面的拖动区（`app-region`）交给窗口。目前只在 Linux 上无边框。
-    #[cfg(target_os = "linux")]
+    // 主窗口由应用页自己画标题栏：页面的拖动区（`app-region`）交给窗口。Linux 与 macOS 上无边框
+    // （macOS 保留系统的红绿灯，垂直居中在这条标题栏里）；Windows 仍是系统标题栏。
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     tauri_runtime_kbcef::custom_titlebar("main", MAIN_TITLEBAR_HEIGHT);
 
     let builder =
@@ -198,7 +199,7 @@ pub fn create_main_window<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Resul
             .initialization_script_for_all_frames(crate::commands::wpe_web::WPE_SHIM_JS);
 
     // 无边框：标题栏由前端绘制（见上面的 custom_titlebar）。
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let builder = builder.decorations(false);
 
     // #[cfg(not(target_os = "macos"))]

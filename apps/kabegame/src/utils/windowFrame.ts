@@ -1,5 +1,5 @@
 import { shallowRef, type ShallowRef } from "vue";
-import { IS_LINUX } from "@/env";
+import { IS_LINUX, IS_MACOS } from "@/env";
 import { WINDOW_KIND } from "@/windowKind";
 
 /** 主窗口自绘标题栏的高度（px）。与 Rust `startup.rs` 的 `MAIN_TITLEBAR_HEIGHT` 一致。 */
@@ -15,7 +15,21 @@ export const WINDOW_CORNER_RADIUS = 8;
  * 主窗口在这些平台上是无边框的、标题栏由应用页自己画（Rust 侧 `startup.rs` 是同一组 `cfg`）。
  * 其余平台与窗口仍是系统标题栏。
  */
-export const HAS_CUSTOM_TITLEBAR = WINDOW_KIND === "main" && IS_LINUX;
+export const HAS_CUSTOM_TITLEBAR = WINDOW_KIND === "main" && (IS_LINUX || IS_MACOS);
+
+/**
+ * 页面要不要沿窗口四边画 1px 边线。只有 Linux：那里的无边框窗口没有系统边框（阴影与圆角由 CEF 的窗口框架给）；
+ * macOS 的无边框窗口仍是系统窗口，边框、阴影、圆角都是系统画的，页面再画一圈直角线会在圆角处被裁断。
+ */
+export const DRAWS_WINDOW_BORDER = HAS_CUSTOM_TITLEBAR && IS_LINUX;
+
+/**
+ * macOS 的红绿灯在标题栏左端占掉的宽度（px）：从窗口左边到绿灯的右边。红绿灯是系统画的：CEF 把它垂直居中在
+ * 标题栏里，水平位置不给调，也不经 Window Controls Overlay 报给页面，所以按实测的位置写死。
+ * macOS 26 实测（36 px 的标题栏）：三个按钮各 14 px 宽，左起 20、43、66，绿灯右边到 80；纵向 11–25，居中。
+ * 与右边内容的间隙由内容自己留（图片名的 `pl-3`）。
+ */
+export const MAC_TRAFFIC_LIGHTS_WIDTH = 80;
 
 const currentHeight = shallowRef(0);
 

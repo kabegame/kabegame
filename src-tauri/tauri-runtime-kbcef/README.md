@@ -42,7 +42,7 @@ Windows/Linux 使用 `Ctrl+Shift+D`。
 | Raw window handle | Linux 返回 Xlib window，Windows 返回 Win32 HWND（+HINSTANCE）；macOS CEF Views 暂不暴露 NSView，返回 unavailable |
 | 文档标题回调 | 仅在注册 `on_document_title_changed` 时挂载 `TauriCefDisplayHandler`，将 CEF `on_title_change` 转给 Tauri；过滤 `browser.is_popup()`，真实弹窗（`NEW_POPUP`）和 DevTools 的标题不会覆盖 opener 窗口。未注册回调的窗口不挂载 `DisplayHandler`。 |
 | 文件拖放 | `TauriCefDragHandler` 同时负责落点侧与起手侧。落点侧把 CEF 回调翻成 Tauri 的四态 `WindowEvent::DragDrop`（Enter/Over/Drop/Leave），前端 `onDragDropEvent` 因此可用；挂载与否遵循 `webview_attributes.drag_drop_handler_enabled`（默认 true），关掉即回落 CEF 默认行为。**依赖 `third-patches/cef/02`**：上游 CEF 只有 `OnDragEnter`，它唯一的能力是取消整个拖放，既拿不到落点也无法在保留拖放的前提下抑制 Chromium 默认的「导航到被拖入的文件」；patch 补出 `OnDragOver`/`OnDragLeave`/`OnDrop`，`OnDrop` 返回 true 即中止投递给渲染进程。起手侧在三个桌面平台上读取前端声明的图片 id，经 app resolver 授权后注入真实本地文件（Linux / Windows 走 aura 推模型，Windows 落地为 `CF_HDROP`；macOS 走 `WebDragSource` 拉模型），**依赖带 Chromium 内层 patch 的 `third-patches/cef/03`**。语义对齐 wry 的 `with_drag_drop_handler`。Enter 回调不带坐标，按原点上报（紧随的首个 Over 会带来真实位置）；Drop 不带坐标，沿用最后一次 Over 的位置 |
-| 自绘标题栏（公开 API） | `custom_titlebar(label, height_dip)`：建窗前登记，该 label 的 webview 把页面的拖动区（CSS `app-region`）转给所在窗口，CEF 的无边框框架视图把它答成标题栏；没登记的 webview 不转发。无边框本身用 Tauri 的 `decorations(false)`。见下「自绘标题栏」 |
+| 自绘标题栏（公开 API） | `custom_titlebar(label, height_dip)`：建窗前登记，该 label 的 webview 把页面的拖动区（CSS `app-region`）转给所在窗口，CEF 的无边框框架视图把它答成标题栏；没登记的 webview 不转发。无边框本身用 Tauri 的 `decorations(false)`。登记的高度报给 CEF：Linux 上换客户端装饰的窗口框架（补丁 15），macOS 上保留红绿灯并居中在标题栏里。见下「自绘标题栏」 |
 | 文件访问：两项能力与文档闸门 | 建窗前按 label 登记 `allow_file_documents`（CEF 04）和 `allow_app_local_resources`（05/06）；CEF 07 在建工厂时捕获文档与父文档 URL。应用页主 frame 的图库媒体子资源免检；`file:` 文档按自身路径、应用页发起的子 frame 导航按目标路径向应用注册的 `set_file_scope_resolver` 取访问范围。未知归属拒绝；worker 的 `file:` 工厂已由 07 移除。 |
 | `file:` 文档的 IPC 来源 | `GetResourceRequestHandler` 读取 07 文档头，按 initiator 与文档 URL 经 `ipc_origin` 算一次 `Origin`，`IpcResourceRequestHandler::GetResourceHandler` 直接交出 Tauri 协议 handler；认不出为 `null`。scheme factory 只兜底未归属 IPC，并以 `null` 失败关闭；`cef-ipc` 不合法 Origin 用 `kabegame-unattributed://ipc/` 交给 ACL 拒绝。 |
 | 子 frame IPC（tauri 补丁 18–19） | CEF 给每个子 frame 注入 Tauri 桥，请求带 `IpcFrame::Sub` 与 `SubframeId`，响应、监听、事件与 Channel 送回调用方；销毁时清监听。回退通道 `Origin` 不合法时所有 frame 使用 `kabegame-unattributed://ipc/`，由 ACL 拒绝。 |
@@ -53,14 +53,15 @@ Windows/Linux 使用 `Ctrl+Shift+D`。
 
 ## 自绘标题栏
 
-主窗口在 Linux 上是无边框窗口，标题栏由应用页自己画（前端的约定见 `cocs/ui/COMPONENT_LIBRARY.md`「窗口标题栏」）。
-Windows 与 macOS 的主窗口、以及畅游 / 爬虫 / 壁纸窗口仍是系统标题栏。runtime 只做一件事：把页面声明的拖动区交给窗口。
+主窗口在 Linux 与 macOS 上是无边框窗口，标题栏由应用页自己画（前端的约定见 `cocs/ui/COMPONENT_LIBRARY.md`「窗口标题栏」）。
+Windows 的主窗口、以及畅游 / 爬虫 / 壁纸窗口仍是系统标题栏。runtime 做两件事：把页面声明的拖动区交给窗口；把登记的标题栏高度报给 CEF
+（Linux 上换窗口框架，macOS 上摆红绿灯）。
 
 - **登记**：`tauri_runtime_kbcef::custom_titlebar(label, height_dip)`（`titlebar.rs`，label → 高度的进程内表），必须在建窗前调，
   写法同 `allow_app_local_resources` / `disable_wheel_zoom`。key 是 webview 的 label；主窗口的 window 与 webview 同名 `main`。
-  无边框本身照常用 Tauri 的 `decorations(false)`，`is_decorated()` 照实返回 false。`height_dip` 在 Linux 上经窗口 delegate 的
-  `titlebar_height` 报给 CEF，作为「这个无边框窗口是自己画标题栏的应用窗口」的标志（见下「窗口框架」）；macOS 的红绿灯定位尚未实现，
-  那个回调在 macOS 上另有含义，所以只在 Linux 上报。
+  无边框本身照常用 Tauri 的 `decorations(false)`，`is_decorated()` 照实返回 false。`height_dip` 经窗口 delegate 的 `titlebar_height`
+  报给 CEF（只对登记了的无边框窗口），两个平台上含义不同：Linux 上是「这个无边框窗口是自己画标题栏的应用窗口」的标志（见下「窗口框架」）；
+  macOS 上是系统标题栏的高度（见下「macOS：红绿灯」）。Windows 上 CEF 只拿它算查找栏 / 对话框的让位，不报。
 - **拖动区转发**：页面里计算样式 `app-region` 为 `drag` / `no-drag` 的盒子由 Blink 汇总成列表报给浏览器进程
   （`CefDragHandler::OnDraggableRegionsChanged`）。CEF 不会自己把它交给 Views 窗口，`TauriCefDragHandler::on_draggable_regions_changed`
   对登记过的 label 把每个区域从 BrowserView 坐标换成窗口坐标（`convert_point_to_window`；主窗口的 BrowserView 铺满客户区，换算是恒等的），
@@ -94,6 +95,19 @@ Windows 与 macOS 的主窗口、以及畅游 / 爬虫 / 壁纸窗口仍是系�
   给客户区，`outer_size` / `outer_position` 给 bounds，`set_size` 设的是客户区（加上边距再交给 CEF）；建窗时的初始尺寸由 CEF 当作
   看得见的窗口。边距不为 0 就表示此刻有阴影和圆角，前端据此（`outerSize` 比 `innerSize` 大）让自己画的 1 px 窗口边线跟着弯。
   其它窗口边距恒为 0，这几个值和以前一样；Windows / macOS 不换算。
+- **macOS：红绿灯（不需要 CEF 补丁）**：CEF 给无边框窗口建的 `NSWindow` 仍是带标题栏样式的系统窗口，只是标题栏透明、标题隐藏、
+  内容铺满整个窗口（`CefNSWindow` 的 `contentRectForFrameRect` 返回整个窗口），所以边框、阴影、圆角、缩放边都是系统的，窗口 bounds 就是
+  看得见的窗口。runtime 对登记了标题栏的无边框窗口做两件事：`with_standard_window_buttons` 返回 1，保留红绿灯（CEF 只在 macOS 上看
+  这个回调）；`titlebar_height` 报登记的高度，CEF 的 `CefThemeFrame` 拿它覆盖系统标题栏的高度（`_titlebarHeight`，全屏时不覆盖），
+  无边框窗口的红绿灯居中在这么高的一条里（`_shouldCenterTrafficLights`）。红绿灯的水平位置是系统的，不给调（Tauri 的
+  `traffic_light_position` 仍是空操作），也不经 Window Controls Overlay 报给页面，页面按实测宽度留位。
+  拖动区一路照常：CEF 的框架视图把拖动区答成 `HTCAPTION`，Chromium 的 `BridgedContentView` 在那里 `hitTest:` 返回 nil，事件落到框架视图，
+  `performWindowDragWithEvent:` 交给系统移动；双击按系统设置「连按窗口标题栏以…」（`AppleActionOnDoubleClick`，未设置时缩放）。
+  macOS 26.6 上用系统级鼠标事件（`CGEventPost`）实测：
+  - 36 px 的标题栏里，红绿灯三个按钮各 14 px，左起 20、43、66，纵向 11–25，正好居中；进出全屏后位置逐像素不变。
+  - 系统标题栏的高度被改成了 36，但这一行里页面声明 `no-drag` 的元素照样收到真实点击（AppKit 的标题栏视图不截走），拖动区里按下时页面收不到事件。
+  - 拖空白处移动窗口；双击放大到铺满可见区域、`is_maximized` 为真，再双击还原；右键空白处什么都不发生（macOS 没有窗口菜单，页面也收不到
+    `contextmenu`）；红灯走 `CloseRequested`（主窗口隐藏到托盘），黄灯最小化，绿灯进全屏（全屏时页面不画标题栏）。
 - **几条实测到的行为**（KDE Plasma Wayland，缩放 1.45）：
   - 子 frame 里的 `app-region` 不上报，只有主文档的盒子上报。
   - 拖动区只看布局，不看遮挡、`z-index` 与 `pointer-events`；列表没变时 Blink 不回调（开关一层遮罩不产生报告）。

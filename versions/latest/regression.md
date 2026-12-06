@@ -763,3 +763,25 @@ assets 缓存一次运行、工程目录 LRU 100，都不失效；宿主每次�
 | [ ] | AP5 出包 | 安卓构建环境 | `deno task b -c kabegame --android --release` | 出 apk，并被复制到 `.kabegame/release/`（发布脚本按新路径找） | 未测 |
 | [ ] | AP6 Android Studio 直接打开 | Android Studio | 打开 `packages/kabegame-android` 做 Gradle sync | 环境里没有 `TAURI_ANDROID_PROJECT_DIR` 时 Gradle 回调 CLI 会报工程目录不存在；带上后正常 | 未测；已写进 CLI fork 文档「已知边界」 |
 | [ ] | AP7 `tauri icon` | host | 带 `TAURI_ANDROID_PROJECT_DIR` 跑 fork 的 `cargo tauri icon` | 安卓图标写进新工程的 `app/src/main/res` | 未测 |
+
+## 主窗口自绘标题栏（macOS）
+
+2026-12-07。macOS 的主窗口也改成无边框 + 应用自绘标题栏（`startup.rs` 的 `custom_titlebar` 与 `decorations(false)` 加上 macOS，前端 `HAS_CUSTOM_TITLEBAR` 加 `IS_MACOS`），不需要 CEF 补丁：CEF 给无边框窗口建的 `NSWindow` 仍是带标题栏样式的系统窗口（透明标题栏、内容铺满），runtime 对登记了标题栏的无边框窗口在 `with_standard_window_buttons` 返回 1（保留红绿灯）、`titlebar_height` 在 macOS 上也报 36（红绿灯居中在这一行里）。红绿灯是系统画的、在左端，不经 Window Controls Overlay 报位置，页面按实测宽度 `MAC_TRAFFIC_LIGHTS_WIDTH = 80` 留位、logo 回侧栏；边框、阴影、圆角是系统的，页面不画 1 px 边线（`DRAWS_WINDOW_BORDER` 只 Linux）。Linux 的行为不变。
+
+实测环境：macOS 26.6（MacBook，2× 屏，1512×982），dev app。打勾的项是 Claude 在用户机器上做的：窗口几何读 `CGWindowListCopyWindowInfo`，外观用 `screencapture -l` 截窗口再按像素量，鼠标用 `CGEventPost` 发系统级事件（走 AppKit 的真实命中测试，不是 CDP 的页面事件），页面状态经 kabegame-dev 的 `/eval` 读。合成拖动事件发得太快时窗口会少跟一截位移（只发生在合成事件上，放慢到每 15 ms 一步后纵横都完全跟手）。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | TM1 类型与单测 | macOS | `deno task check -c kabegame`；check-kabegame driver 的 vue-tsc；`apps/kabegame` 的 `src/components/window/` 下 vitest | 0 error、0 失败；原有标题栏测试钉成 Linux、不随跑测试的机器变；新增的 macOS 测试通过 | 2026-12-07 Claude：cargo check 与 vue-tsc 0 error；3 个文件、14 个用例通过（含新增 `WindowTitleBar.macos.test.ts`） |
+| [x] | TM2 窗口外观 | macOS 26.6 | 打开主窗口，截窗口并量左上角 | 窗口外框等于内容（没有多一条系统标题栏）；红绿灯在左端、垂直居中在 36 px 的标题栏里；中间是页面名；右边没有页面画的按钮；logo 在侧栏；没有页面画的直角边线 | 2026-12-07 Claude：窗口 1200×800、外框与 `innerWidth/innerHeight` 相同；三个按钮各 14 px，左起 20、43、66（右边到 80），纵向 11–25；标题栏下沿在 35–36；`.window-border` 不存在 |
+| [x] | TM3 标题栏里能点的元素 | macOS 26.6 | 画廊页，真实鼠标点视图路径、点复制按钮 | 两处都收到真实点击（系统标题栏高度被改成 36 后，AppKit 的标题栏视图不截走 `no-drag` 区域的点击）；剪贴板是完整路径 | 2026-12-07 Claude：页面记到 `isTrusted` 的 `pointerdown` / `click`（路径 div、复制按钮的 svg）；剪贴板 `images://gallery/hide/sort/by-id` |
+| [x] | TM4 拖动 | macOS 26.6 | 真实鼠标在标题栏空白处拖动；打开图片预览后再拖 | 窗口跟着走，拖动期间页面收不到事件；预览开着时同样能拖 | 2026-12-07 Claude：(156, 76) → (256, 116) 等，拖回后回到原位；页面一个事件都没收到；预览开着时拖动生效 |
+| [x] | TM5 双击 | macOS 26.6（「连按窗口标题栏以」为默认） | 真实鼠标双击标题栏空白处，再双击 | 放大铺满可见区域、`is_maximized` 为真；再双击还原到原位置原尺寸 | 2026-12-07 Claude：`AppleActionOnDoubleClick` 未设置；放大到 1512×884（留出菜单栏），`is_maximized` true；还原到 (156, 76) 1200×800、false |
+| [x] | TM6 右键 | macOS 26.6 | 真实鼠标右键标题栏空白处 | 什么都不发生（macOS 没有窗口菜单），不弹页面的右键菜单 | 2026-12-07 Claude：截图没有菜单，页面没收到 `contextmenu` |
+| [x] | TM7 红绿灯 | macOS 26.6 | 真实鼠标点红灯、黄灯、绿灯，每次之后经 dev 的 show-window 叫回窗口 | 红灯：隐藏到托盘（同以前的关闭按钮）；黄灯：最小化；绿灯：进全屏 | 2026-12-07 Claude：红灯后 `is_visible` false、`is_minimized` false；黄灯后 `is_minimized` true；绿灯后 `is_fullscreen` true；叫回后都正常 |
+| [x] | TM8 全屏进出 | macOS 26.6 | 点绿灯进全屏，截图；经 Tauri API 退出全屏后截图量红绿灯 | 全屏时不画标题栏、`--kb-titlebar-h` 为 0、页头顶到最上面；退出后标题栏回来，红绿灯位置不变 | 2026-12-07 Claude：全屏时没有 `header.window-titlebar`、变量 `0px`、视口 1512×949；退出后变量 `36px`、左端留位 80，按钮像素位置与全屏前逐像素相同 |
+| [x] | TM9 预览打开时的图片名 | macOS 26.6 | 打开一张图的预览 | 图片名在红灯右边、不压绿灯；标题栏不随遮罩变暗 | 2026-12-07 Claude：图标左边 92（绿灯右边 80，间隙 12），名字从 112 开始；截图里标题栏没变暗 |
+| [ ] | TM10 启动页 | macOS | 冷启动，在启动页阶段拖标题栏、点红灯 | 启动页也有标题栏，能拖、能关 | 未测（走的是和主界面同一个组件与同一组常量） |
+| [ ] | TM11 「连按窗口标题栏以」的其它取值 | macOS | 系统设置 → 桌面与程序坞里改成「最小化」/「填充」/「不执行任何操作」后双击标题栏 | 跟系统设置走 | 未测 |
+| [ ] | TM12 macOS 15 及更早 | macOS 15 | 打开主窗口看红绿灯 | 红绿灯在标题栏里居中、不压住内容（宽度 80 是在 macOS 26 上量的） | 未测 |
+| [ ] | TM13 Linux 不变 | Linux | 打开主窗口 | 同「主窗口自绘标题栏（Linux）」各项；`titlebar_height` 的 cfg 只是加上了 macOS | 未测（只读了代码；Linux 的分支没有改动） |

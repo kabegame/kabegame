@@ -119,10 +119,11 @@
       </button>
     </div>
   </header>
-  <!-- 无边框窗口没有系统边框：未最大化时沿窗口四边画 1px 线（盖在内容之上，不占布局、不收鼠标）。
+  <!-- Linux 的无边框窗口没有系统边框：未最大化时沿窗口四边画 1px 线（盖在内容之上，不占布局、不收鼠标）。
        窗口有圆角时（圆角和阴影由 CEF 的窗口框架给，见 useWindowFrameState 的 rounded）边线跟着弯。
+       macOS 的边框、阴影、圆角都是系统的，不画（DRAWS_WINDOW_BORDER）。
        全屏时标题栏整个不渲染，边线随之没有。挂到 body：放在 header 里会继承拖动区，整个窗口都变成可拖 -->
-  <Teleport to="body">
+  <Teleport v-if="DRAWS_WINDOW_BORDER" to="body">
     <div
       v-if="!frame.maximized"
       aria-hidden="true"
@@ -135,7 +136,8 @@
 <script setup lang="ts">
 /**
  * 主窗口自绘标题栏（无边框窗口，见 cocs/ui/COMPONENT_LIBRARY.md「窗口标题栏」）：一行拖动区。
- * 左上角 logo + 正在预览的图片名，中间页面名 + PathQL 视图路径 + 复制，右侧最小化 / 最大化 / 关闭。
+ * 左上角 logo + 正在预览的图片名，中间页面名 + PathQL 视图路径 + 复制；窗口按钮一般是系统画的、叠在这一行上
+ * （Linux 是 CEF 窗口框架的原生按钮，位置跟桌面设置；macOS 是左端的红绿灯），页面只给它留位置。
  * 移动、双击最大化、右键窗口菜单由系统按拖动区处理，这里不模拟；按钮调 Tauri 的窗口 API。
  *
  * 内容读 `useWindowTitle.ts` 的三个只读值，这里不按页面分支算路径。只依赖 Tauri 窗口 API 与全局 i18n 实例，
@@ -152,7 +154,7 @@ import { APP_NAME, windowPageName, windowPreviewName, windowViewBody } from "@/c
 import { writeClipboardText } from "@/utils/imageLabels";
 import { logger } from "@/utils/logger";
 import { viewRotationPath } from "@/utils/wallpaperRotationPath";
-import { cssColorToHex, TITLEBAR_HEIGHT, WINDOW_CORNER_RADIUS } from "@/utils/windowFrame";
+import { cssColorToHex, DRAWS_WINDOW_BORDER, TITLEBAR_HEIGHT, WINDOW_CORNER_RADIUS } from "@/utils/windowFrame";
 import { viewPathTokens } from "./viewPathTokens";
 
 const win = getCurrentWindow();
