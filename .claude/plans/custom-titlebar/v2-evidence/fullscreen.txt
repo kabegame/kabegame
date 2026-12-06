@@ -1,4 +1,0 @@
-# 2026-12-06 窗口全屏：标题栏不画、侧栏 logo 回来；退出后恢复
-全屏前: {"value":"{\"titlebar\":true,\"windowBorder\":true,\"titlebarVar\":\"36px\",\"sidebarLogo\":null,\"sidebar\":[0,36,64,890],\"navFirst\":[12,40,40,40],\"w\":1624,\"h\":926}","type":"string"}
-全屏中: {"value":"{\"titlebar\":false,\"windowBorder\":false,\"titlebarVar\":\"0px\",\"sidebarLogo\":[14,14,36,36],\"sidebar\":[0,0,64,1490],\"navFirst\":[12,68,40,40],\"w\":2648,\"h\":1490}","type":"string"}
-退出后: {"value":"{\"titlebar\":true,\"windowBorder\":true,\"titlebarVar\":\"36px\",\"sidebarLogo\":null,\"sidebar\":[0,36,64,890],\"navFirst\":[12,40,40,40],\"w\":1624,\"h\":926}","type":"string"}

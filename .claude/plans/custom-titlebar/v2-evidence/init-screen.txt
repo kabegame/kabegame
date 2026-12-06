@@ -1,2 +1,0 @@
-# 2026-12-06 启动页的标题栏：在 /dev/ui（没有页面名、没有预览、没有视图路径，与启动期间的模块状态相同）上临时挂一份 InitScreen
-{"value":"{\"vueUrl\":\"/node_modules/.vite/deps/vue.js?v=53d5d8b6\",\"mainAtDevUi\":{\"docTitle\":\"Kabegame\",\"page\":\"Kabegame\"},\"init\":{\"titlebar\":true,\"logo\":21.993532180786133,\"leftChildren\":1,\"centerText\":\"Kabegame\",\"path\":false,\"copy\":0,\"capsuleBorder\":\"rgba(0, 0, 0, 0)\",\"buttons\":[\"最小化\",\"最大化\",\"关闭\"],\"appRegion\":\"drag\"}}","type":"string"}

@@ -179,8 +179,8 @@ Linux 一次构建同时出两个包，内容相同、只是包装不同：
 程序多链接了一个系统库时，`tauri.conf.json.handlebars` 里 deb 的 `depends`（写包名）与 rpm 的 `depends`（写库名，如
 `libgtk-3.so.0()(64bit)`）要一起加，否则对应发行版上装得上却起不来。
 
-构建安卓用 `deno task b -c kabegame --android --release`
-构建web用 `deno task build:web`，这会启动一个docker容器构建，固定的 aliyun centos 分发系统。
+构建安卓用 `deno task b -c kabegame --mode android --release`
+构建web用 `deno task build:web`，这会启动一个docker容器构建，固定的 aliyun centos 分发系统镜像构建。
 
 当前版本通过以下命令设置，例如 4.7.0
 

@@ -1,9 +1,0 @@
-# 2026-12-06 路径跟随：改排序 / 筛选 / 隐藏开关路径跟着变，翻页不变
-{'label': '画廊默认', 'titlebar': 'images://gallery/hide/sort/by-id', 'page': '1', 'url': '?path=hide/sort/by-id', 'docTitle': '画廊 - Kabegame'}
-{'label': '换排序：按时间倒序', 'titlebar': 'images://gallery/hide/sort/by-time/_kb_desc', 'page': '1', 'url': '?path=hide/sort/by-time/_kb_desc', 'docTitle': '画廊 - Kabegame'}
-{'label': '加筛选：插件 pixai', 'titlebar': 'images://gallery/hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'page': '1', 'url': '?path=hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'docTitle': '画廊 - Kabegame'}
-{'label': '切隐藏开关（true → false）', 'titlebar': 'images://gallery/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'page': '1', 'url': '?path=hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'docTitle': '画廊 - Kabegame'}
-{'label': '隐藏开关还原', 'titlebar': 'images://gallery/hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'page': '1', 'url': '?path=hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'docTitle': '画廊 - Kabegame'}
-{'label': '点「下一页」', 'titlebar': 'images://gallery/hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'page': '2', 'url': '?path=hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'docTitle': '画廊 - Kabegame'}
-{'label': '点「上一页」', 'titlebar': 'images://gallery/hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'page': '1', 'url': '?path=hide/plugin/pixai/_kb_fc/sort/by-time/_kb_desc', 'docTitle': '画廊 - Kabegame'}
-{'label': '回到画廊默认', 'titlebar': 'images://gallery/hide/sort/by-id', 'page': '1', 'url': '?path=hide/sort/by-id', 'docTitle': '画廊 - Kabegame'}

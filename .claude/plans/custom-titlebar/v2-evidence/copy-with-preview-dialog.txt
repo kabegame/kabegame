@@ -1,9 +1,0 @@
-# 2026-12-06 预览弹窗（Reka 模态层）开着时点复制按钮：对话框数不变、剪贴板为完整路径
-{"value":"{\"bodyPointerEvents\":\"none\",\"dialogs\":1,\"hit\":\"复制完整路径\",\"overlayTop\":35.99137496948242}","type":"string"}
-grid: {"value":"{\"grid\":{\"source\":\"gallery\",\"path\":\"hide/sort/by-id\"}}","type":"string"}
-titlebar: {"value":"{\"text\":\"images://gallery/hide/sort/by-id\",\"scrollLeft\":0}","type":"string"}
-{"clicked":true,"x":959.1701879501343,"y":17.645472526550293,"tag":"button"}
-after click: {"value":"{\"clipboard\":\"images://gallery/hide/sort/by-id\",\"title\":\"已复制\",\"color\":\"rgb(16, 185, 129)\",\"icon\":\"lucide lucide-check\",\"dialogs\":1}","type":"string"}
-after 1.9s: {"value":"{\"title\":\"复制完整路径\",\"icon\":\"lucide lucide-copy\"}","type":"string"}
-clipboard: {"value":"restored","type":"string"} len 32
-{"value":"{\"dialogsAfter\":1,\"href\":\"http://localhost:1420/gallery?path=hide%2Fsort%2Fby-id&pvwimgid=374\"}","type":"string"}

@@ -1,9 +1,0 @@
-# 2026-12-06 普通对话框（收集弹窗，Dialog）开着时点复制按钮
-{"value":"{\"bodyPointerEvents\":\"none\",\"dialogs\":1,\"overlays\":[{\"top\":36,\"z\":\"3002\"},{\"top\":0,\"z\":\"2000000000\"}],\"titlebarZ\":\"2000000000\",\"hit\":\"复制完整路径\"}","type":"string"}
-grid: {"value":"{\"grid\":{\"source\":\"gallery\",\"path\":\"hide/sort/by-id\"}}","type":"string"}
-titlebar: {"value":"{\"text\":\"images://gallery/hide/sort/by-id\",\"scrollLeft\":0}","type":"string"}
-{"clicked":true,"x":959.1701879501343,"y":17.645472526550293,"tag":"button"}
-after click: {"value":"{\"clipboard\":\"images://gallery/hide/sort/by-id\",\"title\":\"已复制\",\"color\":\"rgb(16, 185, 129)\",\"icon\":\"lucide lucide-check\",\"dialogs\":1}","type":"string"}
-after 1.9s: {"value":"{\"title\":\"复制完整路径\",\"icon\":\"lucide lucide-copy\"}","type":"string"}
-clipboard: {"value":"restored","type":"string"} len 32
-{"value":"{\"dialogsAfter\":1}","type":"string"}
