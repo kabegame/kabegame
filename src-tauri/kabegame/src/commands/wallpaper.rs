@@ -264,9 +264,10 @@ pub async fn set_wallpaper_by_image_id(
         return Err("REQUIRES_PLUGIN_MODE".to_string());
     }
 
-    // Android 上为 content:// URI，不能用 Path::exists 判断
+    // Android 上为 content:// URI，不能用 Path::exists 判断。
+    // 要设的这张图文件不在：只报错，目标的当前壁纸不动（正在显示的那张还是好的，清掉它桌面就空了）。
+    // 当前壁纸自己的文件丢了由启动恢复那边清（`startup.rs`）。
     if !local_path.starts_with("content://") && !Path::new(&local_path).exists() {
-        let _ = update_target(&target_id, |config| config.set_current_image_id(None));
         return Err("图片文件不存在".to_string());
     }
 
