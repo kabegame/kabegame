@@ -204,7 +204,8 @@ const withCaptureRegion = async <T,>(
   }
 };
 
-defineExpose({ withCaptureRegion });
+/** `canvasEl` 是画布本身（含 Panzoom 变换的显示矩形在它身上量），开发期的「对齐到桌面」要用。 */
+defineExpose({ withCaptureRegion, canvasEl: canvasRef });
 </script>
 
 <template>

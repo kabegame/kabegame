@@ -1036,6 +1036,11 @@ pub(crate) fn configure_app(
             set_wpe_preview_settings,
             #[cfg(feature = "wpe")]
             get_wpe_follow_available,
+            // 开发期的 WPE 对照工具：让 WPE 从头放同一张壁纸，和预览同步起跑
+            #[cfg(all(debug_assertions, feature = "wpe"))]
+            wpe_dev_open_in_wpe,
+            #[cfg(all(debug_assertions, feature = "wpe"))]
+            wpe_dev_sync_start,
             #[cfg(feature = "wpe")]
             get_display_max_refresh_rate,
             #[cfg(feature = "wpe")]
