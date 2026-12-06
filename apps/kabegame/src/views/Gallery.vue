@@ -166,7 +166,8 @@ onMounted(async () => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 20px;
+  /* 顶部与两侧不留白：页头贴边，水平留白在滚动容器上（App.vue「公共页头」） */
+  padding: 0 0 20px;
   gap: 0;
 }
 

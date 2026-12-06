@@ -26,7 +26,6 @@
       <template #header>
         <AlbumsPageHeader
           class="albums-page-header"
-          :class="{ 'ml-5': !isCompact }"
           @refresh="handleRefresh"
           @create-album="openCreateDialogWithParent(null)"
           @open-tree="treeDrawerOpen = true"
@@ -1128,13 +1127,9 @@ const runAlbumCommand = async (command: AlbumCommand, album: Album | null) => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* 与 .gallery-page 同口径的整页内缩：页头/树列/内容距窗口四周 20px */
-  padding: var(--albums-page-pad) var(--albums-page-pad) var(--albums-page-pad) 0;
-
-  /* 左侧 0 是让三栏的树列贴窗口左缘；紧凑模式没有树列，补回左内边距与 Gallery 同缘 */
-  &.is-compact {
-    padding-left: var(--albums-page-pad);
-  }
+  /* 顶部与两侧不留白：页头贴边、三栏的树列贴左缘。右侧留白三栏时在 .image-grid-body 上（见下），
+   * 紧凑模式在滚动容器上（App.vue「公共页头」），与 Gallery 同缘 */
+  padding: 0 0 var(--albums-page-pad);
 }
 
 .albums-grid-body {
@@ -1152,11 +1147,16 @@ const runAlbumCommand = async (command: AlbumCommand, album: Album | null) => {
 .albums-page :deep(.albums-grid-body.has-aside) {
   --kb-image-grid-aside-top: var(--albums-header-block);
   --kb-image-grid-aside-height: calc(
-    100vh - var(--kb-titlebar-h, 0px) - var(--albums-page-pad) * 2 - var(--albums-header-block)
+    100vh - var(--kb-titlebar-h, 0px) - var(--albums-page-pad) - var(--albums-header-block)
   );
 }
 
-/* 三栏模式中栏：树列与内容之间留 20px；右侧靠页内边距收口（与 Gallery 同缘）。
+/* 三栏的右侧留白：页面不再有右内边距，由页头之下的三栏整体让出（页头照常贴到右缘） */
+.albums-page :deep(.albums-grid-body.has-aside .image-grid-body) {
+  padding-right: var(--albums-page-pad);
+}
+
+/* 三栏模式中栏：树列与内容之间留 20px；右侧靠三栏的右留白收口（与 Gallery 同缘）。
  * 右栏（画册信息面板）开启时中栏与它之间也留 20px，不再靠页内边距收口。 */
 .albums-page :deep(.albums-grid-body.has-aside .image-grid-main) {
   padding: 0 0 12px 20px;

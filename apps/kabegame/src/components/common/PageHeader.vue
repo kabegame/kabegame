@@ -1,11 +1,10 @@
 <template>
   <!-- 类名 page-header / title / subtitle / left / right 保留：外部样式与测试按它们定位 -->
+  <!-- 页头贴齐主内容区的顶边与两侧，只留下边线：各页面容器不留顶部与左右内边距（见 App.vue「公共页头」），
+       页头在带水平留白的滚动容器里时，按 --kb-page-header-bleed 用负外边距伸回去 -->
   <header
-    class="page-header box-border flex h-16 shrink-0 items-center justify-between gap-4 mb-5 px-4 border border-solid border-kb-line bg-kb-surface backdrop-blur-xl backdrop-saturate-150"
-    :class="[
-      props.sticky ? 'sticky top-0 z-100' : '',
-      uiStore.isCompact ? 'is-compact rounded-none border-x-0 border-t-0' : 'rounded-kb-lg shadow-kb-sm',
-    ]"
+    class="page-header box-border flex h-16 shrink-0 items-center justify-between gap-4 mb-5 px-5 rounded-none border-0 border-b border-solid border-kb-line bg-kb-surface backdrop-blur-xl backdrop-saturate-150"
+    :class="[props.sticky ? 'sticky top-0 z-100' : '', uiStore.isCompact ? 'is-compact' : '']"
   >
     <div class="left flex min-w-0 flex-1 items-center gap-3">
       <Tooltip v-if="showBack" :content="t('header.back')">
@@ -143,10 +142,9 @@ const getFoldLabel = (featureId: string) => headerStore.getFoldLabel(featureId);
 </script>
 
 <style scoped>
-/* 紧凑布局下顶栏贴满视口宽度（父容器有左右内边距） */
-.page-header.is-compact {
-  width: 100vw;
-  margin-right: calc(50% - 50vw);
-  margin-left: calc(50% - 50vw);
+/* 所在容器有水平留白（gutter）时伸回去，贴到主内容区两侧；容器经 --kb-page-header-bleed 报出留白宽度 */
+.page-header {
+  margin-right: calc(-1 * var(--kb-page-header-bleed, 0px));
+  margin-left: calc(-1 * var(--kb-page-header-bleed, 0px));
 }
 </style>

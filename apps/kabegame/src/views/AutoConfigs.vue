@@ -1,5 +1,6 @@
 <template>
-  <div class="flex h-full min-h-0 flex-col" :class="{ 'p-5': !uiStore.isCompact }">
+  <!-- 页头贴边：根容器不留内边距，留白在页头之下的正文上 -->
+  <div class="flex h-full min-h-0 flex-col">
     <PageHeader :title="t('autoConfig.tabTitle')" :show="headerShowFeatures" :fold="[]" sticky>
       <template #subtitle>
         <span>{{ subtitle }}</span>
@@ -20,7 +21,7 @@
       </template>
     </PageHeader>
 
-    <div class="flex min-h-0 flex-1 flex-col" :class="{ 'px-5 pb-5': uiStore.isCompact }">
+    <div class="flex min-h-0 flex-1 flex-col px-5 pb-5">
       <Tabs v-model="tab" :items="tabItems" class="mb-3 flex-none" />
       <div class="mb-4 flex flex-none flex-wrap items-center gap-2">
         <KbFilterDropdown
@@ -233,7 +234,6 @@ import { useCrawlerStore, type PluginRecommendedPreset, type RunConfig } from "@
 import { usePluginStore } from "@/stores/plugins";
 import { useAutoConfigDialogStore } from "@/stores/autoConfigDialog";
 import { HeaderFeatureId } from "@/stores/header";
-import { useUiStore } from "@/stores/ui";
 import {
   fetchRunConfigFacet,
   runConfigFilterPath,
@@ -255,7 +255,6 @@ import {
 } from "@/services/recommendedPresets";
 
 const { t, locale } = useI18n();
-const uiStore = useUiStore();
 const crawlerStore = useCrawlerStore();
 const pluginStore = usePluginStore();
 const autoConfigDialog = useAutoConfigDialogStore();

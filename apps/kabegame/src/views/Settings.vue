@@ -4,9 +4,7 @@
   <div
     ref="rootRef"
     class="box-border w-full overflow-hidden"
-    :class="
-      embedded ? 'h-[min(620px,72dvh)] rounded-b-kb-lg border-0 border-t border-solid border-kb-line' : 'h-full p-5'
-    "
+    :class="embedded ? 'h-[min(620px,72dvh)] rounded-b-kb-lg border-0 border-t border-solid border-kb-line' : 'h-full'"
   >
     <div class="flex h-full flex-col">
       <!-- embedded（桌面弹窗）时标题与关闭按钮由 Dialog 自带的标题栏提供，这里不再自绘 -->
@@ -22,7 +20,8 @@
         @action="handleSettingsAction"
       />
 
-      <div class="flex min-h-0 flex-1" :class="navOnTop ? 'flex-col' : ''">
+      <!-- 整页（非 embedded）时页头贴边，留白在页头之下的正文上 -->
+      <div class="flex min-h-0 flex-1" :class="[navOnTop ? 'flex-col' : '', embedded ? '' : 'px-5 pb-5']">
         <!-- 左导航：中性选中（压暗的底 + 正文色），强调色只落在选中项的图标上；
              容器窄时（见 navOnTop）改成顶部一行横向标签，放不下就横向滚动，版本号不显示 -->
         <nav
@@ -333,7 +332,9 @@
                 </SettingRow>
 
                 <SettingRow
-                  v-if="IS_WINDOWS || IS_MACOS || (IS_LINUX && (isPlasma || wallpaperCapabilities.isRenderedMode('native')))"
+                  v-if="
+                    IS_WINDOWS || IS_MACOS || (IS_LINUX && (isPlasma || wallpaperCapabilities.isRenderedMode('native')))
+                  "
                   :label="$t('settings.wallpaperTransition')"
                   :description="$t('settings.wallpaperTransitionDesc')"
                 >
@@ -768,7 +769,8 @@ const desktopWallpaperLive = computed(
 /** 桌面「壁纸设置」按平台显示的字段：暂停只在自渲染壁纸窗口模式，音量 / 倍速含 Windows / macOS / Plasma / layer-shell，
  *  媒体集成要本平台有数据源（三个桌面平台都有），帧率与场景各项只在桌面端 */
 const wpeWallpaperSettingFields = computed<WpeSettingKey[]>(() => {
-  const playback = IS_WINDOWS || IS_MACOS || (IS_LINUX && (isPlasma.value || wallpaperCapabilities.isRenderedMode("native")));
+  const playback =
+    IS_WINDOWS || IS_MACOS || (IS_LINUX && (isPlasma.value || wallpaperCapabilities.isRenderedMode("native")));
   const desktop = !IS_ANDROID && !IS_WEB;
   return WPE_SETTING_KEYS.filter((key) => {
     if (key === "paused") return desktopWallpaperLive.value;

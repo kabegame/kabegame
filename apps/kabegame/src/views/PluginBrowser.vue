@@ -804,7 +804,8 @@ onUnmounted(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 20px;
+  /* 顶部与两侧不留白：页头贴边，页头以外的内容各自带水平留白（App.vue「公共页头」） */
+  padding: 0 0 20px;
   /* 隐藏滚动条 */
   scrollbar-width: none;
   /* Firefox */

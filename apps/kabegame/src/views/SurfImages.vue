@@ -216,7 +216,8 @@ onActivated(async () => {
 .surf-images-scroll-container {
   flex: 1;
   overflow: hidden;
-  padding: 20px;
+  /* 顶部与两侧不留白：页头贴边，水平留白在滚动容器上（App.vue「公共页头」） */
+  padding: 0 0 20px;
 }
 
 .surf-grid {

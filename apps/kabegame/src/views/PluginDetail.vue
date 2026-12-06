@@ -307,8 +307,9 @@ watch(
 
 <style scoped>
 .plugin-detail {
-  /* 与其它详情页（TaskDetail）一致的四周留白 */
-  padding: 16px;
+  /* 顶部与两侧不留白：页头贴边，正文的水平留白在 .detail-body 上（App.vue「公共页头」）；
+     底部与其它详情页（TaskDetail）一致 */
+  padding: 0 0 16px;
 }
 
 .detail-body {

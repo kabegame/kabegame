@@ -57,7 +57,8 @@ const containerStyle = computed(() => {
 .tab-layout {
   width: 100%;
   height: 100%;
-  padding: 20px;
+  /* 顶部与两侧不留白：页头贴边，水平留白在 .tab-layout-body 上 */
+  padding: 0 0 20px;
   box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
@@ -78,7 +79,9 @@ const containerStyle = computed(() => {
 }
 
 .tab-layout-body {
+  box-sizing: border-box;
   width: 100%;
   min-height: 0;
+  padding: 0 20px;
 }
 </style>

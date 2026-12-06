@@ -800,40 +800,29 @@ body,
   }
 }
 
-/* 紧凑布局公共页头贴齐视口边缘：把页面的水平 gutter 下移到正文，避免全宽页头被
-   各页面的滚动/裁剪容器截断；正文仍保持原来的 20px（详情页 16px）留白。 */
-.app-container.app-container-compact {
+/* 公共页头（PageHeader）贴齐主内容区的顶边与两侧，桌面与紧凑布局同一套：各页面容器自己不留顶部与
+   左右内边距（在各页面的样式里），水平留白（gutter）下移到正文，正文仍是 20px（详情页 16px）。
+   页头在带 gutter 的滚动容器里时（ImageGrid 的 before-grid），容器经 --kb-page-header-bleed 报出留白宽度，
+   页头用负外边距伸回去。安全区由 .app-main 的内边距让开（见上），页头贴的是它的内容区。 */
+.app-container {
   --kb-page-gutter: 20px;
   --kb-detail-page-gutter: 16px;
-
-  .gallery-page,
-  .albums-page.is-compact,
-  .plugin-browser-container,
-  .settings-container:not(.settings-container--embedded),
-  .surf-images-scroll-container,
-  .auto-configs-container,
-  .tab-layout,
-  .plugin-detail,
-  .task-detail {
-    padding-top: 0;
-    padding-right: 0;
-    padding-left: 0;
-  }
 
   .gallery-page .image-grid-container,
   .albums-page.is-compact .image-grid-container,
   .surf-images-page .image-grid-container {
+    --kb-page-header-bleed: var(--kb-page-gutter);
     padding-right: var(--kb-page-gutter);
     padding-left: var(--kb-page-gutter);
   }
 
   .task-detail .image-grid-container {
+    --kb-page-header-bleed: var(--kb-detail-page-gutter);
     padding-right: var(--kb-detail-page-gutter);
     padding-left: var(--kb-detail-page-gutter);
   }
 
-  .plugin-browser-content > :not(.page-header),
-  .settings-container:not(.settings-container--embedded) .settings-layout {
+  .plugin-browser-content > :not(.page-header) {
     margin-right: var(--kb-page-gutter);
     margin-left: var(--kb-page-gutter);
   }
@@ -841,12 +830,6 @@ body,
   .plugin-detail > .detail-body {
     margin-right: var(--kb-detail-page-gutter);
     margin-left: var(--kb-detail-page-gutter);
-  }
-
-  .auto-configs-container .auto-configs-list-tabs,
-  .tab-layout .tab-layout-body {
-    padding-right: var(--kb-page-gutter);
-    padding-left: var(--kb-page-gutter);
   }
 }
 

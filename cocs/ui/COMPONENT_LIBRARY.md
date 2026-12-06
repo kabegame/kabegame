@@ -288,6 +288,20 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - 标题栏只依赖 Tauri 窗口 API、全局 i18n 实例（`i18n.global.t`，文案键 `window.*`）与 `useWindowTitle.ts` 的模块级状态，不用 pinia：
   启动页不安装 i18n 也能挂，那时三个只读值都是空的，左边是 logo、中间只有 `Kabegame`。
 
+**页面页头**（`components/common/PageHeader.vue`，各页面顶部那一条：标题、副标题、功能按钮）：
+
+- **贴边**：页头贴着主内容区（`.app-main` 的内容区）的顶边与左右两侧，直角，只有一条下边线，没有四周的留白、外框和阴影；
+  桌面与紧凑布局（安卓、窄屏 Web）是同一套。页头下面留 20 px（`mb-5`）才是正文。
+- **页面容器不留顶部和左右内边距**，只留底部；水平留白（gutter，20 px，详情页 16 px，`.app-container` 上的
+  `--kb-page-gutter` / `--kb-detail-page-gutter`）下移到正文。新页面照这个写，不要再给整页套 `p-5`。
+- **页头在带 gutter 的滚动容器里时**（`ImageGrid` 的 `before-grid`：画廊、畅游图片、任务详情、紧凑布局的画册），那个容器在
+  App.vue「公共页头」一节里同时写 `padding` 与 `--kb-page-header-bleed`，页头按这个变量用负外边距伸回两侧。不要再用
+  `100vw` 算宽度（桌面有侧栏，主内容区不是整个视口）。
+- **画册三栏**：页头在 `ImageGrid` 的 `#header`，本来就是全宽；树列贴左缘，右侧留白在页头之下的 `.image-grid-body` 上，
+  树列的 sticky 高度按「视口 − 标题栏 − 页头块 − 底部留白」算（`Albums.vue` 的 `--albums-*`）。
+- **安全区**（安卓的状态栏、导航栏、刘海）由 `.app-main` 的内边距让开，页头贴的是它的内容区，不用自己再加。
+- 页头 `sticky top-0`，它下面的 sticky 元素（画廊的分页条 `top-16`）按页头高度 64 px 接在下面。
+
 **滚轮选择**（`PickerSheet` + `WheelColumn`，P9 起取代 `van-picker`）：
 
 - `PickerSheet` 是底部 `Sheet` 里一到多列滚轮，`v-model:open` 开合、`v-model` 是各列的值（滚动停稳即更新），「确定」发
