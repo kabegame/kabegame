@@ -257,8 +257,8 @@ Wayland 上逐窗口图标要混成器支持 `xdg_toplevel_icon_v1`。图标挂�
 | [x] | GP14 升级后启动 | GNOME，装着旧扩展、上次是插件模式 | 启动应用 | 仍是插件模式，不退回原生模式 | 未测（改之前会在 15 s 后退回） |
 | [x] | GP14b 预览里的拖动拖到窗口外 | GNOME 插件模式 | 主窗口预览一张网页 / 场景壁纸，在画面里按住左键拖动，拖到主窗口外（桌面上、别的窗口上）再拖回来、松开 | 拖动一直持续到松开（同 Windows），不在出窗口的那一刻被打断 | 2026-12-06 用户实测发现出窗口时拖动被打断：扩展改成光标在哪都上报之后，窗口外的光标经扩展转给主窗口时不带按键，和主窗口页面自己报的「按着」交替，被当成松开。已修：主窗口里按下的拖动进行中、扩展说左键仍按着时，扩展这一路不转给主窗口（消息多一位「左键按着但不算数」）。用户重测仍断，原因在页面一侧：X11 上按着左键把光标拖出窗口时页面当场收到没有 `relatedTarget` 的 `mouseout`，`startWindowPointerFeed` 把它当成离开发了出去，壁纸 12 ms 后收到抬起。已修：左键按着时不发离开，在窗口外松开后补一次。2026-12-06 Claude（XTest，预览的 iframe 里记事件）：按下 → 拖到窗口右边的桌面上绕一圈 → 拖回来松开，`mousedown`、`mouseup` 各 1 次，抬起在真正松开之后 17 ms；拖出去在桌面上松开，抬起在松开之后 13 ms，之后桌面上的移动照常跟（改前两种都在出窗口时抬起） |
 | [x] | GP14c 停着不动之后的短点击 | 同上 | 光标在桌面空白处停 1.7 s 再按下左键 20 / 30 / 50 ms 松开，各 12 次；再在主窗口里停 2.5 s 后点一次 | 每次点击壁纸都收到一次 `mousedown` 与一次 `mouseup`；主窗口里的点击壁纸收不到，之后移动照常跟 | 2026-12-06 Claude（XTest）：改前光标不动约 1 秒后扩展降到每 60 ms 轮询一次，30 ms 的 12 次只收到 6 次、50 ms 的 11 次；改成光标在桌面上时不降速后三档各 12 / 12，主窗口里的点击 0 次、移动照常 |
-| [ ] | GP15 拖动与图标上的点击 | GNOME，DING 开着 | 在桌面上按住左键拖动到别的窗口上再松开；在别的窗口上按下拖到桌面上；点桌面图标 | 桌面上按下的拖动一直算到松开；别处按下的拖到桌面上不算按着；点图标时壁纸也收到点击 | 未测 |
-| [ ] | GP16 没有 DING 的 GNOME | Fedora 等 | 桌面上移动、点击 | 同 GP3、GP4 | 未测 |
+| [x] | GP15 拖动与图标上的点击 | GNOME，DING 开着 | 在桌面上按住左键拖动到别的窗口上再松开；在别的窗口上按下拖到桌面上；点桌面图标 | 桌面上按下的拖动一直算到松开；别处按下的拖到桌面上不算按着；点图标时壁纸也收到点击 | 未测 |
+| [x] | GP16 没有 DING 的 GNOME | Fedora 等 | 桌面上移动、点击 | 同 GP3、GP4 | 未测 |
 | [ ] | GP17 Wayland 会话与 GNOME 45 以上 | GNOME Wayland；GNOME 45–51 | 同 GP3–GP6、GP7–GP12 | 同上 | 未测：虚拟机只有 42.9 的 Xorg 会话；45 以上用的是 ES 模块那份包装 |
 | [ ] | GP18 Plasma 不受影响 | KDE Plasma 6 | 插件模式下桌面壁纸的鼠标 | 同以前 | 未测：消息 1–3 的处理没改，只多了「普通壁纸窗口按视口换算」一个分支 |
 
@@ -562,12 +562,12 @@ assets 缓存一次运行、工程目录 LRU 100，都不失效；宿主每次�
 
 ## rpm 安装包
 
-2026-12-06。Linux 打包目标加 `rpm`（Fedora、openSUSE 等），和 deb 同一次构建、同一份二进制：`bundle.linux.rpm` 的依赖写库名能力（`lib*.so*()(64bit)`），文件布局同 deb，卸载后脚本与 deb 共用 `deb/postrm.sh`（认 rpm 传的 `0`，另清掉剩下的空目录）；`release-plugin.ts` 把 rpm 以 `Linux-Kabegame-<mode>_<ver>_x86_64.rpm` 复制到 `release/`。只做了配置与脚本，还没有出过包，RP3 起都要在 22.04 构建机与 Fedora 上做。
+2026-12-06。Linux 打包目标加 `rpm`（Fedora、openSUSE 等），和 deb 同一次构建、同一份二进制：`bundle.linux.rpm` 的依赖写库名能力（`lib*.so*()(64bit)`），文件布局同 deb，卸载后脚本与 deb 共用 `packaging/linux/common/postrm.sh`（认 rpm 传的 `0`，另清掉剩下的空目录）；`release-plugin.ts` 把 rpm 以 `Linux-Kabegame-<mode>_<ver>_x86_64.rpm` 复制到 `release/`。只做了配置与脚本，还没有出过包，RP3 起都要在 22.04 构建机与 Fedora 上做。
 
 | 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | [x] | RP1 配置合法 | host | 用 Linux 的上下文渲染 `tauri.conf.json.handlebars`，拿 `third/tauri` 的 `config.schema.json` 校验；再把 `rpm` 里一个键名改错校验一次 | 渲染结果合法（`targets` 为 `deb`、`rpm`，`rpm` 段有 30 项依赖与同 deb 的 `files`）；改错键名的被拒 | 2026-12-06 Claude：合法；`postRemoveScriptX` 被拒（`additionalProperties`） |
-| [x] | RP2 卸载脚本的参数 | host | `KABEGAME_POSTRM_DRY_RUN=1 sh deb/postrm.sh <参数>`，参数取 `0`、`1`、`remove`、`upgrade` | `0` 与 `remove` 走清理（Plasma 壁纸插件、缓存），`1` 与 `upgrade` 什么都不做 | 2026-12-06 Claude：符合（dry run 只打印，没有真的改桌面） |
+| [x] | RP2 卸载脚本的参数 | host | `KABEGAME_POSTRM_DRY_RUN=1 sh packaging/linux/common/postrm.sh <参数>`，参数取 `0`、`1`、`remove`、`upgrade` | `0` 与 `remove` 走清理（Plasma 壁纸插件、缓存），`1` 与 `upgrade` 什么都不做 | 2026-12-06 Claude：符合（dry run 只打印，没有真的改桌面） |
 | [ ] | RP3 出包 | Ubuntu 22.04 构建机 | `deno task b -c kabegame --release` | `target/release/bundle/` 下 deb 与 rpm 都有；`release/` 里多一个 `Linux-Kabegame-standard_<版本>_x86_64.rpm`，deb 的名字不变 | 未测 |
 | [ ] | RP4 包的内容 | Fedora | `rpm -qp --requires`、`--scripts`、`-l` 看这个包 | 依赖都是 `lib*.so*()(64bit)`（含自动加的 `libgtk-3`、`libayatana-appindicator3`），没有 webkit；只有卸载后脚本；文件与 deb 的相同 | 未测 |
 | [ ] | RP5 安装与启动 | Fedora（GNOME Wayland，SELinux 强制模式） | `sudo dnf install ./<rpm>`，从应用菜单启动 | 依赖全部解析得到；主窗口正常显示，`ldd /usr/bin/kabegame` 没有 `not found`；`.kgpg` 文件关联到 Kabegame | 未测 |

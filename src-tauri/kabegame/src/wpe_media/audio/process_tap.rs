@@ -6,7 +6,7 @@
 //!   连麦克风一起开）。聚合设备的 IOProc 跑在 Core Audio 的实时线程上，只把输入缓冲拷进预留好容量的共享缓冲
 //!   （`try_lock`，拿不到锁或满了就丢，不分配内存）；采集线程每轮把它整个换出来喂给两份频谱。
 //! - **权限**：第一次启动聚合设备时系统弹「录制系统音频」授权（`NSAudioCaptureUsageDescription`，见
-//!   `macos/embedded-Info.plist`），拒绝时 tap 只送静音，按静音处理。权限记在负责进程名下：dev 从终端拉起时是终端 / VS Code。
+//!   `packaging/macos/embedded-Info.plist`），拒绝时 tap 只送静音，按静音处理。权限记在负责进程名下：dev 从终端拉起时是终端 / VS Code。
 //! - **可用性**：最低系统版本是 11，两个 14.2 才有的函数用 `dlsym` 取、`CATapDescription` 按类名找，取不到时打开报错，
 //!   采集线程照样推静音帧。
 //! - **设备变化**：全局 tap 跟随系统混音，不绑输出设备；仍按默认输出设备的 id 判断要不要重开，换设备后采样率可能变。

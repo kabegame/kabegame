@@ -1,5 +1,5 @@
 //! GNOME 下的插件模式：Kabegame 自己渲染壁纸，壁纸窗口是普通窗口（不是 Plasma 那样的离屏 browser + PipeWire），
-//! 由 Kabegame 的 GNOME Shell 扩展（源码 `src-gnome-shell-extension/`，安装与检测见 [`extension`]）按标题
+//! 由 Kabegame 的 GNOME Shell 扩展（源码 `src-tauri/kabegame/packages/kabegame-gnome-shell-extension/`，安装与检测见 [`extension`]）按标题
 //! （[`super::window::WINDOWED_TITLE_PREFIX`]）认出、挂到桌面：铺满对应的屏、压到最底层，GNOME 49 起改成桌面类型窗口。
 //! 桌面上的鼠标由扩展发回来（在 Shell 里轮询全局光标，见 `pointer_socket`），应用再注入 iframe：桌面图标的窗口叠在壁纸窗口上面，
 //! 鼠标进不了壁纸窗口。Linux 没有显示器枚举，只有一个窗口，扩展把它放到主屏。

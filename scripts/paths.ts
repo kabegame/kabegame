@@ -118,10 +118,13 @@ export const WPEFONT_TOOLCHAIN_DIR: string = path.join(
   "toolchain",
 );
 
-/** 插件模式（Linux）的 Plasma 壁纸插件源码，见 src-plasma-wallpaper-plugin/README.md。 */
+/** 插件模式（Linux）的 Plasma 壁纸插件源码，见 src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/README.md。 */
 export const PLASMA_WALLPAPER_SOURCE_DIR: string = path.join(
   ROOT,
-  "src-plasma-wallpaper-plugin",
+  "src-tauri",
+  "kabegame",
+  "packages",
+  "kabegame-plasma-wallpaper-plugin",
 );
 
 /**

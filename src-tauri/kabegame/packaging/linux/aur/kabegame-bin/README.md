@@ -4,7 +4,7 @@ Arch User Repository packaging files for [`kabegame-bin`](https://aur.archlinux.
 
 ## 自动发布（GitHub Actions）
 
-仓库提供了 [.github/workflows/aur-publish.yml](../../../.github/workflows/aur-publish.yml)：
+仓库提供了 [.github/workflows/aur-publish.yml](../../../../../../.github/workflows/aur-publish.yml)：
 - 当发布**非预发布、非草稿**的正式 GitHub Release（`release: [published]`）时自动触发；
 - 也支持在 GitHub Actions 页面手动触发（`Actions -> Publish to AUR (kabegame-bin) -> Run workflow`），可指定 `tag`、`pkgrel` 与 `dry_run`（仅校验并输出 diff，不推送）。
 
@@ -19,7 +19,7 @@ Arch User Repository packaging files for [`kabegame-bin`](https://aur.archlinux.
    - `AUR_SSH_PRIVATE_KEY`：填入 `~/.ssh/aur-kabegame-ci` 私钥全文。
 4. （可选）如需修改推送 commit 作者信息，可在 `Actions -> Variables` 中设置 `AUR_GIT_NAME` 和 `AUR_GIT_EMAIL`（默认分别为 `yang208115` 与 `a3305587173@outlook.com`）。
 
-> 注意：请确保 Release 页面下存在名为 `Linux-Kabegame-standard_<版本>_amd64.deb` 的资产；如果仅调整 `depends` 等打包内容（未发新版本），先将修改提交到主仓库的 `packaging/aur/kabegame-bin/`，再手动触发 workflow 并传入对应 `tag` 与递增后的 `pkgrel`。
+> 注意：请确保 Release 页面下存在名为 `Linux-Kabegame-standard_<版本>_amd64.deb` 的资产；如果仅调整 `depends` 等打包内容（未发新版本），先将修改提交到主仓库的 `src-tauri/kabegame/packaging/linux/aur/kabegame-bin/`，再手动触发 workflow 并传入对应 `tag` 与递增后的 `pkgrel`。
 
 ## 本地手动更新流程
 

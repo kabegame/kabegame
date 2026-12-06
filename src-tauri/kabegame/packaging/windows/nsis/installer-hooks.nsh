@@ -1,6 +1,6 @@
 ; Tauri NSIS installer hooks.
 ; This file is included by the generated installer.nsi when configured via:
-; bundle.windows.nsis.installerHooks = "nsis/installer-hooks.nsh"
+; bundle.windows.nsis.installerHooks = "packaging/windows/nsis/installer-hooks.nsh"
 ;
 ; Goal: make the install directory show the app icon in Windows Explorer
 ; by writing desktop.ini and setting required folder/file attributes.

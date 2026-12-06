@@ -76,7 +76,7 @@ Debian 13=2.41、Fedora 41…），报 `version 'GLIBC_2.43' not found`。
 - **Plasma 壁纸插件的 Qt 6.6**（只给出货的插件用）：apt 的 Qt 是 6.2，插件要对着 Plasma 6 的 Qt 下限 6.6 构建，用 Qt
   官方二进制装在 guest 本地：`sudo apt install python3-pip && python3 -m pip install --user aqtinstall && python3 -m aqt install-qt linux desktop 6.6.3 gcc_64 -O ~/Qt`（`-m` 的写法不依赖 `~/.local/bin` 在 PATH 里）（6.6 的 arch
   名是 `gcc_64`，6.7 起改叫 `linux_gcc_64`）。Qt 官方二进制的 glibc 要求比 2.35 低。CMake 若报找不到 OpenGL / XKB，补装
-  `libgl-dev libegl-dev libxkbcommon-dev`。原因与兼容关系见 `src-plasma-wallpaper-plugin/README.md`「构建与分发」。
+  `libgl-dev libegl-dev libxkbcommon-dev`。原因与兼容关系见 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/README.md`「构建与分发」。
 
 ## virtiofs 挂载配置
 
@@ -161,7 +161,7 @@ tauri-bundler 的 rpm 打包是纯 Rust 实现（`rpm` crate），不需要 `rpm
 - **文件布局同 deb**：`files` 与 deb 的那份逐项相同。随包的库在 `/usr/lib/kabegame/`，不能照 Fedora 的习惯换成
   `lib64`：主程序的 RUNPATH 是 `$ORIGIN/../lib/kabegame`。
 - **脚本**：没有安装后脚本，MIME / desktop / 图标缓存由发行版的文件触发器刷新。卸载后脚本与 deb 共用
-  `deb/postrm.sh`：deb 传 `remove` / `purge`，rpm 传还装着的份数（0 是卸载，升级是 1、不动），脚本两种都认；rpm 卸载时
+  `packaging/linux/common/postrm.sh`：deb 传 `remove` / `purge`，rpm 传还装着的份数（0 是卸载，升级是 1、不动），脚本两种都认；rpm 卸载时
   另外删掉 `/usr/lib/kabegame`、`/usr/lib/Kabegame` 下剩的空目录（rpm 只删登记过的文件，放文件的子目录没登记成目录项）。
 - **包名**是 `kabegame`（产品名转小写），文件名 `Kabegame-<ver>-1.x86_64.rpm`。不要照 deb 写 `provides` / `conflicts`
   `kabegame`：会和自己冲突。

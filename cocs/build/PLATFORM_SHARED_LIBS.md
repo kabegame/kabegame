@@ -62,7 +62,7 @@ headers / cmake / libcef_dll / CREDITS.html 三平台都取 distrib(`findDistrib
 | 平台 | 收集函数(os-plugin) | 暂存位置 | 安装位置 | 搬运机制 |
 |---|---|---|---|---|
 | Linux | `collectLinuxCefLibs()` | `bin/linux/`(含 `locales/`) | `/usr/lib/kabegame/` | deb `files` 注入(component-plugin 递归扫描 bin/linux) |
-| Windows | `collectWindowsCefRuntime()` | `src-tauri/kabegame/resources/cef/`(含 `locales/`) | `$INSTDIR\` 与 `$INSTDIR\locales\` | 随 `resources/**/*` 进 NSIS 包,POSTINSTALL hook(`nsis/installer-hooks.nsh`)move 到位 |
+| Windows | `collectWindowsCefRuntime()` | `src-tauri/kabegame/resources/cef/`(含 `locales/`) | `$INSTDIR\` 与 `$INSTDIR\locales\` | 随 `resources/**/*` 进 NSIS 包,POSTINSTALL hook(`packaging/windows/nsis/installer-hooks.nsh`)move 到位 |
 | macOS | 无(不逐文件收集) | 无 | `Contents/Frameworks/` | Tauri 原生 `macOS.frameworks` **整目录**拷贝 |
 
 - 清单常量:`CEF_RUNTIME_FILES`(Linux)/ `WINDOWS_CEF_RUNTIME_FILES`(Windows)。
@@ -91,7 +91,7 @@ macOS 的 CEF helper **不经模板变量注入**:三平台统一为 exe 旁的�
     "depends": ["libayatana-appindicator3-1"],
     "files": {
       "/usr/bin/kabegame-cli": "../../target/release/kabegame-cli",
-      "/usr/share/mime/packages/kabegame-kgpg.xml": "./deb/kabegame-kgpg.xml",
+      "/usr/share/mime/packages/kabegame-kgpg.xml": "./packaging/linux/common/kabegame-kgpg.xml",
       "/usr/share/icons/.../application-x-kabegame-kgpg.png": "./icons/icon.png",
       "/usr/lib/kabegame/libx264.so.163": "../../bin/linux/libx264.so.163"
     }
@@ -103,7 +103,7 @@ macOS 的 CEF helper **不经模板变量注入**:三平台统一为 exe 旁的�
   "files": {
     "MacOS/kabegame-cef-helper": "../../target/release/kabegame-cef-helper"
   },
-  "dmg": { "background": "dmg/background.jpg" }
+  "dmg": { "background": "packaging/macos/dmg/background.jpg" }
 }
 ```
 
@@ -127,5 +127,5 @@ macOS 的 CEF helper **不经模板变量注入**:三平台统一为 exe 旁的�
 | `src-tauri/kabegame/build.rs` | Linux `$ORIGIN/../lib/kabegame` + macOS `@executable_path/../Frameworks` rpath |
 | `src-tauri/kabegame-cli/build.rs` | 同上(CLI 也吃同一份 libx264) |
 | `src-tauri/kabegame/tauri.conf.json.handlebars` | Linux deb files + macOS frameworks 动态注入点 |
-| `src-tauri/kabegame/nsis/installer-hooks.nsh` | Windows 安装期把 resources/bin DLL 与 resources/cef CEF runtime 搬到 $INSTDIR;卸载期清理;helper 不经此搬运(顶层 bins 由 NSIS 原生安装) |
+| `src-tauri/kabegame/packaging/windows/nsis/installer-hooks.nsh` | Windows 安装期把 resources/bin DLL 与 resources/cef CEF runtime 搬到 $INSTDIR;卸载期清理;helper 不经此搬运(顶层 bins 由 NSIS 原生安装) |
 | `.gitignore` | `/bin/linux/`、`/bin/macos/`、`/bin/windows/av*-*.dll`、`src-tauri/kabegame/resources/cef/` 等 |

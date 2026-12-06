@@ -14,7 +14,7 @@
 //!   / [`Kind::WindowLeave`]，与插件的消息在同一条线程里依次处理）：主窗口的外部来源收「窗口」来源的样本（移动与点击，同 Windows 的
 //!   预览），桌面壁纸经 KWin 的主窗口几何换回全局坐标、只收移动。桌面与窗口两种来源交接时晚到的离开由 `tauri-plugin-cursor` 忽略。
 //! - GNOME：壁纸窗口是普通窗口，但不能指望鼠标直接进窗口：桌面图标（Ubuntu 自带的 DING）是叠在它上面的另一个桌面窗口，
-//!   桌面上的输入全被它接走。所以鼠标由 Kabegame 的 GNOME Shell 扩展发过来（`src-gnome-shell-extension/core.js`
+//!   桌面上的输入全被它接走。所以鼠标由 Kabegame 的 GNOME Shell 扩展发过来（`src-tauri/kabegame/packages/kabegame-gnome-shell-extension/core.js`
 //!   的 `KabegamePointerReporter`，在 Shell 里轮询全局光标），用的是插件的同一套消息（[`Kind::Move`] / [`Kind::Button`] /
 //!   [`Kind::Leave`]，x, y 是光标在壁纸窗口框架里的归一化坐标）。行为同 Windows 上轮询全局光标：光标在哪都发（在别的窗口上
 //!   也发），壁纸一直跟着光标；光标下不是桌面时消息带 [`OFF_DESKTOP_BIT`]、不带按键，只有桌面上的才算点击。Plasma 的插件

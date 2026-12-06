@@ -177,8 +177,8 @@ jobs:
           git config --global --add safe.directory "${AUR_DIR}"
           git -C "${AUR_DIR}" checkout -B master
 
-          cp packaging/aur/kabegame-bin/PKGBUILD "${AUR_DIR}/PKGBUILD"
-          cp packaging/aur/kabegame-bin/kabegame-bin.install "${AUR_DIR}/kabegame-bin.install"
+          cp src-tauri/kabegame/packaging/linux/aur/kabegame-bin/PKGBUILD "${AUR_DIR}/PKGBUILD"
+          cp src-tauri/kabegame/packaging/linux/aur/kabegame-bin/kabegame-bin.install "${AUR_DIR}/kabegame-bin.install"
 
           sed -i \
             -e "s/^pkgver=.*/pkgver=${PKGVER}/" \

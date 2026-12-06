@@ -1,7 +1,7 @@
 //! 插件模式（Linux / KDE Plasma 6）的 Plasma 壁纸插件：随应用分发、切到插件模式时按修订号装进用户目录。
 //!
 //! - **内置包**：`<resource_dir>/plasma-wallpaper/org.kabegame.wallpaper`（`deno task build:plasma-plugin` 产出、构建时拷进
-//!   resources，源码在 `src-plasma-wallpaper-plugin/`）。`metadata.json` 带 `X-Kabegame-StreamProtocol`（约定版本）、
+//!   resources，源码在 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/`）。`metadata.json` 带 `X-Kabegame-StreamProtocol`（约定版本）、
 //!   `X-Kabegame-PluginRevision`（修订号）与 `X-Kabegame-Entry`（这个修订的内容文件）。
 //! - **找已装的**：照 Plasma 的查找顺序，用户目录（`XDG_DATA_HOME`）优先，其次 `XDG_DATA_DIRS`；第一个找到的就是 plasmashell
 //!   会加载的。旧的 C++ / IPC 版插件没有这些键，视为约定版本 0、修订 0。
@@ -9,7 +9,7 @@
 //!   别的包装的旧版不碰，用户目录的会盖过它。不用 `kpackagetool6`：它做的也只是拷目录，少一个外部依赖。
 //! - **升级不重启 plasmashell**：插件的 `main.qml` 是永不改的壳，按配置项 `General/Entry` 加载内容文件；每个修订的内容文件、
 //!   QML 模块 URI 与 `.so` 名都带修订号。装好后由调用方（`plasma_plugin`）经 `evaluateScript` 把 `Entry` 写成新修订的内容文件。
-//! - **卸载**：deb 的 `postrm`（`src-tauri/kabegame/deb/postrm.sh`）把各用户的桌面换回 `org.kde.image`、删掉用户目录里带
+//! - **卸载**：deb 的 `postrm`（`src-tauri/kabegame/packaging/linux/common/postrm.sh`）把各用户的桌面换回 `org.kde.image`、删掉用户目录里带
 //!   `X-Kabegame-StreamProtocol` 的这份插件。
 
 use std::path::{Path, PathBuf};
@@ -307,8 +307,8 @@ mod tests {
 
     #[test]
     fn plugin_source_protocol_matches_the_app() {
-        // 插件源码的约定版本（src-plasma-wallpaper-plugin/PROTOCOL）与节点属性用的同一个数
-        let text = include_str!("../../../../../../src-plasma-wallpaper-plugin/PROTOCOL");
+        // 插件源码的约定版本（src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/PROTOCOL）与节点属性用的同一个数
+        let text = include_str!("../../../../packages/kabegame-plasma-wallpaper-plugin/PROTOCOL");
         assert_eq!(text.trim().parse::<u32>().unwrap(), current_protocol());
     }
 }

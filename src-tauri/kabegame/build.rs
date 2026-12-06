@@ -2,7 +2,7 @@ fn main() {
     // tauri_build only needed when the Tauri native stack is enabled
     // (standard / light / android features). #[cfg] is compile-time so tauri_build isn't linked in web mode.
     //
-    // Windows 用自定义 app manifest(windows-app.manifest):在 tauri 默认的
+    // Windows 用自定义 app manifest(packaging/windows/windows-app.manifest):在 tauri 默认的
     // Common-Controls 之上追加 <compatibility> supportedOS 与 PerMonitorV2 DPI。
     // supportedOS 段是 CEF 的硬性要求:Chromium GPU 进程用 WS_EX_LAYERED 子窗口做
     // DirectComposition 呈现(ui/gl/child_window_win.cc),layered 子窗口只对声明了
@@ -13,7 +13,7 @@ fn main() {
     // 内嵌,非 ASCII 内容会被 codepage 弄坏 XML,触发启动报 sxs 14001。
     #[cfg(any(feature = "standard", feature = "android"))]
     tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(
-        tauri_build::WindowsAttributes::new().app_manifest(include_str!("windows-app.manifest")),
+        tauri_build::WindowsAttributes::new().app_manifest(include_str!("packaging/windows/windows-app.manifest")),
     ))
     .expect("failed to run tauri-build");
 
@@ -124,25 +124,25 @@ fn main() {
         // Give bare dev executables an embedded Info.plist for Retina, process
         // naming and automatic GPU switching. An app bundle's plist takes
         // precedence in release builds.
-        println!("cargo:rerun-if-changed=macos/embedded-Info.plist");
+        println!("cargo:rerun-if-changed=packaging/macos/embedded-Info.plist");
         println!(
             "cargo:rustc-link-arg-bin=kabegame=-Wl,-sectcreate,__TEXT,__info_plist,{}",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("macos/embedded-Info.plist")
+                .join("packaging/macos/embedded-Info.plist")
                 .display()
         );
         if std::env::var("CARGO_FEATURE_STANDARD").is_ok() {
-            println!("cargo:rerun-if-changed=macos/kabegame-cef-helper-Info.plist");
+            println!("cargo:rerun-if-changed=packaging/macos/kabegame-cef-helper-Info.plist");
             println!(
                 "cargo:rustc-link-arg-bin=kabegame-cef-helper=-Wl,-sectcreate,__TEXT,__info_plist,{}",
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("macos/kabegame-cef-helper-Info.plist")
+                    .join("packaging/macos/kabegame-cef-helper-Info.plist")
                     .display()
             );
             println!(
                 "cargo:rustc-link-arg-examples=-Wl,-sectcreate,__TEXT,__info_plist,{}",
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("macos/embedded-Info.plist")
+                    .join("packaging/macos/embedded-Info.plist")
                     .display()
             );
         }

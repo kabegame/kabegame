@@ -71,7 +71,7 @@
     {{#if isWindows}}
     "windows": {
       "nsis": {
-        "installerHooks": "nsis/installer-hooks.nsh",
+        "installerHooks": "packaging/windows/nsis/installer-hooks.nsh",
         "languages": ["SimpChinese"],
         "installerIcon": "./icons/icon.ico"
       }
@@ -80,12 +80,14 @@
     {{#if isMacOS}}
     "macOS": {
       "minimumSystemVersion": "11.0",
+      {{!-- 打包时合并进 .app 的 Info.plist。tauri-cli 另外固定读本目录下的 Info.plist，现在那里没有，只认这一项 --}}
+      "infoPlist": "packaging/macos/Info.plist",
       "frameworks": [{{#each macosFrameworks}}"{{this}}"{{#unless @last}},{{/unless}}{{/each}}],
       "files": {
         "MacOS/kabegame-cef-helper": "{{targetDir}}/release/kabegame-cef-helper"
       },
       "dmg": {
-        "background": "dmg/background.jpg"
+        "background": "packaging/macos/dmg/background.jpg"
       }
     },
     {{/if}}
@@ -107,12 +109,12 @@
           "/usr/lib/kabegame/{{this}}": "../../bin/linux/{{this}}",
           {{/each}}
           "/usr/lib/kabegame/kabegame-cef-helper": "{{targetDir}}/release/kabegame-cef-helper",
-          "/usr/share/mime/packages/kabegame-kgpg.xml": "./deb/kabegame-kgpg.xml",
+          "/usr/share/mime/packages/kabegame-kgpg.xml": "./packaging/linux/common/kabegame-kgpg.xml",
           "/usr/share/icons/hicolor/256x256/mimetypes/application-x-kabegame-kgpg.png": "./icons/icon.png"
         },
-        "desktopTemplate": "./deb/kabegame.desktop",
-        "postInstallScript": "./deb/postinst.sh",
-        "postRemoveScript": "./deb/postrm.sh",
+        "desktopTemplate": "./packaging/linux/common/kabegame.desktop",
+        "postInstallScript": "./packaging/linux/deb/postinst.sh",
+        "postRemoveScript": "./packaging/linux/common/postrm.sh",
         "provides": ["kabegame"],
         "conflicts": ["kabegame"],
         "replaces": ["kabegame"]
@@ -144,11 +146,11 @@
           "/usr/lib/kabegame/{{this}}": "../../bin/linux/{{this}}",
           {{/each}}
           "/usr/lib/kabegame/kabegame-cef-helper": "{{targetDir}}/release/kabegame-cef-helper",
-          "/usr/share/mime/packages/kabegame-kgpg.xml": "./deb/kabegame-kgpg.xml",
+          "/usr/share/mime/packages/kabegame-kgpg.xml": "./packaging/linux/common/kabegame-kgpg.xml",
           "/usr/share/icons/hicolor/256x256/mimetypes/application-x-kabegame-kgpg.png": "./icons/icon.png"
         },
-        "desktopTemplate": "./deb/kabegame.desktop",
-        "postRemoveScript": "./deb/postrm.sh"
+        "desktopTemplate": "./packaging/linux/common/kabegame.desktop",
+        "postRemoveScript": "./packaging/linux/common/postrm.sh"
       }
     },
     {{/if}}

@@ -1,4 +1,4 @@
-//! Kabegame 的 GNOME Shell 扩展（源码 `src-gnome-shell-extension/`）：版本门槛、在线检测、安装与掉线监听。
+//! Kabegame 的 GNOME Shell 扩展（源码 `src-tauri/kabegame/packages/kabegame-gnome-shell-extension/`）：版本门槛、在线检测、安装与掉线监听。
 //!
 //! - **两份扩展**：GNOME 45 起扩展是 ES 模块，之前是 `imports.*`，同一个文件两边都加载不了。共享的 `core.js` 加一个包装
 //!   （`legacy.js` 给 42–44，`esm.js` 给 45+）在安装时拼成 `extension.js`。`metadata.json` 的固定字段也在源码目录里
@@ -24,7 +24,7 @@ use zbus::zvariant::OwnedValue;
 
 /// 扩展的 UUID（也是安装目录名）。
 pub const UUID: &str = "kabegame@kabegame.app";
-/// 与扩展的约定版本。唯一的来源是源码 `src-gnome-shell-extension/metadata.json` 的 `version`，改版本只改那里：这里在编译期
+/// 与扩展的约定版本。唯一的来源是源码 `src-tauri/kabegame/packages/kabegame-gnome-shell-extension/metadata.json` 的 `version`，改版本只改那里：这里在编译期
 /// 读出来，[`render`] 再把它填进 `extension.js`（`core.js` 的 `PROTOCOL` 占位）。改了 D-Bus 接口、窗口处理或鼠标上报就加一，
 /// 应用据此提示用户更新扩展。
 /// 3：扩展把鼠标发到壁纸鼠标回传 socket（`pointer_socket`），壁纸页面不再自己报位置（2 是开发中的版本，没有发布）。
@@ -53,12 +53,12 @@ const fn metadata_version(json: &str) -> u32 {
                 digits += 1;
                 cursor += 1;
             }
-            assert!(digits > 0, "src-gnome-shell-extension/metadata.json 的 version 要是非负整数");
+            assert!(digits > 0, "src-tauri/kabegame/packages/kabegame-gnome-shell-extension/metadata.json 的 version 要是非负整数");
             return value;
         }
         at += 1;
     }
-    panic!("src-gnome-shell-extension/metadata.json 里没有 version");
+    panic!("src-tauri/kabegame/packages/kabegame-gnome-shell-extension/metadata.json 里没有 version");
 }
 /// 扩展启用期间占着的会话总线名字。
 pub const BUS_NAME: &str = "app.kabegame.Shell";
@@ -71,15 +71,15 @@ const ESM_SINCE: u32 = 45;
 /// 问 Shell 的 D-Bus 调用的超时：Shell 卡住时不能把调用方一直挂着。
 const CALL_TIMEOUT: Duration = Duration::from_secs(1);
 
-const CORE: &str = include_str!("../../../../../../src-gnome-shell-extension/core.js");
-const LEGACY_WRAPPER: &str = include_str!("../../../../../../src-gnome-shell-extension/legacy.js");
-const ESM_WRAPPER: &str = include_str!("../../../../../../src-gnome-shell-extension/esm.js");
+const CORE: &str = include_str!("../../../../packages/kabegame-gnome-shell-extension/core.js");
+const LEGACY_WRAPPER: &str = include_str!("../../../../packages/kabegame-gnome-shell-extension/legacy.js");
+const ESM_WRAPPER: &str = include_str!("../../../../packages/kabegame-gnome-shell-extension/esm.js");
 const CORE_PLACEHOLDER: &str = "/* @@KABEGAME_CORE@@ */";
 /// `core.js` 里约定版本的占位，[`render`] 换成 [`PROTOCOL`]。
 const PROTOCOL_PLACEHOLDER: &str = "@@KABEGAME_PROTOCOL@@";
 /// 扩展的 `metadata.json`（名字、说明、约定版本 `version`、`session-modes` 等），源文件与三个 js 放在一起，改它不用动 Rust。
 /// `shell-version` 不写在里面，由 [`render`] 按要装的那一份包装填。
-const METADATA_TEMPLATE: &str = include_str!("../../../../../../src-gnome-shell-extension/metadata.json");
+const METADATA_TEMPLATE: &str = include_str!("../../../../packages/kabegame-gnome-shell-extension/metadata.json");
 
 /// 能不能切到插件模式（`get_plugin_mode_readiness` 的返回值）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -240,7 +240,7 @@ pub fn render(major: u32) -> (String, String) {
         .replacen(PROTOCOL_PLACEHOLDER, &PROTOCOL.to_string(), 1);
     // 模板是编进程序的常量，单测保证它是合法的 JSON 对象
     let mut metadata: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(METADATA_TEMPLATE).expect("src-gnome-shell-extension/metadata.json 是 JSON 对象");
+        serde_json::from_str(METADATA_TEMPLATE).expect("src-tauri/kabegame/packages/kabegame-gnome-shell-extension/metadata.json 是 JSON 对象");
     // 这一份包装能跑的 Shell 版本随装的是哪一份而定，模板里不写（写了也会被这里盖掉）。
     // 约定版本 `version` 在模板里：应用升级后据此判断磁盘上的扩展是不是自己这一版（`installed_protocol`）。
     metadata.insert("shell-version".into(), serde_json::json!(versions));

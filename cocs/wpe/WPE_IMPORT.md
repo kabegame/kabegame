@@ -731,7 +731,7 @@ iframe 里的右键到不了父页面（DOM 事件不跨 frame），所以垫片
     坐标是壁纸窗口框架里的归一化坐标）。行为同 Windows：光标在哪都发，壁纸一直跟着光标；光标下不是桌面时消息带「不在桌面上」
     的标志、不带按键，只有桌面上才点击。壁纸窗口虽然是普通窗口，自己却收不到桌面上的鼠标：桌面图标
     （Ubuntu 自带的 DING）的窗口叠在它上面。壁纸页面只把视口宽高报给应用（`startWindowViewportFeed` → `push_window_pointer`，
-    消息 8），归一化坐标乘它得到页面坐标。主窗口的几何问扩展而不是 KWin。见 `src-gnome-shell-extension/README.md`「桌面上的鼠标」。
+    消息 8），归一化坐标乘它得到页面坐标。主窗口的几何问扩展而不是 KWin。见 `src-tauri/kabegame/packages/kabegame-gnome-shell-extension/README.md`「桌面上的鼠标」。
   - 主窗口里的光标：主窗口的页面（`framePointer.ts` 的 `startWindowPointerFeed`，`bootstrap/app.ts` 在 Linux 上启动）把移动
     （按帧合并）、左键按下抬起与离开交给命令 `push_window_pointer`，应用照同一个协议发进那个 socket（消息 5 / 6），给主窗口
     （「窗口」来源，点击规则「光标下是本窗口」），桌面壁纸也跟着移动、不点击。
@@ -1031,8 +1031,8 @@ tauri 补丁 18 起作为命令参数的 Channel 只投递到调用方 frame。
     缓冲（tap 的流在缓冲列表末尾，交错 / 非交错都收，只收 32 位浮点）拷进预留容量的共享缓冲（`try_lock`、满了整段丢、不分配），
     采集线程每轮换出来喂频谱。静音时 tap 送全 0 样本。最低系统版本是 11，`AudioHardwareCreateProcessTap` /
     `AudioHardwareDestroyProcessTap` 用 `dlsym` 取、`CATapDescription` 按类名找，14.2 以下打开报错、推静音帧。
-    第一次启动时系统弹「录制系统音频」授权，用途说明 `NSAudioCaptureUsageDescription` 写在 `src-tauri/kabegame/Info.plist`（release
-    打包合并）与 `macos/embedded-Info.plist`（dev 裸可执行文件），两处同步；拒绝时 tap 只送静音。权限记在负责进程名下，dev 从
+    第一次启动时系统弹「录制系统音频」授权，用途说明 `NSAudioCaptureUsageDescription` 写在 `src-tauri/kabegame/packaging/macos/Info.plist`（release
+    打包合并）与 `packaging/macos/embedded-Info.plist`（dev 裸可执行文件），两处同步；拒绝时 tap 只送静音。权限记在负责进程名下，dev 从
     VS Code 终端拉起时记在 VS Code 名下。全局 tap 跟随系统混音、不绑设备，换默认输出设备仍重开一次（采样率可能变）。
   - **Linux**（`audio/sink_monitor.rs`，2026-11-21）：PipeWire 的一条 `Stream/Input/Audio` 流，`stream.capture.sink = true`、不指定目标，
     由会话管理器（WirePlumber）链到默认输出设备的 monitor 端口。默认设备换了会话管理器自己重链（实测），所以 `default_id` 恒为同一个值、

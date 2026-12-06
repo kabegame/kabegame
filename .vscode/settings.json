@@ -32,5 +32,5 @@
   "i18n-ally-next.keystyle": "nested",
   "i18n-ally-next.annotations": true,
   "i18n-ally-next.annotationInPlace": false,
-  "cmake.sourceDirectory": "/home/cm/code/kabegame/src-plasma-wallpaper-plugin"
+  "cmake.sourceDirectory": "/home/cm/code/kabegame/src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin"
 }

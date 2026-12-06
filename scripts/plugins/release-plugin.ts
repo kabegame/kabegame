@@ -47,7 +47,7 @@ function archForMacOS(): string {
 //   MacOS-Kabegame-standard_1.2.3_aarch64.dmg
 //   Linux-Kabegame-standard_1.2.3_amd64.deb
 //   Linux-Kabegame-standard_1.2.3_x86_64.rpm
-// AUR 的 packaging/aur/kabegame-bin/PKGBUILD 与 .github/workflows/aur-publish.yml 按 Linux 这个名字取 deb；
+// AUR 的 src-tauri/kabegame/packaging/linux/aur/kabegame-bin/PKGBUILD 与 .github/workflows/aur-publish.yml 按 Linux 这个名字取 deb；
 // 应用内更新（src-tauri/kabegame/src/updater/asset.rs）只认 `-<mode>_` 与结尾，不看前缀。
 function releaseAssetFileName(params: {
   mode: string;

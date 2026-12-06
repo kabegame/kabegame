@@ -514,7 +514,7 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
 - [wallpaper/WINDOW_MOUNT_WEMT.md](wallpaper/WINDOW_MOUNT_WEMT.md)
   - 主题：Windows 窗口壁纸按 WPE 运行时层级挂到 WorkerW，移除旧 Progman 同级 Z-order 修正；列出证据、实现边界与真机验证项。
 
-- [../src-gnome-shell-extension/README.md](../src-gnome-shell-extension/README.md)
+- [../src-tauri/kabegame/packages/kabegame-gnome-shell-extension/README.md](../src-tauri/kabegame/packages/kabegame-gnome-shell-extension/README.md)
   - 主题：GNOME 下插件模式的 Shell 扩展（GNOME 42–51）。共享的 `core.js` 加两个包装（42–44 的 `imports.*`、45+ 的 ES 模块），应用安装时拼成 `extension.js` 并生成 `metadata.json`（`shell-version` 分两段、`session-modes` 含 `unlock-dialog`）；挂到桌面的手段另按 49 分（mutter 49 才公开 `Meta.Window.set_type`，按 42–51 各版本 typelib 核对过）：49+ 设成桌面类型，42–48 的 X11 窗口经 `xprop` 写桌面类型，Wayland 窗口压在最底层并滤出 Alt+Tab 与概览（已知局限）；与应用的约定（`PROTOCOL`、总线名字 `app.kabegame.Shell`、`app.kabegame.Shell1` 的 `Protocol` / `GetWindowFrame`）；鼠标由扩展发给应用（`KabegamePointerReporter`：在 Shell 里轮询全局光标，照 Plasma 壁纸插件的同一套消息发到壁纸鼠标回传 socket；行为同 Windows，壁纸一直跟着光标、在别的窗口上也跟，光标下不是桌面时带「不在桌面上」的标志、只移动不点击；壁纸窗口上面叠着桌面图标 DING 的窗口，自己收不到鼠标）；应用侧的版本检查、安装（写进用户扩展目录、改 `enabled-extensions`、提示重新登录）、在线要求与掉线退回原生模式、开机等待；应用升级后扩展版本对不上时的处理（仍算在线、不退回原生模式，`metadata.json` 的 `version` 比对，切到插件模式前与设壁纸后弹窗问要不要装对的版本，取消后提示会再检测，装好后只提醒重新登录）；用嵌套 Shell 测试。
   - 适用场景：GNOME 上桌面壁纸不响应鼠标（光标下是桌面图标的窗口、扩展是旧版本、锁屏中、应用的鼠标 socket 没起来；手发一条消息区分问题在扩展还是应用）、在别的窗口或顶栏上移动鼠标壁纸不跟着动（应当跟，同 Windows）、在别的窗口上点击也传进了壁纸（不应当）、桌面上点击壁纸没反应；升级应用后提示扩展版本不一致、点了安装仍提示（还没重新登录）、取消后不再提示或每次设壁纸都提示；GNOME 上切插件模式提示版本不支持 / 要装扩展、装完重新登录仍不生效（扩展总开关、`disabled-extensions`）、插件模式自己退回原生模式（扩展掉线、锁屏、Shell 重启）、壁纸窗口没挂到桌面或在 Alt+Tab / 概览里出现、改扩展后要加 `PROTOCOL`、支持新的 GNOME 版本（核对接口后扩大 `SUPPORTED_SHELL`）。
 

@@ -111,7 +111,7 @@ deno task build:wpesl2wgsl
 
 ### Plasma 壁纸插件（Linux）
 
-KDE Plasma 桌面的插件模式要一个 Plasma 6 壁纸插件（C++ QML 模块，源码在 [src-plasma-wallpaper-plugin](./src-plasma-wallpaper-plugin/)）。开发时用系统的 Qt 就行：
+KDE Plasma 桌面的插件模式要一个 Plasma 6 壁纸插件（C++ QML 模块，源码在 [src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin](./src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/)）。开发时用系统的 Qt 就行：
 
 ```sh
 deno task build:plasma-plugin
@@ -131,7 +131,7 @@ deno task build:plasma-plugin --qt ~/Qt/6.6.3/gcc_64
 那就用 `pipx run --spec aqtinstall aqt install-qt …` 或者开一个 venv。
 
 脚本最后会打印用到的 Qt 版本，不是 6.6 时会提醒只适合开发。没有插件产物时 dev 和打包只告警，照常进行，只是没有插件模式。
-细节见 [插件 README](./src-plasma-wallpaper-plugin/README.md)「构建与分发」。
+细节见 [插件 README](./src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/README.md)「构建与分发」。
 
 ## 五、开发运行
 
