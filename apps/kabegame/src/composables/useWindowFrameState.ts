@@ -1,6 +1,7 @@
 import { reactive, readonly } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { HAS_CUSTOM_TITLEBAR, windowControlInsets } from "@/utils/windowFrame";
+import { IS_MACOS } from "@/env";
+import { HAS_CUSTOM_TITLEBAR, MAC_TRAFFIC_LIGHTS_WIDTH, windowControlInsets } from "@/utils/windowFrame";
 import { logger } from "@/utils/logger";
 
 export interface WindowFrameState {
@@ -9,14 +10,14 @@ export interface WindowFrameState {
   /** 窗口是否激活（有焦点） */
   focused: boolean;
   /**
-   * 窗口此刻有没有圆角（和阴影）。圆角由 CEF 的窗口框架裁出来（CEF 补丁 15），页面只需要让自己画的
-   * 窗口边线跟着弯。最大化、全屏、平铺（贴边半屏）以及没有混成器时没有圆角。
+   * 窗口此刻有没有圆角（和阴影）。Linux 上圆角由 CEF 的窗口框架裁出来（CEF 补丁 15），页面只需要让自己画的
+   * 窗口边线跟着弯。最大化、全屏、平铺（贴边半屏）以及没有混成器时没有圆角。macOS 的圆角是系统的，恒为假。
    */
   rounded: boolean;
   /**
-   * 窗口按钮（最小化 / 最大化 / 关闭）是不是系统画的。CEF 的窗口框架把自己的按钮叠在标题栏上面（CEF 补丁 15），
+   * 窗口按钮（最小化 / 最大化 / 关闭）是不是系统画的。Linux 上 CEF 的窗口框架把自己的按钮叠在标题栏上面（CEF 补丁 15），
    * 并把按钮没占的那一段经 Window Controls Overlay 接口告诉页面；见到过一次就一直为真，页面不再画自己的按钮。
-   * 没有这套的运行环境（旧的 libcef）保持假，页面照旧自己画。
+   * 没有这套的运行环境（旧的 libcef）保持假，页面照旧自己画。macOS 恒为真：系统的红绿灯在左端。
    */
   nativeControls: boolean;
   /** 原生窗口按钮此刻在标题栏左端、右端各占掉的宽度（px）；没有原生按钮、全屏时都是 0。 */
@@ -41,6 +42,13 @@ interface WindowControlsOverlay extends EventTarget {
 }
 
 function readNativeControls(): void {
+  if (IS_MACOS) {
+    // 红绿灯：系统画、在左端，不经 Window Controls Overlay 报位置；全屏时系统把它收进顶部滑出的那条里
+    state.nativeControls = true;
+    state.controlsLeft = state.fullscreen ? 0 : MAC_TRAFFIC_LIGHTS_WIDTH;
+    state.controlsRight = 0;
+    return;
+  }
   const overlay = (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay }).windowControlsOverlay;
   const visible = !!overlay?.visible;
   const insets = windowControlInsets(visible ? overlay.getTitlebarAreaRect() : null, window.innerWidth);

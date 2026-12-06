@@ -6,9 +6,11 @@
 //! `CefWindow::SetDraggableRegions`。有边框窗口的框架视图同样会把拖动区答成标题栏，所以不能对所有
 //! webview 转发：畅游、爬虫窗口里的外部网页可以写 `app-region: drag`，不能让它们决定窗口哪里可拖。
 //!
-//! Linux 上登记过的无边框窗口还把标题栏高度报给 CEF（窗口 delegate 的 `titlebar_height`），CEF 补丁 15
-//! 据此给它换上客户端装饰的窗口框架（阴影、圆角、窗口外的缩放带）。有阴影时窗口 bounds 比看得见的
-//! 窗口大一圈，[`FrameInsets`] 是这圈边距，`runtime.rs` 用它把尺寸换算成看得见的窗口。
+//! 登记过的无边框窗口还把标题栏高度报给 CEF（窗口 delegate 的 `titlebar_height`）：
+//! - Linux：CEF 补丁 15 据此给它换上客户端装饰的窗口框架（阴影、圆角、窗口外的缩放带）。有阴影时窗口 bounds
+//!   比看得见的窗口大一圈，[`FrameInsets`] 是这圈边距，`runtime.rs` 用它把尺寸换算成看得见的窗口。
+//! - macOS：CEF 拿它当系统标题栏的高度，窗口保留红绿灯（`with_standard_window_buttons`），红绿灯垂直居中在
+//!   这么高的一条里。阴影、圆角、窗口边线都是系统的，窗口 bounds 就是看得见的窗口。
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};

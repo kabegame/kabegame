@@ -11,12 +11,19 @@ const writeClipboardText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 /** 窗口焦点事件的监听（`useWindowFrameState` 全窗口只登记一次）。 */
 const focusListeners = vi.hoisted(() => [] as Array<(event: { payload: boolean }) => void>);
 
+// 钉成 Linux（标题栏的窗口按钮、边线按平台不同），不随跑测试的机器变；macOS 见 WindowTitleBar.macos.test.ts
+vi.mock("@/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/env")>()),
+  IS_LINUX: true,
+  IS_MACOS: false,
+  IS_WINDOWS: false,
+}));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     minimize: vi.fn(),
     toggleMaximize: vi.fn(),
     close: vi.fn(),
-    // useWindowFrameState 在有自绘标题栏的平台（跑测试的 Linux）上会读窗口状态
+    // useWindowFrameState 在有自绘标题栏的平台上会读窗口状态
     isMaximized: async () => false,
     isFullscreen: async () => false,
     isFocused: async () => true,

@@ -19,6 +19,12 @@
 > P1 期间在 GNOME Xorg 上发现右键标题栏弹出窗口菜单后整个会话收不到鼠标，是 Chromium 发 `_GTK_SHOW_WINDOW_MENU` 前没放掉指针抓取，
 > 已加 CEF 补丁 14 修掉并在虚拟机复测（见 P1_RESULTS.md「X11 会话」）。
 > Windows、macOS、GNOME、X11 会话的 P0 项未测，留到各自那一期。
+> P3 macOS 已做（2026-12-07，未提交）：点 3、点 5、点 6 的 macOS 部分，不需要 CEF 补丁；P0 第 6 项在 macOS 26.6 上用系统级鼠标事件实测：
+> 红绿灯居中在 36 px 里、左起 20 到 80（页面留位 `MAC_TRAFFIC_LIGHTS_WIDTH = 80`，红绿灯不经 Window Controls Overlay 报位置）；
+> 标题栏这一行里 `no-drag` 的元素照样收到真实点击；拖动、双击缩放（`AppleActionOnDoubleClick`）、红绿灯、全屏进出都正常。
+> 与下文计划不同的两处：macOS 的边框、阴影、圆角是系统的，页面不画 1 px 边线（`DRAWS_WINDOW_BORDER` 只 Linux）；logo 随「按钮在左边」的规则回侧栏。
+> 「Sidebar 效果下标题栏与侧栏连成一片」：标题栏与侧栏都是页面画的，截图里连成一片；系统的 Sidebar 毛玻璃由 tauri 经 window-vibrancy
+> 加在 runtime 给的 AppKit 视图上，被不透明的页面盖住，看不出来，没有专门验。结果见 `versions/latest/regression.md` 的 TM1–TM13。
 > 范围：桌面三平台（Linux、Windows、macOS）的主窗口 `main`。壁纸窗口、畅游窗口、爬虫窗口、离屏窗口不变；
 > Web 版与 Android 没有窗口框，不涉及。
 > 分期：P0 实测 → P1 Linux → P2 Windows → P3 macOS。每一期单独可发版：还没做的平台保持现在的系统标题栏

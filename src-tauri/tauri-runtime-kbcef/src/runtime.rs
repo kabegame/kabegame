@@ -1203,8 +1203,9 @@ mod imp {
             // `can_close` 先否决、再异步询问上层,实现与 wry 一致的可拦截语义。
             close_requester: Option<Arc<dyn Fn() + Send + Sync>>,
             // 应用页自己画的标题栏高度（DIP），只有经 `custom_titlebar` 登记过的窗口有。
-            // Linux 上无边框窗口把它报给 CEF（`titlebar_height`），CEF 据此给窗口换上
-            // 客户端装饰的框架：阴影、圆角、窗口外的缩放带（CEF 补丁 15）。
+            // 无边框窗口把它报给 CEF（`titlebar_height`）：Linux 上 CEF 据此给窗口换上客户端装饰的
+            // 框架（阴影、圆角、窗口外的缩放带，CEF 补丁 15）；macOS 上它是系统标题栏的高度，
+            // 红绿灯垂直居中在这么高的一条里。
             titlebar_height: Option<f32>,
         }
 
@@ -1415,8 +1416,10 @@ mod imp {
                 i32::from(self.frameless)
             }
 
+            /// 只有 macOS 看这个回调（红绿灯）。无边框窗口默认不要红绿灯；应用自己画标题栏的窗口要，
+            /// 红绿灯叠在页面标题栏的左端（页面给它留出位置）。
             fn with_standard_window_buttons(&self, _window: Option<&mut cef::Window>) -> i32 {
-                i32::from(!self.frameless)
+                i32::from(!self.frameless || self.titlebar_height.is_some())
             }
 
             fn can_resize(&self, _window: Option<&mut cef::Window>) -> i32 {
@@ -1435,8 +1438,12 @@ mod imp {
                 RuntimeStyle::ALLOY
             }
 
-            // 只在 Linux 上报：macOS 上这个回调另有含义（改系统标题栏的高度）。
-            #[cfg(target_os = "linux")]
+            // 只给登记了标题栏的无边框窗口报，两个平台上含义不同：
+            // - Linux：表示「这个无边框窗口是自己画标题栏的应用窗口」，CEF 补丁 15 据此换上客户端装饰的窗口框架；
+            // - macOS：CEF 拿它当系统标题栏的高度（`CefThemeFrame` 的 `_titlebarHeight`，全屏时不用），
+            //   无边框窗口的红绿灯垂直居中在这么高的一条里，正好落在页面标题栏的中线上。
+            // Windows 上 CEF 只拿它算查找栏 / 对话框的让位，不报。
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             fn titlebar_height(
                 &self,
                 _window: Option<&mut cef::Window>,
