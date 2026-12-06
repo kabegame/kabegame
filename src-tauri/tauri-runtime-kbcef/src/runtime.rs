@@ -3334,21 +3334,41 @@ mod imp {
 
         /// 把一个已映射好的 Tauri `WindowEvent` 分发给该窗口的 listeners +
         /// `RunEvent::WindowEvent`。事件由 CEF Views 回流到消息队列。
+        ///
+        /// 同 [`Self::handle_window_close_requested`]：listeners 临时 move 出来，**不持 windows 借用**地调用
+        /// listeners 与 callback。listener 里同步调窗口 API（如 `Focused` 时读 `is_visible`）在主线程上会就地走
+        /// `handle_window_message` → `windows.borrow_mut()`，持着借用就 RefCell 双借用 panic；wry 允许这样调。
         fn emit_mapped_window_event<F: FnMut(RunEvent<T>) + 'static>(
             &self,
             window_id: WindowId,
             mapped: WindowEvent,
             callback: &mut F,
         ) {
-            if let Some(window) = self.windows.0.borrow().get(&window_id) {
-                for (_, listener) in &window.listeners {
-                    listener(&mapped);
-                }
-                callback(RunEvent::WindowEvent {
-                    label: window.label.clone(),
-                    event: mapped,
-                });
+            let (label, listeners) = {
+                let mut windows = self.windows.0.borrow_mut();
+                let Some(state) = windows.get_mut(&window_id) else {
+                    return;
+                };
+                (state.label.clone(), std::mem::take(&mut state.listeners))
+            };
+
+            for (_, listener) in &listeners {
+                listener(&mapped);
             }
+
+            // 放回 listeners：其间 AddEventListener 追加到（已清空的）列表的合并保留；窗口已不在就随之丢弃
+            {
+                let mut windows = self.windows.0.borrow_mut();
+                if let Some(state) = windows.get_mut(&window_id) {
+                    let added = std::mem::replace(&mut state.listeners, listeners);
+                    state.listeners.extend(added);
+                }
+            }
+
+            callback(RunEvent::WindowEvent {
+                label,
+                event: mapped,
+            });
         }
 
         /// 处理某个窗口的 getter/setter/listener 消息。
