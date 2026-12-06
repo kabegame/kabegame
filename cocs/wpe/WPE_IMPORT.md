@@ -727,6 +727,11 @@ iframe 里的右键到不了父页面（DOM 事件不跨 frame），所以垫片
   `tauri-plugin-cursor` 的外部来源（`register_external_pointer` / `push_external_pointer`，每个样本带来源 `PointerOrigin`）：
   - 桌面上的光标：插件模式下 Plasma 壁纸插件发进 `wallpaper/manager/pointer_socket.rs` 的 socket，给桌面壁纸（「桌面」来源，点击规则
     「光标下是桌面」）；也经 KWin 的主窗口几何换算给主窗口（只带移动）。
+  - GNOME 的插件模式（2026-12-06 起）：由 Kabegame 的 GNOME Shell 扩展发进同一个 socket、同一套消息（扩展在 Shell 里轮询全局光标，
+    坐标是壁纸窗口框架里的归一化坐标）。行为同 Windows：光标在哪都发，壁纸一直跟着光标；光标下不是桌面时消息带「不在桌面上」
+    的标志、不带按键，只有桌面上才点击。壁纸窗口虽然是普通窗口，自己却收不到桌面上的鼠标：桌面图标
+    （Ubuntu 自带的 DING）的窗口叠在它上面。壁纸页面只把视口宽高报给应用（`startWindowViewportFeed` → `push_window_pointer`，
+    消息 8），归一化坐标乘它得到页面坐标。主窗口的几何问扩展而不是 KWin。见 `src-gnome-shell-extension/README.md`「桌面上的鼠标」。
   - 主窗口里的光标：主窗口的页面（`framePointer.ts` 的 `startWindowPointerFeed`，`bootstrap/app.ts` 在 Linux 上启动）把移动
     （按帧合并）、左键按下抬起与离开交给命令 `push_window_pointer`，应用照同一个协议发进那个 socket（消息 5 / 6），给主窗口
     （「窗口」来源，点击规则「光标下是本窗口」），桌面壁纸也跟着移动、不点击。

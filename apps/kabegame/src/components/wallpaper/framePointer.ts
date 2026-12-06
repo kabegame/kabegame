@@ -3,9 +3,10 @@
  * `tauri-plugin-cursor` 登记本 frame，Rust 拿到光标后经 CEF 补丁 11 把原生事件直接注入它（钳进 frame），父页面盖在上面的东西
  * 挡不住；预览画布盖一层只拦截、不转发的覆盖层（`WallpaperPointerOverlay`）。三个桌面平台同一套。
  *
- * 光标从哪来：Windows / macOS 由 Rust 轮询全局光标。Linux 读不到全局光标：桌面上的光标由 Plasma 壁纸插件发回
- * （`wallpaper::manager::pointer_socket`），主窗口里的光标由主窗口的页面交给应用（{@link startWindowPointerFeed}），应用照同一个协议发进
- * 那个 socket。
+ * 光标从哪来：Windows / macOS 由 Rust 轮询全局光标。Linux 读不到全局光标：桌面上的光标由 Plasma 壁纸插件、GNOME 下由
+ * Kabegame 的 Shell 扩展发回（`wallpaper::manager::pointer_socket`），主窗口里的光标由主窗口的页面交给应用
+ * （{@link startWindowPointerFeed}），应用照同一个协议发进那个 socket。GNOME 的壁纸窗口只把视口宽高报给应用
+ * （{@link startWindowViewportFeed}）。
  */
 
 /**
@@ -80,11 +81,12 @@ export interface WindowPointer {
 }
 
 /**
- * Linux：页面把自己收到的鼠标交给应用（Windows / macOS 由 Rust 轮询全局光标，不用这个）。主窗口的由应用照壁纸鼠标回传的协议
- * 发进那个 socket，`tauri-plugin-cursor` 再注入预览里的壁纸 iframe；GNOME 下壁纸窗口是普通窗口，它的直接推给
- * `tauri-plugin-cursor`，注入桌面上的壁纸 iframe。
+ * Linux：主窗口的页面把自己收到的鼠标交给应用（Windows / macOS 由 Rust 轮询全局光标，不用这个）。应用照壁纸鼠标回传的协议
+ * 发进那个 socket，`tauri-plugin-cursor` 再注入预览里的壁纸 iframe。壁纸窗口不用它（见 {@link startWindowViewportFeed}）。
  * - 移动按帧合并（`requestAnimationFrame`），按下 / 抬起左键当场发（先补上还没发的移动），左键状态取 `buttons`；
- * - 光标离开窗口（`mouseout` 且没有 `relatedTarget`）时发一次离开；
+ * - 光标离开窗口（`mouseout` 且没有 `relatedTarget`）时发一次离开；左键按着时不发：按键期间窗口抓着指针，光标拖出窗口后
+ *   页面照样收得到移动与抬起，拖动还在继续（X11 上光标一出窗口就有这个事件，Wayland 上要到松开才有）。在窗口外松开时
+ *   抓取随之结束、之后不再有事件，抬起之后补一次离开；
  * - 光标不在窗口里时，启动与窗口变大小时也以一次离开报上视口宽高：桌面上的光标换算到窗口里要用它（运行时给的窗口尺寸在
  *   Wayland 下客户端自绘标题栏时含标题栏与阴影，对不上）；光标在窗口里时移动消息自己带着；
  * - 都在捕获阶段听，页面里取消事件、停止冒泡、指针捕获都拦不住。
@@ -119,10 +121,14 @@ export function startWindowPointerFeed(send: (pointer: WindowPointer) => void, w
   const onButton = (event: MouseEvent) => {
     if (event.button !== 0) return;
     flush();
-    emit(pointerOf(event));
+    const pointer = pointerOf(event);
+    emit(pointer);
+    const outside = pointer.x < 0 || pointer.y < 0 || pointer.x >= pointer.width || pointer.y >= pointer.height;
+    if (!pointer.leftDown && outside) emit({ ...pointer, present: false });
   };
   const onOut = (event: MouseEvent) => {
     if (event.relatedTarget) return;
+    if ((event.buttons & 1) !== 0) return;
     flush();
     if (last?.present) emit({ ...last, leftDown: false, present: false });
   };
@@ -154,4 +160,21 @@ export function startWindowPointerFeed(send: (pointer: WindowPointer) => void, w
     win.removeEventListener("pointerup", onButton, options);
     win.removeEventListener("mouseout", onOut, options);
   };
+}
+
+/**
+ * Linux（GNOME）：壁纸窗口把视口宽高报给应用（启动时与窗口变大小时），以一次「离开」的形式（同 {@link startWindowPointerFeed}
+ * 在光标不在窗口里时的上报，位置不看）。
+ *
+ * 壁纸窗口自己不报鼠标：桌面图标（Ubuntu 自带的 DING）是叠在它上面的另一个桌面窗口，桌面上的鼠标进不来。桌面上的鼠标由
+ * Kabegame 的 GNOME Shell 扩展发给应用，是壁纸窗口框架里的归一化坐标，乘这里报的视口才是页面坐标。Plasma 下壁纸窗口是离屏的，
+ * 报上来的不用。返回停止函数。
+ */
+export function startWindowViewportFeed(send: (pointer: WindowPointer) => void, win: Window = window): () => void {
+  const report = () => {
+    send({ x: 0, y: 0, width: win.innerWidth, height: win.innerHeight, leftDown: false, present: false });
+  };
+  report();
+  win.addEventListener("resize", report, { passive: true });
+  return () => win.removeEventListener("resize", report);
 }

@@ -1,10 +1,14 @@
 //! Kabegame 的 GNOME Shell 扩展（源码 `src-gnome-shell-extension/`）：版本门槛、在线检测、安装与掉线监听。
 //!
 //! - **两份扩展**：GNOME 45 起扩展是 ES 模块，之前是 `imports.*`，同一个文件两边都加载不了。共享的 `core.js` 加一个包装
-//!   （`legacy.js` 给 42–44，`esm.js` 给 45+）在安装时拼成 `extension.js`，`metadata.json` 的 `shell-version` 按同一条线分开写。
+//!   （`legacy.js` 给 42–44，`esm.js` 给 45+）在安装时拼成 `extension.js`。`metadata.json` 的固定字段也在源码目录里
+//!   （`metadata.json`，约定版本 `version` 只在那里改），安装时补上按同一条线分开的 `shell-version`。
 //!   挂到桌面的手段另按 49 分（mutter 49 才公开 `Meta.Window.set_type`），在扩展里运行时判断，见 `core.js` 开头。
-//! - **在线**：扩展启用期间在会话总线上占着 [`BUS_NAME`]，并在 [`OBJECT_PATH`] 导出 [`INTERFACE`]；它的 `Protocol` 属性等于
-//!   [`PROTOCOL`] 才算在线（旧版本的扩展当作不在线，切插件模式时会被重装）。
+//! - **在线**：扩展启用期间在会话总线上占着 [`BUS_NAME`]，并在 [`OBJECT_PATH`] 导出 [`INTERFACE`]；答得出 `Protocol` 就算在线，
+//!   不看它等不等于 [`PROTOCOL`]。
+//! - **版本对不上**（应用升级了，扩展还是旧的）：仍算在线、插件模式照常运行，[`readiness`] 报
+//!   [`Readiness::GnomeExtensionOutdated`]。先比磁盘上那份（`metadata.json` 的 `version`，[`installed_protocol`]）：不是本应用的
+//!   版本就由前端问用户要不要装对的版本；磁盘上的对了而 Shell 里跑的不对，只差重新登录。
 //! - **安装**：写进 `~/.local/share/gnome-shell/extensions/<UUID>/`（已有的整个覆盖，不看装没装过），再把 UUID 加进
 //!   `org.gnome.shell enabled-extensions`。GNOME Shell 只在登录时扫描扩展目录，装完要注销重新登录才会加载。
 //! - **掉线**：一个常驻线程监听 [`BUS_NAME`] 的属主变化，名字没了（扩展被关掉、Shell 重启或崩溃）就回调。
@@ -20,8 +24,42 @@ use zbus::zvariant::OwnedValue;
 
 /// 扩展的 UUID（也是安装目录名）。
 pub const UUID: &str = "kabegame@kabegame.app";
-/// 与扩展的约定版本，`core.js` 的 `PROTOCOL` 必须相等（单测核对）。改了 D-Bus 接口或窗口处理就加一，让应用重装扩展。
-pub const PROTOCOL: u32 = 1;
+/// 与扩展的约定版本。唯一的来源是源码 `src-gnome-shell-extension/metadata.json` 的 `version`，改版本只改那里：这里在编译期
+/// 读出来，[`render`] 再把它填进 `extension.js`（`core.js` 的 `PROTOCOL` 占位）。改了 D-Bus 接口、窗口处理或鼠标上报就加一，
+/// 应用据此提示用户更新扩展。
+/// 3：扩展把鼠标发到壁纸鼠标回传 socket（`pointer_socket`），壁纸页面不再自己报位置（2 是开发中的版本，没有发布）。
+pub const PROTOCOL: u32 = metadata_version(METADATA_TEMPLATE);
+
+/// 编译期从 `metadata.json` 的文本里取 `"version"` 后面的非负整数（常量求值里用不了 JSON 解析器）。没有这个键、或值不是
+/// 整数时编译失败。只认带引号的整个键名，`"shell-version"` 不会被当成它。
+const fn metadata_version(json: &str) -> u32 {
+    let bytes = json.as_bytes();
+    let key = b"\"version\"";
+    let mut at = 0;
+    while at + key.len() <= bytes.len() {
+        let mut matched = 0;
+        while matched < key.len() && bytes[at + matched] == key[matched] {
+            matched += 1;
+        }
+        if matched == key.len() {
+            let mut cursor = at + key.len();
+            while cursor < bytes.len() && matches!(bytes[cursor], b' ' | b'\t' | b'\r' | b'\n' | b':') {
+                cursor += 1;
+            }
+            let mut value = 0u32;
+            let mut digits = 0;
+            while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
+                value = value * 10 + (bytes[cursor] - b'0') as u32;
+                digits += 1;
+                cursor += 1;
+            }
+            assert!(digits > 0, "src-gnome-shell-extension/metadata.json 的 version 要是非负整数");
+            return value;
+        }
+        at += 1;
+    }
+    panic!("src-gnome-shell-extension/metadata.json 里没有 version");
+}
 /// 扩展启用期间占着的会话总线名字。
 pub const BUS_NAME: &str = "app.kabegame.Shell";
 pub const OBJECT_PATH: &str = "/app/kabegame/Shell";
@@ -37,6 +75,11 @@ const CORE: &str = include_str!("../../../../../../src-gnome-shell-extension/cor
 const LEGACY_WRAPPER: &str = include_str!("../../../../../../src-gnome-shell-extension/legacy.js");
 const ESM_WRAPPER: &str = include_str!("../../../../../../src-gnome-shell-extension/esm.js");
 const CORE_PLACEHOLDER: &str = "/* @@KABEGAME_CORE@@ */";
+/// `core.js` 里约定版本的占位，[`render`] 换成 [`PROTOCOL`]。
+const PROTOCOL_PLACEHOLDER: &str = "@@KABEGAME_PROTOCOL@@";
+/// 扩展的 `metadata.json`（名字、说明、约定版本 `version`、`session-modes` 等），源文件与三个 js 放在一起，改它不用动 Rust。
+/// `shell-version` 不写在里面，由 [`render`] 按要装的那一份包装填。
+const METADATA_TEMPLATE: &str = include_str!("../../../../../../src-gnome-shell-extension/metadata.json");
 
 /// 能不能切到插件模式（`get_plugin_mode_readiness` 的返回值）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -46,8 +89,13 @@ pub enum Readiness {
     Ready { gnome: bool },
     /// GNOME Shell 的版本不在 [`SUPPORTED_SHELL`] 里。
     GnomeShellUnsupported { version: String, min: u32, max: u32 },
-    /// 版本支持，但扩展不在线（没装、没启用、没重新登录，或者是旧版本）。
+    /// 版本支持，但扩展不在线（没装、没启用，或装了还没重新登录）。
     GnomeExtensionMissing { version: String },
+    /// 扩展在线，但不是本应用要的约定版本（应用升级了，扩展还是旧的）。插件模式照常可用，只是新版本才有的功能可能
+    /// 不工作，所以不拦切换与设壁纸，由前端问用户要不要装对的版本。
+    /// `installed`：磁盘上那份（`metadata.json` 的 `version`）是不是本应用的版本。不是就要重装（不管 Shell 里跑的是哪一版）；
+    /// 是的话就是 Shell 里跑的还是旧的，只差重新登录让它加载磁盘上那份。
+    GnomeExtensionOutdated { version: String, installed: bool },
 }
 
 /// 安装结果。
@@ -102,39 +150,70 @@ pub fn shell_major(version: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
-/// 扩展在线：[`BUS_NAME`] 有属主，且导出的 `Protocol` 等于 [`PROTOCOL`]。
-pub fn is_online() -> bool {
+/// 正在运行的扩展导出的约定版本；扩展不在线（[`BUS_NAME`] 没有属主）时 `None`。
+pub fn running_protocol() -> Option<u32> {
     match get_property(BUS_NAME, OBJECT_PATH, INTERFACE, "Protocol").map(u32::try_from) {
-        Ok(Ok(protocol)) if protocol == PROTOCOL => true,
-        Ok(Ok(protocol)) => {
-            tracing::debug!("GNOME Shell 扩展的约定版本是 {protocol}，本应用要 {PROTOCOL}，当作不在线");
-            false
-        }
+        Ok(Ok(protocol)) => Some(protocol),
         Ok(Err(error)) => {
             tracing::debug!("GNOME Shell 扩展的 Protocol 不是整数: {error}");
-            false
+            None
         }
-        Err(_) => false,
+        Err(_) => None,
     }
+}
+
+/// 扩展在线：[`BUS_NAME`] 有属主并答得出 `Protocol`。约定版本不同的旧扩展也算在线：把壁纸窗口挂到桌面这件事各版本都做，
+/// 不能因为应用升级了就把用户的插件模式退回原生模式；版本对不上由 [`readiness`] 报成 [`Readiness::GnomeExtensionOutdated`]，
+/// 前端问用户要不要更新。
+pub fn is_online() -> bool {
+    running_protocol().is_some()
+}
+
+/// 磁盘上那份扩展的约定版本（`metadata.json` 的 `version`，由 [`render`] 写入）。没装、读不了，或者是还没有这个字段的
+/// 旧版本（约定版本 1）时 `None`。
+pub fn installed_protocol() -> Option<u32> {
+    let text = std::fs::read_to_string(extension_dir()?.join("metadata.json")).ok()?;
+    metadata_protocol(&text)
+}
+
+fn metadata_protocol(metadata: &str) -> Option<u32> {
+    let value: serde_json::Value = serde_json::from_str(metadata).ok()?;
+    value.get("version")?.as_u64()?.try_into().ok()
 }
 
 /// GNOME 会话下能不能切到插件模式。
 pub fn readiness() -> Result<Readiness, String> {
     let version = shell_version().map_err(|error| format!("读不到 GNOME Shell 的版本: {error}"))?;
-    Ok(classify(&version, is_online))
+    Ok(classify(&version, running_protocol, installed_protocol))
 }
 
-fn classify(version: &str, online: impl FnOnce() -> bool) -> Readiness {
+fn classify(
+    version: &str,
+    running: impl FnOnce() -> Option<u32>,
+    installed: impl FnOnce() -> Option<u32>,
+) -> Readiness {
     match shell_major(version) {
-        Some(major) if SUPPORTED_SHELL.contains(&major) => {
-            if online() {
-                Readiness::Ready { gnome: true }
-            } else {
-                Readiness::GnomeExtensionMissing {
-                    version: version.to_string(),
+        Some(major) if SUPPORTED_SHELL.contains(&major) => match running() {
+            None => Readiness::GnomeExtensionMissing {
+                version: version.to_string(),
+            },
+            // 先看磁盘上那份（`metadata.json` 的 `version`）：它不是本应用的版本就要重装，哪怕 Shell 里正在跑的那份碰巧对得上
+            // （下次登录加载的是磁盘上的）。磁盘上的对了、跑着的不对，只差重新登录。
+            Some(running) => {
+                let installed = installed();
+                if installed == Some(PROTOCOL) && running == PROTOCOL {
+                    Readiness::Ready { gnome: true }
+                } else {
+                    tracing::debug!(
+                        "GNOME Shell 扩展与本应用的约定版本 {PROTOCOL} 不一致：磁盘上是 {installed:?}，正在运行的是 {running}"
+                    );
+                    Readiness::GnomeExtensionOutdated {
+                        version: version.to_string(),
+                        installed: installed == Some(PROTOCOL),
+                    }
                 }
             }
-        }
+        },
         _ => Readiness::GnomeShellUnsupported {
             version: version.to_string(),
             min: *SUPPORTED_SHELL.start(),
@@ -156,17 +235,16 @@ pub fn render(major: u32) -> (String, String) {
             (ESM_SINCE..=*SUPPORTED_SHELL.end()).map(|v| v.to_string()).collect(),
         )
     };
-    let script = wrapper.replacen(CORE_PLACEHOLDER, CORE, 1);
-    let metadata = serde_json::json!({
-        "uuid": UUID,
-        "name": "Kabegame",
-        "description": "Puts Kabegame's wallpaper windows on the desktop (installed by Kabegame).",
-        "shell-version": versions,
-        // 锁屏时也保持启用：扩展一停，应用就把插件模式退回原生
-        "session-modes": ["user", "unlock-dialog"],
-        "url": "https://github.com/kabegame/kabegame",
-    });
-    let metadata = serde_json::to_string_pretty(&metadata).expect("固定的 JSON 一定能序列化") + "\n";
+    let script = wrapper
+        .replacen(CORE_PLACEHOLDER, CORE, 1)
+        .replacen(PROTOCOL_PLACEHOLDER, &PROTOCOL.to_string(), 1);
+    // 模板是编进程序的常量，单测保证它是合法的 JSON 对象
+    let mut metadata: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(METADATA_TEMPLATE).expect("src-gnome-shell-extension/metadata.json 是 JSON 对象");
+    // 这一份包装能跑的 Shell 版本随装的是哪一份而定，模板里不写（写了也会被这里盖掉）。
+    // 约定版本 `version` 在模板里：应用升级后据此判断磁盘上的扩展是不是自己这一版（`installed_protocol`）。
+    metadata.insert("shell-version".into(), serde_json::json!(versions));
+    let metadata = serde_json::to_string_pretty(&metadata).expect("JSON 对象一定能序列化") + "\n";
     (metadata, script)
 }
 
@@ -334,7 +412,14 @@ mod tests {
 
     #[test]
     fn core_speaks_the_same_protocol_and_names() {
-        assert!(CORE.contains(&format!("const PROTOCOL = {PROTOCOL};")));
+        // 约定版本不写死在 core.js 里：占位只出现一次，装出去的两份都换成了 metadata.json 的那个数
+        assert_eq!(CORE.matches(PROTOCOL_PLACEHOLDER).count(), 1);
+        assert!(CORE.contains(&format!("const PROTOCOL = Number('{PROTOCOL_PLACEHOLDER}');")));
+        for major in [42, 45] {
+            let (_, script) = render(major);
+            assert!(script.contains(&format!("const PROTOCOL = Number('{PROTOCOL}');")));
+            assert!(!script.contains(PROTOCOL_PLACEHOLDER));
+        }
         assert!(CORE.contains(&format!("const BUS_NAME = '{BUS_NAME}';")));
         assert!(CORE.contains(&format!("const OBJECT_PATH = '{OBJECT_PATH}';")));
         assert!(CORE.contains(&format!("<interface name=\"{INTERFACE}\">")));
@@ -343,6 +428,26 @@ mod tests {
             "/^{}(\\d+)$/",
             crate::wallpaper::manager::window::WINDOWED_TITLE_PREFIX
         )));
+    }
+
+    #[test]
+    fn core_sends_pointer_messages_the_socket_understands() {
+        use crate::wallpaper::manager::pointer_socket::{
+            FOREIGN_LEFT_BIT, OFF_DESKTOP_BIT, PROTOCOL_VERSION, SOCKET_DIRS, SOCKET_FILE,
+        };
+        // 消息版本就是 Plasma 插件的约定版本：那边加一，这里也要跟着改扩展（并加 PROTOCOL）
+        assert!(CORE.contains(&format!("const POINTER_MESSAGE_VERSION = {PROTOCOL_VERSION};")));
+        assert!(CORE.contains(&format!("const POINTER_SOCKET_NAME = '{SOCKET_FILE}';")));
+        assert!(CORE.contains(&format!(
+            "const POINTER_SOCKET_DIRS = ['{}', '{}'];",
+            SOCKET_DIRS[0], SOCKET_DIRS[1]
+        )));
+        assert!(CORE.contains(&format!("const POINTER_OFF_DESKTOP = {OFF_DESKTOP_BIT:#x};")));
+        assert!(CORE.contains(&format!("const POINTER_FOREIGN_LEFT = {FOREIGN_LEFT_BIT:#x};")));
+        // 两个包装都要把光标上报用到的模块交给 core
+        assert!(LEGACY_WRAPPER.contains("const {Clutter, Gio, GLib, Meta, Shell} = imports.gi;"));
+        assert!(ESM_WRAPPER.contains("import Clutter from 'gi://Clutter';"));
+        assert!(ESM_WRAPPER.contains("import Shell from 'gi://Shell';"));
     }
 
     #[test]
@@ -382,25 +487,90 @@ mod tests {
 
     #[test]
     fn classify_checks_the_version_before_the_extension() {
+        let never = || -> Option<u32> { unreachable!("这一步不该问到") };
         assert_eq!(
-            classify("41.5", || unreachable!("版本不支持时不问扩展")),
+            classify("41.5", never, never),
             Readiness::GnomeShellUnsupported {
                 version: "41.5".into(),
                 min: 42,
                 max: 51
             }
         );
-        assert!(matches!(classify("52.0", || true), Readiness::GnomeShellUnsupported { .. }));
+        assert!(matches!(
+            classify("52.0", || Some(PROTOCOL), never),
+            Readiness::GnomeShellUnsupported { .. }
+        ));
+        // 磁盘上的与正在运行的都是本应用的版本
         assert_eq!(
-            classify("42.9", || true),
+            classify("42.9", || Some(PROTOCOL), || Some(PROTOCOL)),
             Readiness::Ready { gnome: true }
         );
+        // 不在线：不用看磁盘
         assert_eq!(
-            classify("50.1", || false),
+            classify("50.1", || None, never),
             Readiness::GnomeExtensionMissing {
                 version: "50.1".into()
             }
         );
+    }
+
+    #[test]
+    fn a_different_version_is_outdated_not_missing() {
+        let outdated = |installed| Readiness::GnomeExtensionOutdated {
+            version: "42.9".into(),
+            installed,
+        };
+        // 应用升级了，Shell 里跑的还是旧扩展，磁盘上也是旧的（没有 version 的约定版本 1，或别的版本号）：要重装
+        for on_disk in [None, Some(PROTOCOL - 1)] {
+            assert_eq!(classify("42.9", || Some(PROTOCOL - 1), || on_disk), outdated(false));
+        }
+        // 只有磁盘上的不对（`metadata.json` 被换掉或改过），正在运行的碰巧对得上：照样要重装
+        for on_disk in [None, Some(PROTOCOL - 1), Some(PROTOCOL + 1)] {
+            assert_eq!(classify("42.9", || Some(PROTOCOL), || on_disk), outdated(false));
+        }
+        // 已经装了新的，只差重新登录让 Shell 加载
+        assert_eq!(classify("42.9", || Some(PROTOCOL - 1), || Some(PROTOCOL)), outdated(true));
+    }
+
+    #[test]
+    fn metadata_template_holds_the_fixed_fields() {
+        let template: serde_json::Map<String, serde_json::Value> = serde_json::from_str(METADATA_TEMPLATE).unwrap();
+        // 安装目录名、`enabled-extensions` 里写的都是 UUID，模板里的必须是同一个
+        assert_eq!(template["uuid"], UUID);
+        // 锁屏时也要保持启用：扩展一停，应用就把插件模式退回原生
+        let modes = template["session-modes"].as_array().unwrap();
+        assert!(modes.contains(&serde_json::json!("user")) && modes.contains(&serde_json::json!("unlock-dialog")));
+        // 约定版本只在这里改：编译期读出来的常量要和按 JSON 解析出来的一致，并且比已经发布过的 1 新
+        assert_eq!(template["version"].as_u64(), Some(u64::from(PROTOCOL)));
+        assert!(PROTOCOL >= 2);
+        // shell-version 由 render 填，写在模板里只会让人以为改它有用
+        assert!(!template.contains_key("shell-version"));
+        // 模板里的字段原样进到装出去的 metadata.json
+        let (metadata, _) = render(42);
+        let metadata: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&metadata).unwrap();
+        for (key, value) in &template {
+            assert_eq!(&metadata[key], value, "{key}");
+        }
+    }
+
+    #[test]
+    fn metadata_version_is_read_at_compile_time() {
+        assert_eq!(metadata_version(r#"{"uuid": "x", "version": 12, "url": "y"}"#), 12);
+        assert_eq!(metadata_version("{\n  \"version\" :\n    7\n}"), 7);
+        // `shell-version` 不是它
+        assert_eq!(metadata_version(r#"{"shell-version": ["42"], "version": 4}"#), 4);
+    }
+
+    #[test]
+    fn metadata_carries_the_protocol_as_its_version() {
+        for major in [42, 45] {
+            let (metadata, _) = render(major);
+            assert_eq!(metadata_protocol(&metadata), Some(PROTOCOL));
+        }
+        // 约定版本 1 的扩展没有这个字段；损坏的文件、不是整数的值都当作读不出
+        assert_eq!(metadata_protocol(r#"{"uuid": "kabegame@kabegame.app", "name": "Kabegame"}"#), None);
+        assert_eq!(metadata_protocol(r#"{"version": "2"}"#), None);
+        assert_eq!(metadata_protocol("not json"), None);
     }
 
     #[test]
@@ -420,6 +590,14 @@ mod tests {
 
     #[test]
     fn readiness_serializes_with_a_status_tag() {
+        assert_eq!(
+            serde_json::to_value(Readiness::GnomeExtensionOutdated {
+                version: "42.9".into(),
+                installed: false
+            })
+            .unwrap(),
+            serde_json::json!({ "status": "gnomeExtensionOutdated", "version": "42.9", "installed": false })
+        );
         let value = serde_json::to_value(Readiness::GnomeShellUnsupported {
             version: "41.5".into(),
             min: 42,

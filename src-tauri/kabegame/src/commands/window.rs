@@ -53,8 +53,9 @@ pub fn wallpaper_window_ready<R: tauri::Runtime>(webview: tauri::Webview<R>) -> 
 /// `present` 为假是光标离开了窗口。只认主 frame。同步命令：在主线程上按调用顺序执行，按下与抬起不会乱序。
 /// - 主窗口：应用照壁纸鼠标回传的协议发到那个 socket，和 Plasma 壁纸插件的消息在同一条线程里处理（`wallpaper::manager::pointer_socket`），
 ///   图库预览里的网页 / 场景壁纸经它注入（同 Windows / macOS 的全局光标）；
-/// - 壁纸窗口（GNOME 下是普通窗口，鼠标直接进窗口）：也发到那个 socket，壁纸窗口收自己的样本，主窗口按壁纸窗口的位置跟着走。
-///   Plasma 下壁纸窗口是离屏的、收不到真实鼠标，不会走到这里。
+/// - 壁纸窗口（GNOME 下是普通窗口）：只用来报页面的视口宽高（`present` 为假、位置不看）。桌面上的鼠标由 Kabegame 的 GNOME Shell
+///   扩展发来，是壁纸窗口框架里的归一化坐标，乘这个视口才是页面坐标。壁纸窗口自己不报位置：桌面图标的窗口叠在它上面，
+///   鼠标进不来。Plasma 下壁纸窗口是离屏的，视口取离屏视图的尺寸，报上来的不用。
 #[tauri::command]
 #[cfg(target_os = "linux")]
 #[allow(clippy::too_many_arguments)]
@@ -78,13 +79,7 @@ pub fn push_window_pointer<R: tauri::Runtime>(
         .iter()
         .position(|pooled| *pooled == label)
     {
-        crate::wallpaper::manager::pointer_socket::send_wallpaper_pointer(
-            slot as u32,
-            (x, y),
-            (width, height),
-            left_down,
-            present,
-        );
+        crate::wallpaper::manager::pointer_socket::send_wallpaper_viewport(slot as u32, (width, height));
     } else {
         return Err("push_window_pointer 只给主窗口与壁纸窗口".into());
     }

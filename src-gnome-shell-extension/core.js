@@ -2,7 +2,7 @@
 //
 // The app builds the installed extension.js from this file and one wrapper. legacy.js is for
 // GNOME 42–44 and uses `imports.*`; esm.js is for GNOME 45+ and uses ES modules. The wrapper
-// defines Gio, GLib, Meta, Main and loadShellModules() before this code. It also hooks
+// defines Clutter, Gio, GLib, Meta, Shell, Main and loadShellModules() before this code. It also hooks
 // KabegameExtension's enable() / disable() into the shell.
 // See src-tauri/kabegame/src/wallpaper/manager/gnome/extension.rs.
 //
@@ -19,11 +19,17 @@
 //     are filtered out of Alt+Tab and the overview.
 // - D-Bus, on the shell's session connection: while enabled it owns BUS_NAME (the app watches it
 //   to know the extension is online) and exports app.kabegame.Shell1 at OBJECT_PATH.
+// - Pointer: while it manages a wallpaper window it reports the pointer to Kabegame
+//   (KabegamePointerReporter), wherever it is, and whether it is over the desktop. The wallpaper
+//   window cannot rely on getting the mouse itself: desktop icons (DING on Ubuntu) are another
+//   desktop window stacked above it and take all input.
 //
-// Keep PROTOCOL in sync with `PROTOCOL` in extension.rs. Bump it when the D-Bus contract or the
-// window handling changes, so that the app reinstalls the extension.
+// PROTOCOL is the contract version between the extension and the app. Its only source is
+// "version" in metadata.json: the app reads it from there at build time, and fills it in below
+// when it builds the installed extension.js. Bump it there when the D-Bus contract, the window
+// handling or the pointer reporting changes, so that the app offers to reinstall the extension.
 
-const PROTOCOL = 1;
+const PROTOCOL = Number('@@KABEGAME_PROTOCOL@@');
 const BUS_NAME = 'app.kabegame.Shell';
 const OBJECT_PATH = '/app/kabegame/Shell';
 const WALLPAPER_TITLE = /^kabegame-wallpaper (\d+)$/;
@@ -41,6 +47,35 @@ const SHELL_IFACE = `<node>
     </method>
   </interface>
 </node>`;
+
+// Pointer messages go to Kabegame's wallpaper input socket, a datagram socket in
+// $XDG_RUNTIME_DIR/<dir>/. The installed app and a dev build each have their own directory; the
+// extension sends to whichever exists. Layout and version are those of `Message::parse` in
+// src-tauri/kabegame/src/wallpaper/manager/pointer_socket.rs (the Plasma wallpaper plugin sends
+// the same messages); POINTER_MESSAGE_VERSION must equal `PROTOCOL_VERSION` there.
+const POINTER_MESSAGE_VERSION = 1;
+const POINTER_SOCKET_DIRS = ['kabegame', 'kabegame-dev'];
+const POINTER_SOCKET_NAME = 'wallpaper-input.sock';
+const POINTER_MESSAGE_LEN = 32;
+const POINTER_KIND_MOVE = 1;
+const POINTER_KIND_BUTTON = 2;
+const POINTER_KIND_LEAVE = 3;
+// Linux BTN_LEFT, the `button` field of a button message (the app only reads `buttons`)
+const POINTER_BTN_LEFT = 0x110;
+// A bit in `buttons`: the pointer is not over the desktop (the Plasma plugin never sets it; it
+// only reports from the desktop). `OFF_DESKTOP_BIT` in pointer_socket.rs.
+const POINTER_OFF_DESKTOP = 0x100;
+// A bit in `buttons`: the left button is down but does not count (it was pressed somewhere else, or
+// the pointer is not over the desktop). The app uses it to tell that a drag begun in its own
+// window is still going on. `FOREIGN_LEFT_BIT` in pointer_socket.rs.
+const POINTER_FOREIGN_LEFT = 0x200;
+// Polling interval: one frame while the pointer is moving or resting on the desktop, slower once
+// it has been still elsewhere for POINTER_STILL_POLLS polls or while the session is locked
+const POINTER_INTERVAL_ACTIVE_MS = 16;
+const POINTER_INTERVAL_IDLE_MS = 60;
+const POINTER_STILL_POLLS = 60;
+// How often to look for the sockets again (Kabegame starting or quitting)
+const POINTER_SINK_RESCAN_MS = 2000;
 
 // mutter 49 made set_type() / hide_from_window_list() public on Meta.Window
 const CAN_SET_WINDOW_TYPE = typeof Meta.Window.prototype.set_type === 'function';
@@ -168,6 +203,221 @@ class KabegameManagedWindow {
     }
 }
 
+// True when the pointer is over shell chrome (top bar, dock, ...). Chrome is made of shell actors,
+// not windows, so it is found by picking: an actor that is neither the stage nor inside one of the
+// window groups belongs to the shell's own UI.
+function pointerOverChrome(x, y) {
+    let actor;
+    try {
+        actor = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
+    } catch (e) {
+        return false;
+    }
+    if (!actor || actor === global.stage)
+        return false;
+    for (; actor; actor = actor.get_parent()) {
+        if (actor === global.window_group || actor === global.top_window_group)
+            return false;
+    }
+    return true;
+}
+
+// True when what is under the pointer is the desktop: no overview, lock screen or shell dialog,
+// the topmost window at that point is a desktop window (a Kabegame wallpaper, or the desktop icons
+// above it) or there is none, and the pointer is not over shell chrome.
+function pointerOnDesktop(x, y, isWallpaper) {
+    if (Main.overview?.visible)
+        return false;
+    if (Main.actionMode !== undefined && Main.actionMode !== Shell.ActionMode.NORMAL)
+        return false;
+    // Bottom to top; actors of minimized windows and of windows on other workspaces are hidden
+    const actors = global.get_window_actors();
+    for (let i = actors.length - 1; i >= 0; i--) {
+        const window = actors[i].get_meta_window();
+        if (!window || !actors[i].visible || window.minimized)
+            continue;
+        const rect = window.get_frame_rect();
+        if (x < rect.x || y < rect.y || x >= rect.x + rect.width || y >= rect.y + rect.height)
+            continue;
+        if (!isWallpaper(window) && window.get_window_type() !== Meta.WindowType.DESKTOP)
+            return false;
+        break;
+    }
+    return !pointerOverChrome(x, y);
+}
+
+// The lock screen covers everything: there is nothing to follow the pointer for
+function sessionLocked() {
+    return Main.sessionMode?.isLocked === true;
+}
+
+// Reports the pointer to Kabegame, which injects it into the wallpaper's page. It behaves like
+// Kabegame's cursor polling on Windows: the wallpaper follows the pointer wherever it is, over other
+// windows too, and only clicks need the pointer to be over the desktop. The shell is the only place
+// that can read the pointer everywhere, on X11 and on Wayland; there are no events to listen to
+// (input over client windows does not reach the stage), so it polls global.get_pointer().
+// - One message per wallpaper window and change: the position inside that window's frame as 0..1
+//   (may be outside) and the global position, with the buttons held.
+// - Buttons only count over the desktop. Elsewhere the message carries POINTER_OFF_DESKTOP and no
+//   buttons, so the app moves the wallpaper's pointer without clicking.
+// - A press that started somewhere else and is dragged onto the desktop is not reported as held
+//   (`foreign`); a press that started on the desktop stays reported while it is dragged over other
+//   windows, until it is released. A left button that is down but not reported as held is flagged
+//   with POINTER_FOREIGN_LEFT.
+// - A leave message when the session gets locked.
+class KabegamePointerReporter {
+    constructor(windows, isWallpaper) {
+        this.windows = windows;
+        this.isWallpaper = isWallpaper;
+        this.timer = 0;
+        this.interval = 0;
+        this.socket = null;
+        this.sinks = [];
+        this.sinksAt = 0;
+        // The last reported state: {x, y, held, buttons, onDesktop}; null before the first report
+        // and while the session is locked
+        this.last = null;
+        this.foreign = 0;
+        this.still = 0;
+    }
+
+    start() {
+        if (!this.timer)
+            this.schedule(POINTER_INTERVAL_ACTIVE_MS);
+    }
+
+    stop() {
+        if (this.timer)
+            GLib.source_remove(this.timer);
+        this.timer = 0;
+        this.interval = 0;
+        this.leave();
+        try {
+            this.socket?.close();
+        } catch (e) {
+            // already closed
+        }
+        this.socket = null;
+        this.sinks = [];
+        this.sinksAt = 0;
+    }
+
+    schedule(interval) {
+        this.interval = interval;
+        this.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, interval, () => {
+            let wanted = POINTER_INTERVAL_IDLE_MS;
+            try {
+                wanted = this.poll();
+            } catch (e) {
+                kabegameLog(`pointer poll failed: ${e}`);
+            }
+            if (wanted === this.interval)
+                return GLib.SOURCE_CONTINUE;
+            this.schedule(wanted);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // Returns the interval until the next poll
+    poll() {
+        if (sessionLocked()) {
+            this.leave();
+            return POINTER_INTERVAL_IDLE_MS;
+        }
+        const [x, y, modifiers] = global.get_pointer();
+        const held = (modifiers & Clutter.ModifierType.BUTTON1_MASK ? 1 : 0) |
+            (modifiers & Clutter.ModifierType.BUTTON3_MASK ? 2 : 0) |
+            (modifiers & Clutter.ModifierType.BUTTON2_MASK ? 4 : 0);
+        if (this.last !== null && this.last.x === x && this.last.y === y && this.last.held === held) {
+            this.still++;
+            // Over the desktop the next thing may be a click, and a click shorter than the poll
+            // interval is never seen: only slow down where buttons do not count
+            return this.still > POINTER_STILL_POLLS && !this.last.onDesktop
+                ? POINTER_INTERVAL_IDLE_MS : POINTER_INTERVAL_ACTIVE_MS;
+        }
+        this.still = 0;
+        const wasOnDesktop = this.last !== null && this.last.onDesktop;
+        // A press that began on the desktop keeps counting while it is dragged anywhere
+        const dragging = wasOnDesktop && (this.last.buttons & 1) !== 0 && (held & 1) !== 0;
+        const onDesktop = dragging || pointerOnDesktop(x, y, this.isWallpaper);
+        // Buttons already down when the pointer gets to the desktop belong to wherever they were pressed
+        this.foreign = onDesktop && wasOnDesktop ? this.foreign & held : held;
+        const buttons = onDesktop ? held & ~this.foreign : 0;
+        const kind = this.last !== null && this.last.buttons !== buttons ? POINTER_KIND_BUTTON : POINTER_KIND_MOVE;
+        const flags = (onDesktop ? buttons : POINTER_OFF_DESKTOP) |
+            ((held & 1) !== 0 && (buttons & 1) === 0 ? POINTER_FOREIGN_LEFT : 0);
+        for (const window of this.windows()) {
+            const slot = wallpaperSlot(window);
+            const rect = window.get_frame_rect();
+            if (slot === null || rect.width <= 0 || rect.height <= 0)
+                continue;
+            this.send(kind, slot, (x - rect.x) / rect.width, (y - rect.y) / rect.height, flags, x, y);
+        }
+        this.last = {x, y, held, buttons, onDesktop};
+        return POINTER_INTERVAL_ACTIVE_MS;
+    }
+
+    leave() {
+        if (this.last === null)
+            return;
+        this.last = null;
+        this.foreign = 0;
+        this.still = 0;
+        for (const window of this.windows()) {
+            const slot = wallpaperSlot(window);
+            if (slot !== null)
+                this.send(POINTER_KIND_LEAVE, slot, 0, 0, 0, 0, 0);
+        }
+    }
+
+    send(kind, slot, x, y, buttons, globalX, globalY) {
+        const sinks = this.currentSinks();
+        if (sinks.length === 0)
+            return;
+        const bytes = new Uint8Array(POINTER_MESSAGE_LEN);
+        const view = new DataView(bytes.buffer);
+        view.setUint16(0, POINTER_MESSAGE_VERSION, true);
+        view.setUint16(2, kind, true);
+        view.setUint32(4, slot, true);
+        view.setFloat32(8, x, true);
+        view.setFloat32(12, y, true);
+        view.setUint32(16, kind === POINTER_KIND_BUTTON ? POINTER_BTN_LEFT : 0, true);
+        view.setUint32(20, buttons, true);
+        view.setFloat32(24, globalX, true);
+        view.setFloat32(28, globalY, true);
+        for (const address of sinks) {
+            try {
+                this.socket.send_to(address, bytes, null);
+            } catch (e) {
+                // Nobody is listening (Kabegame quit) or the buffer is full: drop it
+            }
+        }
+    }
+
+    // The sockets that exist right now, as addresses
+    currentSinks() {
+        const now = GLib.get_monotonic_time() / 1000;
+        if (this.socket !== null && now - this.sinksAt < POINTER_SINK_RESCAN_MS)
+            return this.sinks;
+        this.sinksAt = now;
+        try {
+            if (this.socket === null) {
+                this.socket = Gio.Socket.new(Gio.SocketFamily.UNIX, Gio.SocketType.DATAGRAM,
+                    Gio.SocketProtocol.DEFAULT);
+                this.socket.set_blocking(false);
+            }
+            this.sinks = POINTER_SOCKET_DIRS
+                .map(dir => GLib.build_filenamev([GLib.get_user_runtime_dir(), dir, POINTER_SOCKET_NAME]))
+                .filter(path => GLib.file_test(path, GLib.FileTest.EXISTS))
+                .map(path => Gio.UnixSocketAddress.new(path));
+        } catch (e) {
+            kabegameLog(`cannot reach the wallpaper input socket: ${e}`);
+            this.sinks = [];
+        }
+        return this.sinks;
+    }
+}
+
 // GNOME 42–48: keep wallpaper windows that are still normal windows (Wayland) out of Alt+Tab and
 // the overview. Every override checks that the method exists, and disable() restores the original.
 class KabegameListFilter {
@@ -222,6 +472,7 @@ class KabegameExtension {
         this.watched = new Map();
         this.listFilter = CAN_SET_WINDOW_TYPE ? null : new KabegameListFilter(window => this.managed.has(window));
         this.listFilter?.enable();
+        this.pointer = new KabegamePointerReporter(() => this.managed.keys(), window => this.managed.has(window));
 
         this.mapId = global.window_manager.connect_after('map', (_wm, actor) => this.consider(actor.get_meta_window()));
         // Titles can arrive after the window is created
@@ -244,6 +495,8 @@ class KabegameExtension {
     }
 
     disable() {
+        this.pointer.stop();
+        this.pointer = null;
         Gio.bus_unown_name(this.nameId);
         this.service.unexport();
         this.service = null;
@@ -278,6 +531,8 @@ class KabegameExtension {
         this.watched.delete(window);
         this.managed.get(window)?.release();
         this.managed.delete(window);
+        if (this.managed.size === 0)
+            this.pointer?.stop();
     }
 
     consider(window) {
@@ -286,5 +541,6 @@ class KabegameExtension {
         kabegameLog(`managing "${window.get_title()}" (pid ${window.get_pid()})`);
         this.watch(window);
         this.managed.set(window, new KabegameManagedWindow(window));
+        this.pointer.start();
     }
 }
