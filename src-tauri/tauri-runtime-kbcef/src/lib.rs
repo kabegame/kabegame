@@ -50,6 +50,7 @@ mod offscreen;
 mod page_zoom;
 mod runtime;
 mod subprocess;
+mod titlebar;
 mod webview;
 mod window;
 
@@ -110,6 +111,18 @@ pub use file_access::{
 /// 缩放不是默认值就复位，清掉以前按 host 存进 profile 的缩放。弹窗不带这个键。
 pub fn disable_wheel_zoom(webview_label: &str) {
     page_zoom::disable_wheel_zoom(webview_label)
+}
+
+/// 建窗前给 `label` 登记「应用自绘标题栏」。
+/// - 该 label 的 webview 把页面的拖动区（CSS `app-region: drag / no-drag`）交给所在窗口，CEF 的无边框
+///   框架视图据此把拖动区答成标题栏（移动、双击、右键窗口菜单都由系统处理）；没登记的 webview 一律不转发，
+///   外部网页不能决定窗口哪里可拖（有边框窗口的框架视图同样认拖动区）。
+/// - macOS：该窗口无边框时仍保留红绿灯，垂直居中在 `height_dip` 高的标题栏里（尚未实现）。
+///
+/// 无边框本身照常用 Tauri 的 `decorations(false)`。key 是 webview 的 label；主窗口的 window 与 webview
+/// 同名。
+pub fn custom_titlebar(label: &str, height_dip: f32) {
+    titlebar::register(label, height_dip)
 }
 
 // ---- 子 frame 鼠标注入 ----

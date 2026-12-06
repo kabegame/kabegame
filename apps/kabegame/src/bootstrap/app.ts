@@ -22,10 +22,14 @@ import { logger } from "@/utils/logger";
 import { runInitScreen } from "./initScreen";
 import { applyStoredColorTheme } from "@/theme/colorTheme";
 import { localSettingStorageKey } from "@/stores/settingsDescriptors";
+import { applyTitlebarVars } from "@/utils/windowFrame";
 
 if (IS_ANDROID) {
   document.documentElement.classList.add("platform-android");
 }
+
+// 自绘标题栏的高度变量：启动页与主界面共用 <html> 上的这一个，先于两者挂载写好
+applyTitlebarVars();
 
 // 颜色主题先于启动页应用，之后由 App.vue 跟随设置
 applyStoredColorTheme(localSettingStorageKey("colorTheme"));

@@ -15,6 +15,7 @@ import web from "./web.json";
 import kamechan from "./kamechan.json";
 import updater from "./updater.json";
 import mcp from "./mcp.json";
+import window_ from "./window.json";
 
 export default {
   common,
@@ -34,4 +35,5 @@ export default {
   kamechan,
   updater,
   mcp,
+  window: window_,
 };

@@ -1,0 +1,27 @@
+diff --git a/libcef/browser/views/window_view.cc b/libcef/browser/views/window_view.cc
+index 9c030f0db7d1c8815bf33da2c482e92f260608d4..96c352839c46014d594a88154967ce83865021ff 100644
+--- a/libcef/browser/views/window_view.cc
++++ b/libcef/browser/views/window_view.cc
+@@ -677,6 +677,22 @@ void CefWindowView::CreateWidget(gfx::AcceleratedWidget parent_widget) {
+ 
+   cef_widget->Initialized();
+ 
++#if BUILDFLAG(IS_LINUX)
++  // kabegame: |remove_standard_frame| is only set on Windows (see above), so on
++  // Linux the platform window of a frameless CefWindow is still initialized
++  // with a native frame. On Wayland that requests server-side decorations
++  // (xdg-decoration), and a compositor that provides them (KWin) draws its own
++  // title bar around the frameless window. Switch the widget to a custom frame
++  // after Init(): the Wayland toplevel then requests client-side decorations.
++  // On X11 this ends up in the same Motif hint as SetUseOSWindowFrame() below.
++  // The frame view is unchanged; CreateFrameView() already returns the
++  // captionless one for frameless windows.
++  if (is_frameless_ && !has_native_parent) {
++    widget->set_frame_type(views::Widget::FrameType::kForceCustom);
++    widget->FrameTypeChanged();
++  }
++#endif
++
+ #if BUILDFLAG(IS_LINUX)
+ #if BUILDFLAG(SUPPORTS_OZONE_X11)
+   auto x11window = static_cast<x11::Window>(view_util::GetWindowHandle(widget));

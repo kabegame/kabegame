@@ -178,6 +178,7 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   的拇指用同一个 token（悬停取 `--kb-scrollbar-thumb-hover`）。要藏滚动条写 `scrollbar-width: none`（`[scrollbar-width:none]`，
   类选择器比 `*` 具体）。不要再用 `::-webkit-scrollbar`：Chromium 121 起元素上 `scrollbar-width` / `scrollbar-color` 不是 `auto`
   时它整个不生效，而全局规则让每个元素都不是 `auto`。
+- 铺满视口的浮层用 `fixed inset-app`（让出自绘窗口标题栏），见下「窗口标题栏」。
 - 改 `uno.config.pub.ts` 后，跑着的 dev 不会自动重载（它是被 `apps/kabegame/uno.config.ts` 间接引入的），
   `touch apps/kabegame/uno.config.ts` 即可；改 `bootstrap/app.ts`（如新增全局 css）要整页刷新。
 
@@ -215,8 +216,35 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   吉祥物自己的对话框（消息历史）传 `layer-owner="kamechan"`，排层级时被排除，不会被吉祥物盖住。P9 之后到这条之前，Reka 对话框
   不在 `useModal` 栈位里，吉祥物一直被压在所有对话框下面。新写的模态层也要传 `{ modal: true }`。
 - 层的 `@pointer-down-outside` / `@focus-outside` / `@interact-outside` 接 `keepOpenOnToast`：点提示消息（关闭按钮、滑动关闭）
-  或常驻浮层（带 `data-kb-persistent`，即吉祥物）不关当前层——它们挂在 body 下、不属于任何层。层与层之间的「层内」由 Reka
+  或常驻浮层（带 `data-kb-persistent`：吉祥物、自绘窗口标题栏）不关当前层——它们不属于任何层。层与层之间的「层内」由 Reka
   按层栈自己判断，不需要额外处理。
+- 盖在模态层之上、模态期间也要能点的常驻元素要同时带 `data-kb-persistent` 与 `pointer-events: auto`：Reka 的模态层打开时给
+  `<body>` 设 `pointer-events: none`，层外的元素只提层级点不到；点得到之后不带排除标记，点一下就把对话框关掉。
+
+**窗口标题栏**（`components/window/WindowTitleBar.vue`、`utils/windowFrame.ts`、`composables/useWindowFrameState.ts`）：
+
+- 主窗口在 Linux 上是无边框窗口，标题栏由应用页自己画：一行 36 px、横跨整个窗口，放在 `.app-container` 最上面，下面才是侧栏 + 主内容
+  （`.app-body`）；标题文字是窗口标题（`useWindowTitle.ts` 的 `windowTitle`，与 `document.title` 同值），右侧是最小化 / 最大化 / 关闭。
+  启动页（`InitScreen.vue`）挂同一个组件。`HAS_CUSTOM_TITLEBAR` 决定画不画（现在只有 Linux 的主窗口；Windows / macOS 的主窗口、
+  壁纸窗口、Web 与 Android 都没有），Rust 侧 `startup.rs` 是同一组条件，高度 `TITLEBAR_HEIGHT` 与 `MAIN_TITLEBAR_HEIGHT` 成对。
+- 移动、缩放、双击最大化、右键窗口菜单都是系统行为，页面不模拟：整行标了 `app-drag`（CSS `app-region: drag`），runtime 把拖动区交给窗口
+  （见 `src-tauri/tauri-runtime-kbcef/README.md`「自绘标题栏」）。按钮调 Tauri 的窗口 API，关闭走 `CloseRequested`（隐藏到托盘）。
+- **标题栏在应用之外，同系统标题栏**：它的层级高于所有浮层（不参与 `layer.ts` 的取号），浮层不进它的范围；对话框、看图打开时标题栏不变暗，
+  照样能拖、按钮照样能点，点按钮不关对话框（上一条的两个标记）。
+- 让位只读一个量：`<html>` 上的 CSS 变量 `--kb-titlebar-h`（`applyTitlebarVars()` 写；没有标题栏的平台与窗口不写，全屏时写 0，
+  用的地方一律带回退 `var(--kb-titlebar-h, 0px)`），脚本里读同值的 `titlebarHeight`（响应式）。写新浮层时：
+  - 铺满视口的浮层（遮罩、居中内容、全屏看图）用 UnoCSS 快捷方式 `fixed inset-app`，不要写 `fixed inset-0`；只要顶边的用 `top-app`。
+    居中内容写 `inset-app m-auto` 就在标题栏以下的区域里居中。应用背景层这种本来就该铺满整窗的不改。
+  - 用 `100vh` 算的高度上限减去标题栏：`calc(100vh_-_var(--kb-titlebar-h,0px)_-_32px)`（UnoCSS 任意值里用 `_` 写空格）。
+  - `inset` 定了上下边的 `fixed` 元素不要再写 `h-full` / `height: 100%`：那是整个视口的高，底边会溢出一个标题栏。
+  - Reka 定位浮层的 `:collision-padding` 传 `components/ui/popper.ts` 的 `popperCollisionPadding`（四周 8 px，顶边再加标题栏），
+    靠上的菜单翻转时不钻到标题栏下面；现有的菜单、选择框、气泡、提示都已接好。
+  - 脚本里按视口定位或夹取的（`HoverRevealPanel`、拖入提示 `FileDropOverlay`、看板娘的拖动范围）顶边加 `titlebarHeight`。
+- `app-drag` / `app-no-drag` 是 UnoCSS 规则。`app-region` 会继承：拖动元素里要能点的子元素必须自己写 `app-no-drag`，
+  也不要把大块元素放进拖动元素里（窗口边线因此 teleport 到 body，放在标题栏里整个窗口都会变成可拖）。拖动区里按下鼠标时页面收不到事件。
+- 窗口状态（最大化 / 全屏 / 激活）由 `useWindowFrameState()` 给，全窗口一份、跟随窗口的 Resized / Focused 事件：最大化按钮据此换图标，
+  失去焦点时标题与按钮变淡；未最大化时沿窗口四边画 1 px 边线（无边框窗口没有系统边框和阴影）；全屏时标题栏与边线都不画。
+- 标题栏只依赖 Tauri 窗口 API 与全局 i18n 实例（`i18n.global.t`，文案键 `window.*`），不用 pinia：启动页不安装 i18n 也能挂。
 
 **滚轮选择**（`PickerSheet` + `WheelColumn`，P9 起取代 `van-picker`）：
 

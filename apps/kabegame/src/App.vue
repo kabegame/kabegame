@@ -32,54 +32,58 @@
     </div>
     <!-- 全局文件拖拽提示层（仅非安卓平台，按热区定位，不遮挡交互） -->
     <FileDropOverlay ref="fileDropOverlayRef" />
-    <!-- 非紧凑布局：侧边栏 + 主内容 -->
-    <aside v-if="!uiStore.isCompact" class="app-sidebar">
-      <div class="flex h-16 flex-none items-center justify-center">
-        <img :src="appLogoUrl" alt="Logo" class="size-9 object-contain" title="Kabegame" draggable="false" />
-      </div>
-      <nav class="sidebar-nav flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-1">
-        <Tooltip v-for="item in sideNavItems" :key="item.index" :content="item.label" side="right">
-          <router-link
-            :to="item.index"
-            :class="[SIDEBAR_ITEM, activeRoute === item.index ? SIDEBAR_ITEM_ACTIVE : '']"
-            :aria-label="item.label"
-            :aria-current="activeRoute === item.index ? 'page' : undefined"
-          >
-            <component :is="item.icon" />
-            <CountBadge :count="item.badge ?? 0" />
-          </router-link>
-        </Tooltip>
-      </nav>
-      <!-- kamechan 开着时它就是工具箱入口（方案 2a），底部只留空白给立绘；隐藏后才回落到这里 -->
-      <template v-if="!kamechanEnabled">
-        <UpdateButton />
-        <div
-          class="flex flex-none flex-col items-center gap-1 border-t border-solid border-kb-line px-3 pb-3.5 pt-2.5 border-x-0 border-b-0"
-        >
-          <SidebarActivityBar v-if="busyEntryVisible" />
-          <Tooltip :content="$t('route.settings')" side="right">
-            <button
-              type="button"
-              :class="[SIDEBAR_ITEM, settingsActive ? SIDEBAR_ITEM_ACTIVE : '']"
-              :aria-label="$t('route.settings')"
-              @click="openSettingsEntry()"
-            >
-              <Settings />
-            </button>
-          </Tooltip>
-          <GlobalToolsPopover variant="sidebar" @open-settings="openSettingsEntry()" />
+    <!-- 自绘标题栏（无边框的主窗口）：单独一行、横跨整个窗口；全屏时不画 -->
+    <WindowTitleBar v-if="HAS_CUSTOM_TITLEBAR && !windowFrame.fullscreen" :title="windowTitle" />
+    <div class="app-body">
+      <!-- 非紧凑布局：侧边栏 + 主内容 -->
+      <aside v-if="!uiStore.isCompact" class="app-sidebar">
+        <div class="flex h-16 flex-none items-center justify-center">
+          <img :src="appLogoUrl" alt="Logo" class="size-9 object-contain" title="Kabegame" draggable="false" />
         </div>
-      </template>
-      <div v-else class="h-[210px] flex-none pointer-events-none" aria-hidden="true" />
-      <UpdateButton v-if="kamechanEnabled" corner />
-    </aside>
-    <main class="app-main">
-      <router-view v-slot="{ Component }" :key="routerViewKey">
-        <!-- <keep-alive> -->
-        <component :is="Component" />
-        <!-- </keep-alive> -->
-      </router-view>
-    </main>
+        <nav class="sidebar-nav flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-1">
+          <Tooltip v-for="item in sideNavItems" :key="item.index" :content="item.label" side="right">
+            <router-link
+              :to="item.index"
+              :class="[SIDEBAR_ITEM, activeRoute === item.index ? SIDEBAR_ITEM_ACTIVE : '']"
+              :aria-label="item.label"
+              :aria-current="activeRoute === item.index ? 'page' : undefined"
+            >
+              <component :is="item.icon" />
+              <CountBadge :count="item.badge ?? 0" />
+            </router-link>
+          </Tooltip>
+        </nav>
+        <!-- kamechan 开着时它就是工具箱入口（方案 2a），底部只留空白给立绘；隐藏后才回落到这里 -->
+        <template v-if="!kamechanEnabled">
+          <UpdateButton />
+          <div
+            class="flex flex-none flex-col items-center gap-1 border-t border-solid border-kb-line px-3 pb-3.5 pt-2.5 border-x-0 border-b-0"
+          >
+            <SidebarActivityBar v-if="busyEntryVisible" />
+            <Tooltip :content="$t('route.settings')" side="right">
+              <button
+                type="button"
+                :class="[SIDEBAR_ITEM, settingsActive ? SIDEBAR_ITEM_ACTIVE : '']"
+                :aria-label="$t('route.settings')"
+                @click="openSettingsEntry()"
+              >
+                <Settings />
+              </button>
+            </Tooltip>
+            <GlobalToolsPopover variant="sidebar" @open-settings="openSettingsEntry()" />
+          </div>
+        </template>
+        <div v-else class="h-[210px] flex-none pointer-events-none" aria-hidden="true" />
+        <UpdateButton v-if="kamechanEnabled" corner />
+      </aside>
+      <main class="app-main">
+        <router-view v-slot="{ Component }" :key="routerViewKey">
+          <!-- <keep-alive> -->
+          <component :is="Component" />
+          <!-- </keep-alive> -->
+        </router-view>
+      </main>
+    </div>
     <!-- 紧凑布局：底部 Tab 栏（长按操作由 ActionRenderer 统一处理） -->
     <nav
       v-if="uiStore.isCompact"
@@ -165,7 +169,10 @@ import AppLogDialog from "./components/logs/AppLogDialog.vue";
 import FrameMonitor from "./components/common/FrameMonitor.vue";
 import KamechanMascot from "./components/kamechan/KamechanMascot.vue";
 import { useActiveRoute } from "./composables/useActiveRoute";
-import { useWindowTitleSync } from "./composables/useWindowTitle";
+import { useWindowTitleSync, windowTitle } from "./composables/useWindowTitle";
+import { useWindowFrameState } from "./composables/useWindowFrameState";
+import WindowTitleBar from "./components/window/WindowTitleBar.vue";
+import { applyTitlebarVars, HAS_CUSTOM_TITLEBAR } from "@/utils/windowFrame";
 import { useFileDrop } from "./composables/useFileDrop";
 import { useAppFileDrop } from "./composables/useAppFileDrop";
 import { listen, emit, UnlistenFn } from "@/api/rpc";
@@ -307,6 +314,13 @@ const downloadStateStore = useDownloadStateStore();
 const router = useRouter();
 const route = useRoute();
 useWindowTitleSync(() => (typeof route.meta.title === "string" ? t(route.meta.title) : ""));
+// 自绘标题栏：全屏时不画，浮层与布局的让位（--kb-titlebar-h）跟着归零
+const windowFrame = useWindowFrameState();
+watch(
+  () => windowFrame.fullscreen,
+  (fullscreen) => applyTitlebarVars(fullscreen),
+  { immediate: true },
+);
 // 桌面端设置是弹窗、不是路由目的地：打开时侧栏仍高亮当前页面，
 // 「设置」自身的按下态由侧栏底部的设置按钮表达（settingsActive）。
 // Dialog 自己接返回栈与层级（不再借 useModal）
@@ -713,18 +727,23 @@ body,
 
 .app-container {
   height: 100vh;
+  // 纵向：自绘标题栏（有的话）→ 侧栏 + 主内容（.app-body）→ 紧凑布局的底部 tab
   display: flex;
+  flex-direction: column;
   position: relative;
   overflow: hidden;
   // 让窗口透明层透出（DWM blur behind 只在透明像素处可见）
   background: transparent;
 
-  &.app-container-compact {
-    flex-direction: column;
-  }
-
   // 应用背景（壁纸作底）开着时外框是毛玻璃：侧栏与底部 tab 稍实一点，内容区几乎全透
   &.has-app-background {
+    // 标题栏与侧栏同一套毛玻璃，连成一片
+    .window-titlebar {
+      background: var(--kb-glass);
+      backdrop-filter: blur(24px) saturate(1.4);
+      border-bottom-color: rgba(255, 255, 255, 0.4);
+    }
+
     .app-sidebar {
       background: var(--kb-glass);
       backdrop-filter: blur(24px) saturate(1.4);
@@ -834,13 +853,20 @@ body,
   tap-highlight-color: transparent;
 }
 
+.app-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
 .app-sidebar {
   position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
   width: 64px;
-  height: 100dvh;
+  height: calc(100dvh - var(--kb-titlebar-h, 0px));
   background: var(--kb-bg-sidebar);
   border-right: 1px solid var(--kb-line);
   // 菜单区域单独负责滚动，侧栏本体只负责裁剪溢出内容
@@ -856,6 +882,7 @@ body,
 }
 
 .app-main {
+  position: relative;
   padding: 0;
   overflow-y: auto;
   flex: 1;

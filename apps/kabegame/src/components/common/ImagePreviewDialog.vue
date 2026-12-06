@@ -77,7 +77,7 @@
       <DialogPortal>
         <DialogOverlay
           data-kb-motion
-          class="fixed inset-0 bg-[var(--kb-overlay)] data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
+          class="fixed inset-app bg-[var(--kb-overlay)] data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
           :style="{ zIndex: previewFullscreenZIndex }"
         />
         <!-- 只做透明度动画：缩放会让打开瞬间量到的容器尺寸偏小，Panzoom 按它适配就错位了；
@@ -86,7 +86,7 @@
           data-kb-trap
           data-kb-motion
           aria-describedby=""
-          class="image-preview-dialog fixed inset-0 m-auto box-border flex h-[90vh] w-[90vw] flex-col overflow-hidden rounded-kb-lg bg-kb-surface-raised text-kb-fg shadow-kb-lg outline-none data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
+          class="image-preview-dialog fixed inset-app m-auto box-border flex h-[calc((100vh_-_var(--kb-titlebar-h,0px))_*_0.9)] w-[90vw] flex-col overflow-hidden rounded-kb-lg bg-kb-surface-raised text-kb-fg shadow-kb-lg outline-none data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
           :style="{ zIndex: previewFullscreenZIndex }"
           @open-auto-focus="handleDialogOpenAutoFocus"
           @pointer-down-outside="handleDialogPointerDownOutside"
@@ -1836,7 +1836,9 @@ defineExpose({
     /* z-index 由模板内联绑定给出（见模板处注释），这里不写 v-bind */
     &.is-app-fullscreen {
       position: fixed;
-      inset: 0;
+      /* 铺满窗口里标题栏以下的部分（没有自绘标题栏时即整个视口）。高度交给 inset：上面的 height: 100% 是整个视口的高 */
+      inset: var(--kb-titlebar-h, 0px) 0 0 0;
+      height: auto;
       background: #000;
     }
   }

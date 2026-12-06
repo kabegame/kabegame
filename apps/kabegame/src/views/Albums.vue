@@ -1151,7 +1151,9 @@ const runAlbumCommand = async (command: AlbumCommand, album: Album | null) => {
  * 整页也会凭空多出 20px 可滚区间。两个值同源，改页头常量即整体跟着走。 */
 .albums-page :deep(.albums-grid-body.has-aside) {
   --kb-image-grid-aside-top: var(--albums-header-block);
-  --kb-image-grid-aside-height: calc(100vh - var(--albums-page-pad) * 2 - var(--albums-header-block));
+  --kb-image-grid-aside-height: calc(
+    100vh - var(--kb-titlebar-h, 0px) - var(--albums-page-pad) * 2 - var(--albums-header-block)
+  );
 }
 
 /* 三栏模式中栏：树列与内容之间留 20px；右侧靠页内边距收口（与 Gallery 同缘）。

@@ -47,6 +47,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch, type CSSProperties } from "vue";
 import { Sheet } from "@/components/ui";
 import { nextLayerZIndex } from "@/components/ui/layer";
+import { titlebarHeight } from "@/utils/windowFrame";
 import { useUiStore } from "../../stores/ui";
 
 const LONG_PRESS_MS = 500;
@@ -135,7 +136,8 @@ const positionPanel = () => {
   left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - props.panelWidth - VIEWPORT_MARGIN));
 
   let top = anchorRect.top;
-  top = Math.max(VIEWPORT_MARGIN, Math.min(top, vh - panelHeight - VIEWPORT_MARGIN));
+  // 顶边让出自绘标题栏
+  top = Math.max(VIEWPORT_MARGIN + titlebarHeight.value, Math.min(top, vh - panelHeight - VIEWPORT_MARGIN));
 
   panelStyle.value = {
     position: "fixed",

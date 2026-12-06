@@ -18,7 +18,7 @@ export default defineConfig({
       kb: {
         fg: { DEFAULT: 'var(--kb-fg)', muted: 'var(--kb-fg-muted)', subtle: 'var(--kb-fg-subtle)' },
         surface: { DEFAULT: 'var(--kb-surface)', raised: 'var(--kb-surface-raised)' },
-        bg: { DEFAULT: 'var(--kb-bg)', sidebar: 'var(--kb-bg-sidebar)' },
+        bg: { DEFAULT: 'var(--kb-bg)', sidebar: 'var(--kb-bg-sidebar)', titlebar: 'var(--kb-bg-titlebar)' },
         glass: { DEFAULT: 'var(--kb-glass)', strong: 'var(--kb-glass-strong)' },
         fill: {
           DEFAULT: 'var(--kb-fill)',
@@ -57,6 +57,10 @@ export default defineConfig({
     },
   },
   shortcuts: [
+    // 主窗口自绘标题栏（cocs/ui/COMPONENT_LIBRARY.md「窗口标题栏」）：标题栏在应用之外，铺满视口的浮层从它的下沿开始。
+    // --kb-titlebar-h 由 utils/windowFrame.ts 写在 <html> 上，没有标题栏的平台、窗口与全屏时为 0。
+    ['top-app', 'top-[var(--kb-titlebar-h,0px)]'],
+    ['inset-app', 'inset-x-0 bottom-0 top-app'],
     // 仅紧凑布局可见（< md）/ 仅宽屏可见（>= md）。与 useUiStore().isCompact 视觉对齐。
     ['compact-only', 'md:hidden'],
     ['wide-only', 'hidden md:block'],
@@ -84,6 +88,9 @@ export default defineConfig({
     ],
   ],
   rules: [
+    // 窗口拖动区（自绘标题栏）。app-region 会继承：拖动区里要能点的元素必须自己写 app-no-drag
+    ['app-drag', { '-webkit-app-region': 'drag', 'app-region': 'drag' }],
+    ['app-no-drag', { '-webkit-app-region': 'no-drag', 'app-region': 'no-drag' }],
     // Drawer 最大宽度规则（所有平台统一使用 500px，使用 !important 确保优先级）
     ['drawer-max-width', { 'max-width': '500px !important' }],
     // 主色 → 点缀色的渐变（tokens.css 的 --kb-gradient*）。是 background-image，叠在同名的 bg-kb-* 底色之上

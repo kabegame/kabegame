@@ -63,6 +63,8 @@
     color-mix(in srgb, var(--kb-primary) 7%, #ffffff) 0%,
     color-mix(in srgb, var(--kb-secondary) 9%, #ffffff) 100%
   );
+  /* 自绘窗口标题栏的底：侧栏底渐变的起点色，标题栏在上、侧栏在下连成一片 */
+  --kb-bg-titlebar: color-mix(in srgb, var(--kb-primary) 7%, #ffffff);
   /* 开着应用背景（壁纸作底）时外框的毛玻璃面 */
   --kb-glass: rgba(255, 255, 255, 0.28);
   --kb-glass-strong: rgba(255, 255, 255, 0.6);

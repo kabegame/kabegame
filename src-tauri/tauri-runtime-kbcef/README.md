@@ -42,6 +42,7 @@ Windows/Linux 使用 `Ctrl+Shift+D`。
 | Raw window handle | Linux 返回 Xlib window，Windows 返回 Win32 HWND（+HINSTANCE）；macOS CEF Views 暂不暴露 NSView，返回 unavailable |
 | 文档标题回调 | 仅在注册 `on_document_title_changed` 时挂载 `TauriCefDisplayHandler`，将 CEF `on_title_change` 转给 Tauri；过滤 `browser.is_popup()`，真实弹窗（`NEW_POPUP`）和 DevTools 的标题不会覆盖 opener 窗口。未注册回调的窗口不挂载 `DisplayHandler`。 |
 | 文件拖放 | `TauriCefDragHandler` 同时负责落点侧与起手侧。落点侧把 CEF 回调翻成 Tauri 的四态 `WindowEvent::DragDrop`（Enter/Over/Drop/Leave），前端 `onDragDropEvent` 因此可用；挂载与否遵循 `webview_attributes.drag_drop_handler_enabled`（默认 true），关掉即回落 CEF 默认行为。**依赖 `third-patches/cef/02`**：上游 CEF 只有 `OnDragEnter`，它唯一的能力是取消整个拖放，既拿不到落点也无法在保留拖放的前提下抑制 Chromium 默认的「导航到被拖入的文件」；patch 补出 `OnDragOver`/`OnDragLeave`/`OnDrop`，`OnDrop` 返回 true 即中止投递给渲染进程。起手侧在三个桌面平台上读取前端声明的图片 id，经 app resolver 授权后注入真实本地文件（Linux / Windows 走 aura 推模型，Windows 落地为 `CF_HDROP`；macOS 走 `WebDragSource` 拉模型），**依赖带 Chromium 内层 patch 的 `third-patches/cef/03`**。语义对齐 wry 的 `with_drag_drop_handler`。Enter 回调不带坐标，按原点上报（紧随的首个 Over 会带来真实位置）；Drop 不带坐标，沿用最后一次 Over 的位置 |
+| 自绘标题栏（公开 API） | `custom_titlebar(label, height_dip)`：建窗前登记，该 label 的 webview 把页面的拖动区（CSS `app-region`）转给所在窗口，CEF 的无边框框架视图把它答成标题栏；没登记的 webview 不转发。无边框本身用 Tauri 的 `decorations(false)`。见下「自绘标题栏」 |
 | 文件访问：两项能力与文档闸门 | 建窗前按 label 登记 `allow_file_documents`（CEF 04）和 `allow_app_local_resources`（05/06）；CEF 07 在建工厂时捕获文档与父文档 URL。应用页主 frame 的图库媒体子资源免检；`file:` 文档按自身路径、应用页发起的子 frame 导航按目标路径向应用注册的 `set_file_scope_resolver` 取访问范围。未知归属拒绝；worker 的 `file:` 工厂已由 07 移除。 |
 | `file:` 文档的 IPC 来源 | `GetResourceRequestHandler` 读取 07 文档头，按 initiator 与文档 URL 经 `ipc_origin` 算一次 `Origin`，`IpcResourceRequestHandler::GetResourceHandler` 直接交出 Tauri 协议 handler；认不出为 `null`。scheme factory 只兜底未归属 IPC，并以 `null` 失败关闭；`cef-ipc` 不合法 Origin 用 `kabegame-unattributed://ipc/` 交给 ACL 拒绝。 |
 | 子 frame IPC（tauri 补丁 18–19） | CEF 给每个子 frame 注入 Tauri 桥，请求带 `IpcFrame::Sub` 与 `SubframeId`，响应、监听、事件与 Channel 送回调用方；销毁时清监听。回退通道 `Origin` 不合法时所有 frame 使用 `kabegame-unattributed://ipc/`，由 ACL 拒绝。 |
@@ -49,6 +50,39 @@ Windows/Linux 使用 `Ctrl+Shift+D`。
 | 截图（公开 API） | `capture_screenshot(label)`：经 `CefBrowserHost::ExecuteDevToolsMethod` 调 `Page.captureScreenshot`，返回整个内容区的 JPEG，不依赖远程调试端口，10 s 超时；WebGPU 画布与跨源 iframe 都在合成结果里。故意不提供 `clip`：Chromium 靠临时改视口实现它，改动画在屏幕正在显示的表面上，整个窗口跳变约 150 ms，`scale: 1` 也一样，要局部就截完自己裁。iframe target 不能截（`Command can only be executed on top-level targets`） |
 | 系统媒体集成（关闭） | `runtime.rs` 以 `--disable-features=HardwareMediaKeyHandling`（`SYSTEM_MEDIA_DISABLED_FEATURES`）关掉 Chromium 的媒体键监听器，同 WPE 的 `webwallpaper64.exe`。三个平台都不再登记系统媒体会话（Windows SMTC、macOS「正在播放」、Linux MPRIS），媒体键也不控制应用。原因：壁纸里的 `<audio>` 会被登记成应用自己的会话，壁纸的媒体集成又读到它，会形成自激（见 `cocs/wpe/WPE_IMPORT.md`「音频与媒体集成」） |
 | 渲染进程看门狗 | `TauriCefRequestHandler` 对所有 webview 无条件挂载（导航闸门为可选字段）。`on_render_process_unresponsive`（渲染进程 5s 未回执输入、再 1s 主线程 ping 无应答；`runtime.rs` 以 `--enable-features=RendererHangWatcher:delay/5s` 把 Chromium 桌面默认的 15s 改为 5s）直接 `terminate()`；只对可见窗口、且有待回执输入时计时，DevTools / CDP 附着期间 Chromium 会忽略；`on_render_process_terminated`（含真崩溃）自动 `browser.reload()` 恢复。`crawler-*` 标签的隐藏爬虫窗口在两个回调中均被排除——其卡死由 kabegame-core 调度器的 60s/120s 心跳看门狗判定并结束任务（见 `cocs/crawler/CRAWLER_JS_FLOW.md` 3.6） |
+
+## 自绘标题栏
+
+主窗口在 Linux 上是无边框窗口，标题栏由应用页自己画（前端的约定见 `cocs/ui/COMPONENT_LIBRARY.md`「窗口标题栏」）。
+Windows 与 macOS 的主窗口、以及畅游 / 爬虫 / 壁纸窗口仍是系统标题栏。runtime 只做一件事：把页面声明的拖动区交给窗口。
+
+- **登记**：`tauri_runtime_kbcef::custom_titlebar(label, height_dip)`（`titlebar.rs`，label → 高度的进程内表），必须在建窗前调，
+  写法同 `allow_app_local_resources` / `disable_wheel_zoom`。key 是 webview 的 label；主窗口的 window 与 webview 同名 `main`。
+  无边框本身照常用 Tauri 的 `decorations(false)`，`is_decorated()` 照实返回 false。`height_dip` 目前只登记、没有消费方
+  （留给 macOS 的红绿灯定位，尚未实现）。
+- **拖动区转发**：页面里计算样式 `app-region` 为 `drag` / `no-drag` 的盒子由 Blink 汇总成列表报给浏览器进程
+  （`CefDragHandler::OnDraggableRegionsChanged`）。CEF 不会自己把它交给 Views 窗口，`TauriCefDragHandler::on_draggable_regions_changed`
+  对登记过的 label 把每个区域从 BrowserView 坐标换成窗口坐标（`convert_point_to_window`；主窗口的 BrowserView 铺满客户区，换算是恒等的），
+  再调 `CefWindow::SetDraggableRegions`。runtime 不存状态：布局变了 Blink 重报整份列表，原样转发。
+  CEF 的无边框框架视图（`CaptionlessFrameView`）在命中测试里先答缩放边（边缘 4 px、角上 16 px，最大化 / 全屏时没有），
+  再把拖动区答成 `HTCAPTION`，之后的移动、缩放、双击最大化、右键窗口菜单都由系统处理。
+- **只转发登记过的 webview**：有边框窗口的框架视图同样认拖动区。畅游、爬虫窗口里的外部网页可以写 `app-region: drag`，
+  不能让它们决定窗口哪里可拖，所以按 label 登记而不是全局转发。
+- **handler 的挂载**：`TauriCefDragHandler` 在「开了文件拖放」或「登记了标题栏」时创建（`drop_enabled` / `forward_drag_regions`）；
+  只为标题栏创建时，文件拖入与拖出的回调按 `drop_enabled` 早退，行为同没有 handler。
+- **为什么不实现 `startDragging()` / `data-tauri-drag-region`**：CEF 没有「开始移动窗口」的接口，这两个在本 runtime 里仍是空操作。
+  拖动区走系统命中测试，双击、右键菜单、窗口管理器的规则都是原生行为，不用按平台各模拟一遍。
+- **Linux 依赖 CEF 补丁 13**：CEF 只在 Windows 上给无边框窗口设 `remove_standard_frame`，Chromium 在 Linux 上仍按原生帧初始化窗口，
+  Wayland 上会向混成器请求服务端装饰，KWin 在无边框窗口外面再画一层标题栏。补丁 13 把无边框顶层窗口的帧类型改成自定义
+  （见 `third-patches/cef/README.md`）。没带这个补丁的 libcef 上，窗口会同时有 KWin 的标题栏和应用自己画的标题栏。
+  改成客户端装饰后混成器不再给窗口阴影，应用页自己沿窗口四边画 1 px 边线。
+- **几条实测到的行为**（KDE Plasma Wayland，缩放 1.45）：
+  - 子 frame 里的 `app-region` 不上报，只有主文档的盒子上报。
+  - 拖动区只看布局，不看遮挡、`z-index` 与 `pointer-events`；列表没变时 Blink 不回调（开关一层遮罩不产生报告）。
+  - `app-region` 是继承属性：拖动元素里要能点的子元素必须自己写 `no-drag`；CEF 按报告顺序（布局树先序）逐个并 / 减。
+  - 区域换算成 DIP 时向内取整，非整数缩放下 36 px 高的标题栏报成 35 高，最下面 1 DIP 不可拖。
+  - 页面重载时先报一次空列表，新页面布局出来后才是完整列表，这中间窗口没有拖动区；全屏时页面不画标题栏，列表为空。
+  - 拖动区里按下鼠标时页面收不到事件：开着的下拉菜单不会因为拖标题栏而关闭。
 
 ## 平台门控
 

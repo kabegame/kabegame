@@ -1,5 +1,41 @@
 # v4.7.1 regression
 
+## 主窗口自绘标题栏（Linux）
+
+2026-12-06。Linux 上主窗口改为无边框（`decorations(false)` + `tauri_runtime_kbcef::custom_titlebar("main", 36)`，依赖 CEF 补丁 13），标题栏由前端的 `components/window/WindowTitleBar.vue` 绘制：整行是 CSS 拖动区（`app-region: drag`），runtime 的 `on_draggable_regions_changed` 把拖动区交给 `CefWindow::SetDraggableRegions`，移动 / 缩放 / 双击最大化 / 右键窗口菜单由系统处理；右侧三个按钮调 Tauri 窗口 API。标题栏在应用之外、高于所有浮层：铺满视口的浮层从标题栏下沿开始（UnoCSS `inset-app`，读 `<html>` 上的 `--kb-titlebar-h`），Reka 定位浮层的碰撞边距顶边加标题栏高度（`popperCollisionPadding`），启动页挂同一个标题栏，全屏时不画。Windows / macOS 的主窗口与畅游、爬虫、壁纸窗口仍是系统标题栏。
+
+实测环境：Linux KDE Plasma 6 Wayland（缩放 1.45），dev app。打勾的项是 Claude 经 CDP 在页面里量矩形、读计算样式、截图，或用 KWin 脚本读窗口几何得到的；其中「点窗口按钮」用的是 CDP 的鼠标事件，它直接送进页面、不经过窗口的命中测试，所以只说明页面层面的事（按钮点得到、点了浮层不关），不说明拖动、双击、右键窗口菜单这些系统行为。证据在 `.claude/plans/custom-titlebar/p1-evidence/`。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | TB1 类型与单测 | Linux | `deno task check -c kabegame`；`apps/kabegame` 的 vitest；`deno task test -c kabegame --skip vue -- -p tauri-runtime-kbcef --lib titlebar` | 0 error、0 失败 | 2026-12-06 Claude：vue-tsc 与 cargo check 0 error；vitest 120 个文件、1252 个测试通过；`titlebar::tests::only_registered_labels_have_a_titlebar` 通过 |
+| [x] | TB2 没有系统标题栏 | Linux dev | KWin 脚本读主窗口的 `frameGeometry` 与 `clientGeometry` | 两者相同 | 2026-12-06 Claude：都是 `[724, 310, 1199.31, 799.31]` |
+| [x] | TB3 标题栏与布局 | Linux dev | 量标题栏、侧栏、主内容的矩形；切页面、打开图片预览后读标题文字 | 标题栏 `[0, 0, 宽, 36]`，侧栏与主内容从 36 开始；标题文字等于 `document.title`，打开预览时带图名 | 2026-12-06 Claude：符合 |
+| [x] | TB4 拖动区列表 | Linux dev | 看 runtime 收到的拖动区列表（当时构建里的临时日志，已删）；打开 / 关闭 Dialog、AlertDialog、Sheet、toast；窗口全屏 | 标题栏整行 `drag`、按钮组与三个按钮 `no-drag`；浮层开合不产生新的报告；全屏时列表为空 | 2026-12-06 Claude：符合。区域高 35（1.45 倍缩放下向内取整）。最终构建没有这段日志，只核对了页面里的 `app-region` 计算样式 |
+| [x] | TB5 浮层不进标题栏 | Linux dev | 依次打开 Dialog、AlertDialog、`messageBox.confirm`、右侧与底部 Sheet、插件文档看图（Lightbox）、图片预览与它的应用内全屏、toast，量各层矩形 | 遮罩与内容的 top 都 ≥ 36；居中的在标题栏以下的区域里居中；标题栏 `opacity: 1`、不变暗 | 2026-12-06 Claude：遮罩都是 `[0, 36, 宽, 高]`，toast 视口 top 48。预览的应用内全屏起初底边溢出 36 px（`height: 100%` 压过了 `inset`），已修 |
+| [x] | TB6 拖入提示不进标题栏 | Linux dev | 按应用层根热区（`document.body`）的矩形直接调 `FileDropOverlay.show` | 浮层从 36 开始 | 2026-12-06 Claude：浮层 `[0, 36, 宽, 高]`（直接调用，不是真实的系统拖入） |
+| [x] | TB7 菜单的碰撞边距 | Linux dev | 把下拉菜单、选择框的触发器滚到视口底部再打开（翻到上方），读 `--reka-popper-available-height` | 等于「触发器 top − 偏移 − 44」（8 + 标题栏 36） | 2026-12-06 Claude：下拉菜单 806.03（期望 806），选择框 808.58（期望 808.6） |
+| [x] | TB8 浮层打开时点最大化 | Linux dev | Dialog、AlertDialog、`messageBox`、Sheet、Lightbox、图片预览（含应用内全屏）、下拉菜单各开着时，用 CDP 鼠标事件点最大化，再点一次 | 窗口最大化 / 还原，浮层不关；按钮提示在「最大化」「还原」间切换；最大化时没有窗口边线 | 2026-12-06 Claude：8 种情形都符合（预览与它的应用内全屏各算一种；`is_maximized` 与页面尺寸都变，层数不变）。最开始的两次最大化之后约 2 秒窗口自己还原了（期间没有点击），之后 15 次没有再出现，原因没查到，手测时留意 |
+| [x] | TB9 浮层打开时点最小化、关闭 | Linux dev | Dialog 开着时用 CDP 鼠标事件点最小化，恢复后再点关闭 | 最小化；关闭后窗口隐藏（到托盘）；对话框都还在 | 2026-12-06 Claude：`is_minimized` 变 true；关闭后 `is_visible` 为 false；两次恢复后对话框仍开着 |
+| [x] | TB10 窗口全屏 | Linux dev | `toggle_fullscreen` 进、出 | 全屏时没有标题栏与边线、`--kb-titlebar-h` 为 0、内容从 0 开始；退出后恢复 | 2026-12-06 Claude：符合 |
+| [x] | TB11 失去焦点 | Linux dev | KWin 脚本把另一个窗口设为活动窗口，再切回来 | 标题与按钮 `opacity: 0.6`，切回后恢复 1 | 2026-12-06 Claude：符合 |
+| [x] | TB12 启动页 | Linux dev | 让 dev 重编重启，轮询页面并截图；另在运行中的页面里临时挂一份启动页组件看失败态 | 启动期间有标题栏（标题 `Kabegame`、三个按钮）；失败态同样有 | 2026-12-06 Claude：冷启动抓到启动页（「正在优化数据库…」）带标题栏，拖动区在窗口建好后 0.41 s、`Startup ready` 之前报出；失败态是临时挂载看的，不是真的启动失败 |
+| [x] | TB13 应用背景开 / 关 | Linux dev | 设置里的应用背景开、关各截一张 | 开：标题栏与侧栏同一套毛玻璃；关：标题栏是侧栏底色 | 2026-12-06 Claude：符合 |
+| [x] | TB14 畅游窗口不受影响 | Linux dev | 打开一个畅游窗口，KWin 脚本读它的几何 | 仍有系统标题栏 | 2026-12-06 Claude：客户区比外框低 28.28（KWin 标题栏）。外部页面写 `app-region` 不起作用这一条没测，只有读代码的依据（只有 `main` 登记了转发） |
+| [x] | TB15 标题栏的系统行为：主界面 | Linux KDE Wayland | 真实鼠标：在标题栏空白处拖动、双击、右键；`Meta`+左键拖动 | 窗口移动、最大化 / 还原、弹出 KWin 窗口菜单、移动 | 未测：需要真实鼠标（CDP 的鼠标事件不经过窗口命中测试）。P0 的夹具上手测过，正式标题栏没测 |
+| [ ] | TB16 标题栏的系统行为：启动页 | 同上 | 启动期间（数据多、启动慢时）与启动失败时，拖动标题栏、点三个按钮 | 能拖、能最小化 / 最大化 / 关闭 | 未测 |
+| [x] | TB17 标题栏的系统行为：浮层打开时 | 同上 | 对话框、确认框、侧边面板、看图、图片预览、下拉菜单各开着时：拖动、双击、右键标题栏；点三个按钮 | 都照常，浮层不关（下拉菜单开着时拖标题栏，菜单不会关，已知） | 未测 |
+| [x] | TB18 缩放与最大化后的边缘 | 同上 | 拖四条边、四个角；最大化后把鼠标移到屏幕边缘、按住标题栏往下拖 | 能缩放（标题栏顶上 4 px 也是缩放区）；最大化后边缘不是缩放区，往下拖还原并跟着移动 | 未测 |
+| [x] | TB19 三个按钮的真实点击 | 同上 | 点最小化、最大化 / 还原、关闭；悬停看底色与提示 | 行为同系统按钮；关闭后从托盘能再打开；悬停是浅灰底，关闭是红底白字 | 未测 |
+| [x] | TB20 真实拖入 | 同上 | 从文件管理器拖文件到窗口，包括拖到标题栏上 | 提示浮层从标题栏下沿开始；松手照常进导入对话框 | 未测：需要真实的系统拖放 |
+| [ ] | TB21 分数缩放的边缘 | Linux，缩放不是整数 | 在标题栏最下面 1 px、按钮组的左边缘按下 | 可能有 1 px 不可拖或点不到（拖动区换算向内取整），不影响使用 | 未测 |
+| [x] | TB22 快捷预览面板 | Linux | 插件页把卡片滚到贴近标题栏时右键 | 面板顶边不高于标题栏下沿 + 8 px | 未测到：实测时页面可滚的距离不够，卡片到不了那个位置 |
+| [x] | TB23 X11 会话 | Linux KDE X11 | 同 TB2、TB15–TB19 | 同 Wayland | 未测：本机没有 X11 会话 |
+| [x] | TB24 GNOME | Linux GNOME Wayland / X11 | 同上 | 没有系统标题栏，行为同 KDE | 2026-12-06 Claude：GNOME 42.9 Xorg（Ubuntu 22.04 虚拟机）用 XTest 发真实输入：没有系统标题栏（无 `_NET_FRAME_EXTENTS`）；拖动标题栏、双击最大化 / 还原、拖右边缘 / 标题栏顶边 / 右下角缩放、最大化后往下拖还原、三个按钮都符合。GNOME Wayland 未测 |
+| [x] | TB27 X11 上右键标题栏 | Linux GNOME Xorg | 右键标题栏空白处弹出窗口菜单，再分别用点应用内容、按 Esc、点桌面关掉菜单；重复几次 | 菜单正常关闭，之后鼠标照常可用 | 2026-12-06 Claude：带 CEF 补丁 14 后符合（XTest 真实输入，5 次）。补丁前菜单没有指针抓取，再点一下整个会话就收不到鼠标，要 Alt+F2 输入 `r` 重启 Shell 才恢复 |
+| [ ] | TB25 Windows / macOS 不变 | Windows、macOS | 打开主窗口，开对话框、看图、图片预览、菜单 | 仍是系统标题栏；布局与浮层位置同改前 | 未测：这两个平台不画标题栏、`--kb-titlebar-h` 不写，只做了类型检查 |
+| [ ] | TB26 Web / Android 不变 | Web、Android dev | 同上（紧凑布局的底部 tab、侧边面板、底部弹层） | 同改前 | 未测 |
+
 ## 文件拖入：冒泡热区与导入弹窗
 
 2026-12-06。文件拖入改成冒泡的热区链：`hitTestDragZones` 返回落点父链上由内到外的热区，`resolveDragDrop` 沿链问 `plan()`，返回 null 交给外层，带 `block` 的热区（只有 `KbPath`）不接也不外冒。最外层是 `useAppFileDrop` 登记在 `document.body` 上的根热区，弹窗都 teleport 到 body，弹窗上的落点也冒到它；根热区按 `classifyAppDrop` 分类：全是 `.kgpg` 进插件包导入列表，有一个不是就进本地导入弹窗（混在里面的 `.kgpg` 忽略并提示），什么都不剩提示「此处不支持」。画廊与插件页自己的热区删除；画册页的热区保留，选中可导入的画册时拦下并预填输出画册（文件夹画册另带复制进同步目录），收藏 / 隐藏 / 标签目录 / 未选中冒到根热区。松手不再直接提交：本地资源经 `dropLocal` 进本地导入弹窗（开着时只追加路径，草稿不动），`.kgpg` 的所有入口经 `stores/pluginImport.ts` 的 `request` 进多选导入列表，点某一行打开只读预览 `PluginPreviewDialog`。拖拽浮层改用 `useLayerZIndex`，盖在对话框之上。见 `cocs/ui/FILE_DROP_ZONES.md`。

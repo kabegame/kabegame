@@ -8,7 +8,7 @@
         :side="side"
         :align="align"
         :side-offset="6"
-        :collision-padding="8"
+        :collision-padding="popperCollisionPadding"
         :reference="reference"
         class="box-border w-max max-w-[min(280px,calc(100vw-32px))] rounded-kb-lg bg-kb-surface-raised p-3 text-kb-fg shadow-kb-pop outline-none origin-[var(--reka-popover-content-transform-origin)] data-[state=open]:animate-[kb-pop-in_140ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_100ms_ease-in]"
         :style="{ zIndex }"
@@ -39,6 +39,7 @@
  */
 import { computed, ref } from "vue";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { useI18n } from "@kabegame/i18n";
 import { useModalBack } from "@/composables/useModalBack";
 import Button from "./Button.vue";

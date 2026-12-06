@@ -1,0 +1,13 @@
+# 冷启动（touch startup.rs 触发 dev 重编重启；watch_init.py 每 0.15 s 轮询页面）
++8.2s pid=143717 {"t":1796494322480,"init":false,"app":false,"bar":null,"label":null,"h":""}
++8.4s pid=143717 {"t":1796494322661,"init":false,"app":false,"bar":null,"label":null,"h":""}
++8.6s pid=143717 {"t":1796494322816,"init":true,"app":false,"bar":[0,0,1199.310302734375,35.99137496948242,"Kabegame"],"label":"正在优化数据库…","h":"36px"}
+  shot 1
++8.9s pid=143717 {"t":1796494323140,"init":false,"app":true,"bar":[0,0,1199.310302734375,35.99137496948242,"Kabegame"],"label":null,"h":"36px"}
+main app mounted
+
+# 应用日志（同一次启动）
+2026-12-06 03:12:02.347 DEBUG tauri_runtime_kbcef::runtime::imp: windowed top-level CEF window created and attached
+2026-12-06 03:12:02.757  INFO tauri_runtime_kbcef::webview::imp: titlebar-p0 regions label=main count=10 view=true window=true [drag(0,0 1199x35) drag(0,18 137x0) drag(138,10 923x15) no-drag(1062,0 137x35) no-drag(1062,0 45x35) no-drag(1077,10 15x15) no-drag(1108,0 45x35) no-drag(1124,11 13x13) no-drag(1154,0 45x35) no-drag(1169,10 15x15)]
+2026-12-06 03:12:03.071  INFO kabegame: Startup ready
+2026-12-06 03:12:03.073 DEBUG kabegame::startup: init finished

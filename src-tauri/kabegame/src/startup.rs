@@ -140,6 +140,10 @@ pub fn init_kgpg_plugin(
     tokio::spawn(task_future);
 }
 
+/// 主窗口自绘标题栏的高度（DIP）。与前端 `apps/kabegame/src/utils/windowFrame.ts` 的 `TITLEBAR_HEIGHT` 成对，改一处要改另一处。
+#[cfg(target_os = "linux")]
+const MAIN_TITLEBAR_HEIGHT: f32 = 36.0;
+
 #[cfg(all(not(target_os = "android"), not(feature = "web")))]
 pub fn create_main_window<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Result<(), String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -170,6 +174,10 @@ pub fn create_main_window<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Resul
     // 补丁 10：iframe 上的 Ctrl+滚轮不缩放整个应用（主文档的由 App.vue 拦，子 frame 的它收不到）
     tauri_runtime_kbcef::disable_wheel_zoom("main");
 
+    // 主窗口由应用页自己画标题栏：页面的拖动区（`app-region`）交给窗口。目前只在 Linux 上无边框。
+    #[cfg(target_os = "linux")]
+    tauri_runtime_kbcef::custom_titlebar("main", MAIN_TITLEBAR_HEIGHT);
+
     let builder =
         WebviewWindowBuilder::new(app_handle, "main", WebviewUrl::App("index.html".into()))
             .title(t!("common.appName"))
@@ -188,6 +196,10 @@ pub fn create_main_window<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Resul
             // WPE 网页壁纸垫片：只在网页壁纸的 `file:` 直接子 iframe 里启用（预览与桌面同一份），
             // 应用页与其它 iframe 里第一行就返回。
             .initialization_script_for_all_frames(crate::commands::wpe_web::WPE_SHIM_JS);
+
+    // 无边框：标题栏由前端绘制（见上面的 custom_titlebar）。
+    #[cfg(target_os = "linux")]
+    let builder = builder.decorations(false);
 
     // #[cfg(not(target_os = "macos"))]
     // let builder = builder.transparent(true);

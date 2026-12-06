@@ -4,7 +4,7 @@
     <DialogPortal>
       <DialogOverlay
         data-kb-motion
-        class="fixed inset-0 bg-[var(--kb-overlay)] data-[state=open]:animate-[kb-fade-in_200ms_ease-out] data-[state=closed]:animate-[kb-fade-out_160ms_ease-in]"
+        class="fixed inset-app bg-[var(--kb-overlay)] data-[state=open]:animate-[kb-fade-in_200ms_ease-out] data-[state=closed]:animate-[kb-fade-out_160ms_ease-in]"
         :style="{ zIndex }"
       />
       <DialogContent
@@ -108,11 +108,12 @@ const props = withDefaults(
 
 const NO_DESCRIPTION = { "aria-describedby": undefined };
 
-// 滑入方向写成元素上的 --kb-slide-x / --kb-slide-y，关键帧 kb-slide-in / -out 共用（tokens.css）
+// 滑入方向写成元素上的 --kb-slide-x / --kb-slide-y，关键帧 kb-slide-in / -out 共用（tokens.css）。
+// 顶边一律从自绘标题栏下沿起（top-app，没有标题栏时即 0）
 const SIDES: Record<Side, string> = {
-  right: "inset-y-0 right-0 h-full [--kb-slide-x:100%]",
-  left: "inset-y-0 left-0 h-full [--kb-slide-x:-100%]",
-  top: "inset-x-0 top-0 rounded-b-kb-lg pt-[env(safe-area-inset-top)] [--kb-slide-y:-100%]",
+  right: "top-app bottom-0 right-0 [--kb-slide-x:100%]",
+  left: "top-app bottom-0 left-0 [--kb-slide-x:-100%]",
+  top: "inset-x-0 top-app rounded-b-kb-lg pt-[env(safe-area-inset-top)] [--kb-slide-y:-100%]",
   bottom: "inset-x-0 bottom-0 rounded-t-kb-lg pb-[env(safe-area-inset-bottom)] [--kb-slide-y:100%]",
 };
 

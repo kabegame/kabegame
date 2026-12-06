@@ -1,0 +1,182 @@
+# 自动实验记录（补丁 13 之后的构建；每步 = 页面里执行的 JS、返回值、这期间新增的 runtime 拖动区日志）
+# 日志格式：label count view(BrowserView 存在) window(BrowserView 已挂窗) frame[上报的 frame] [区域列表，BrowserView 坐标 DIP]
+
+### 0 回到 /gallery 并复位
+eval: location.href='/gallery'; 'ok'
+返回: {"value": null, "type": "undefined"}
+日志: 2026-12-06 00:56:18.045  label=main count=0 view=true window=true frame[main=1 id=5-9267DC6172F858DB86CFDAE641F8DFA6 url=http://localhost:1420/gallery] []
+日志: 2026-12-06 00:56:18.329  label=main count=7 view=true window=true frame[main=1 id=5-9267DC6172F858DB86CFDAE641F8DFA6 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+### 0b 夹具状态与元素矩形（CSS 像素）
+eval: JSON.stringify([__titlebarP0.reset(), __titlebarP0.rects(), {dpr:devicePixelRatio, innerWidth, innerHeight}])
+返回: {"value": "[{\"mask\":false,\"probeAbove\":false,\"barTop\":false,\"float\":\"off\",\"iframe\":false},{\"tbp0-bar\":[0,0,1199,36],\"tbp0-buttons\":[973,0,226,36],\"tbp0-probe\":[973,0,68,36],\"tbp0-float\":null,\"tbp0-mask\":null,\"tbp0-iframe\":null},{\"dpr\":1.4500000476837158,\"innerWidth\":1199,\"innerHeight\":799}]", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+当前区域: 2026-12-06 00:56:18.329  label=main count=7 view=true window=true frame[main=1 id=5-9267DC6172F858DB86CFDAE641F8DFA6 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+## 第 9 项：遮罩 / 层级 / 布局树顺序
+
+### 9-1 打开遮罩（fixed inset:0，没有 app-region，z-index 2600 高于顶部条 2500）
+eval: JSON.stringify(__titlebarP0.mask(true))
+返回: {"value": "{\"mask\":true,\"probeAbove\":false,\"barTop\":false,\"float\":\"off\",\"iframe\":false}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 9-1b 遮罩打开时顶部条位置的命中
+eval: (()=>{const d=(x,y)=>{const e=document.elementFromPoint(x,y); return e? (e.id||e.tagName+'.'+String(e.className).slice(0,44)) : null}; const out=[]; for(const n of document.querySelectorAll('body *')){const cs=getComputedStyle(n); if(cs.position==='fixed'&&n.id.indexOf('tbp0')!==0){const r=n.getBoundingClientRect(); if(r.top<=0&&r.left<=0&&r.width>=innerWidth-1&&r.height>=innerHeight-1) out.push(String(n.className).slice(0,44)+' z='+cs.zIndex+' app-region='+cs.getPropertyValue('app-region'));}} return JSON.stringify({bodyPointerEvents:getComputedStyle(document.body).pointerEvents, barPointerEvents:getComputedStyle(document.getElementById('tbp0-bar')).pointerEvents, barZ:getComputedStyle(document.getElementById('tbp0-bar')).zIndex, elementFromPoint_500_18:d(500,18), elementFromPoint_1100_18:d(1100,18), fullViewportFixed:out})})()
+返回: {"value": "{\"bodyPointerEvents\":\"auto\",\"barPointerEvents\":\"auto\",\"barZ\":\"2500\",\"elementFromPoint_500_18\":\"tbp0-mask\",\"elementFromPoint_1100_18\":\"tbp0-mask\",\"fullViewportFixed\":[]}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 9-2 关闭遮罩
+eval: JSON.stringify(__titlebarP0.mask(false))
+返回: {"value": "{\"mask\":false,\"probeAbove\":false,\"barTop\":false,\"float\":\"off\",\"iframe\":false}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 9-3 遮罩开 + 顶部条（连同测试按钮）提到遮罩之上（只改 z-index）
+eval: JSON.stringify([__titlebarP0.mask(true), __titlebarP0.probeAbove(true)][1])
+返回: {"value": "{\"mask\":true,\"probeAbove\":true,\"barTop\":false,\"float\":\"off\",\"iframe\":false}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 9-4 回到遮罩之下
+eval: JSON.stringify(__titlebarP0.probeAbove(false))
+返回: {"value": "{\"mask\":true,\"probeAbove\":false,\"barTop\":false,\"float\":\"off\",\"iframe\":false}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 9-5 顶部条提到所有浮层之上（z-index 2000000000 + pointer-events:auto）
+eval: JSON.stringify(__titlebarP0.barTop(true))
+返回: {"value": "{\"mask\":true,\"probeAbove\":false,\"barTop\":true,\"float\":\"off\",\"iframe\":false}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 9-6 还原
+eval: JSON.stringify(__titlebarP0.barTop(false))
+返回: {"value": "{\"mask\":true,\"probeAbove\":false,\"barTop\":false,\"float\":\"off\",\"iframe\":false}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 9-7 浮层按钮：布局树里顶部条之后（<body> 末尾）
+eval: JSON.stringify([__titlebarP0.float('after'), __titlebarP0.rects()['tbp0-float']])
+返回: {"value": "[{\"mask\":true,\"probeAbove\":false,\"barTop\":false,\"float\":\"after\",\"iframe\":false},[300,18,150,36]]", "type": "string"}
+日志: 2026-12-06 00:56:29.631  label=main count=8 view=true window=true frame[main=1 id=5-9267DC6172F858DB86CFDAE641F8DFA6 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35) no-drag(300,18 150x35)]
+
+### 9-8 浮层按钮：布局树里顶部条之前（<body> 第一个子节点）
+eval: JSON.stringify([__titlebarP0.float('before'), __titlebarP0.rects()['tbp0-float']])
+返回: {"value": "[{\"mask\":true,\"probeAbove\":false,\"barTop\":false,\"float\":\"before\",\"iframe\":false},[300,18,150,36]]", "type": "string"}
+日志: 2026-12-06 00:56:30.574  label=main count=8 view=true window=true frame[main=1 id=5-9267DC6172F858DB86CFDAE641F8DFA6 url=http://localhost:1420/gallery] [no-drag(300,18 150x35) drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+### 9-9 复位
+eval: JSON.stringify(__titlebarP0.reset())
+返回: {"value": "{\"mask\":false,\"probeAbove\":false,\"barTop\":false,\"float\":\"off\",\"iframe\":false}", "type": "string"}
+日志: 2026-12-06 00:56:31.525  label=main count=7 view=true window=true frame[main=1 id=5-9267DC6172F858DB86CFDAE641F8DFA6 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+## 第 4 项：子 frame 里的 app-region
+
+### 4-1 同进程 srcdoc iframe（里面一个 app-region: drag 的 320x60 块）
+eval: JSON.stringify([__titlebarP0.iframe(true), __titlebarP0.rects()['tbp0-iframe']])
+返回: {"value": "[{\"mask\":false,\"probeAbove\":false,\"barTop\":false,\"float\":\"off\",\"iframe\":true},[120,96,320,120]]", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 4-2 iframe 内那个块的计算样式
+eval: (()=>{const d=document.getElementById('tbp0-iframe').contentDocument; const b=d.body.firstElementChild; const cs=d.defaultView.getComputedStyle(b); const r=b.getBoundingClientRect(); return JSON.stringify({appRegion:cs.getPropertyValue('app-region'), rect:[r.x,r.y,r.width,r.height].map(Math.round)})})()
+返回: {"value": "{\"appRegion\":\"drag\",\"rect\":[0,0,317,60]}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 4-3 对照：给主文档里的 iframe 元素自己加 app-region: drag
+eval: document.getElementById('tbp0-iframe').style.setProperty('app-region','drag'); 'ok'
+返回: {"value": null, "type": "undefined"}
+日志: 2026-12-06 00:56:34.959  label=main count=8 view=true window=true frame[main=1 id=5-9267DC6172F858DB86CFDAE641F8DFA6 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35) drag(120,96 319x119)]
+
+### 4-4 去掉对照并关闭 iframe
+eval: document.getElementById('tbp0-iframe').style.removeProperty('app-region'); JSON.stringify(__titlebarP0.iframe(false))
+返回: {"value": null, "type": "undefined"}
+日志: 2026-12-06 00:56:35.891  label=main count=7 view=true window=true frame[main=1 id=5-9267DC6172F858DB86CFDAE641F8DFA6 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+## 第 4 项（跨进程）+ 第 7 项（看图）：打开网页壁纸 19748 的预览
+
+open-preview 返回: {"route": "/gallery?pvwimgid=19748", "preview": {"open": true, "imageId": "19748", "resolved": true, "mode": "in-view", "inView": true, "page": 152, "pageSize": 100}}
+日志: 2026-12-06 00:56:36.865  label=main count=0 view=true window=true frame[main=1 id=5-85A0812D5007339C71337545D60FDA4E url=http://localhost:1420/gallery?pvwimgid=19748] []
+日志: 2026-12-06 00:56:37.178  label=main count=7 view=true window=true frame[main=1 id=5-85A0812D5007339C71337545D60FDA4E url=http://localhost:1420/gallery?pvwimgid=19748] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+### 7-1 预览打开时的命中与铺满视口的 fixed 元素
+eval: (()=>{const d=(x,y)=>{const e=document.elementFromPoint(x,y); return e? (e.id||e.tagName+'.'+String(e.className).slice(0,44)) : null}; const out=[]; for(const n of document.querySelectorAll('body *')){const cs=getComputedStyle(n); if(cs.position==='fixed'&&n.id.indexOf('tbp0')!==0){const r=n.getBoundingClientRect(); if(r.top<=0&&r.left<=0&&r.width>=innerWidth-1&&r.height>=innerHeight-1) out.push(String(n.className).slice(0,44)+' z='+cs.zIndex+' app-region='+cs.getPropertyValue('app-region'));}} return JSON.stringify({bodyPointerEvents:getComputedStyle(document.body).pointerEvents, barPointerEvents:getComputedStyle(document.getElementById('tbp0-bar')).pointerEvents, barZ:getComputedStyle(document.getElementById('tbp0-bar')).zIndex, elementFromPoint_500_18:d(500,18), elementFromPoint_1100_18:d(1100,18), fullViewportFixed:out})})()
+返回: {"value": "{\"bodyPointerEvents\":\"none\",\"barPointerEvents\":\"none\",\"barZ\":\"2500\",\"elementFromPoint_500_18\":\"DIV.fixed inset-0 bg-[var(--kb-overlay)] data-[s\",\"elementFromPoint_1100_18\":\"DIV.fixed inset-0 bg-[var(--kb-overlay)] data-[s\",\"fullViewportFixed\":[\"fixed inset-0 bg-[var(--kb-overlay)] data-[s z=2000 app-region=none\"]}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 4-5 在网页壁纸的 file: iframe（跨进程）里注入 app-region: drag 的 300x80 块
+eval: (()=>{const d=document.createElement('div'); d.id='tbp0-oopif'; d.style.cssText='position:fixed;left:0;top:0;width:300px;height:80px;background:rgba(0,200,0,.5);z-index:99999;app-region:drag'; document.body.appendChild(d); return JSON.stringify({href:location.href.slice(0,40)+'…', isTop: window.top===window, appRegion:getComputedStyle(d).getPropertyValue('app-region')})})()
+返回: {"value": "{\"href\":\"file:///home/cm/d/Applications/Steam/ste…\",\"isTop\":false,\"appRegion\":\"drag\"}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 4-6 移除注入的块
+eval: document.getElementById('tbp0-oopif')?.remove(); 'ok'
+返回: {"value": null, "type": "undefined"}
+日志: （这期间没有新的拖动区报告）
+
+### 7-2 预览打开时把顶部条提到所有浮层之上后的命中
+eval: (()=>{__titlebarP0.barTop(true); return (()=>{const d=(x,y)=>{const e=document.elementFromPoint(x,y); return e? (e.id||e.tagName+'.'+String(e.className).slice(0,44)) : null}; const out=[]; for(const n of document.querySelectorAll('body *')){const cs=getComputedStyle(n); if(cs.position==='fixed'&&n.id.indexOf('tbp0')!==0){const r=n.getBoundingClientRect(); if(r.top<=0&&r.left<=0&&r.width>=innerWidth-1&&r.height>=innerHeight-1) out.push(String(n.className).slice(0,44)+' z='+cs.zIndex+' app-region='+cs.getPropertyValue('app-region'));}} return JSON.stringify({bodyPointerEvents:getComputedStyle(document.body).pointerEvents, barPointerEvents:getComputedStyle(document.getElementById('tbp0-bar')).pointerEvents, barZ:getComputedStyle(document.getElementById('tbp0-bar')).zIndex, elementFromPoint_500_18:d(500,18), elementFromPoint_1100_18:d(1100,18), fullViewportFixed:out})})()})()
+返回: {"value": "{\"bodyPointerEvents\":\"none\",\"barPointerEvents\":\"auto\",\"barZ\":\"2000000000\",\"elementFromPoint_500_18\":\"tbp0-title\",\"elementFromPoint_1100_18\":\"tbp0-max\",\"fullViewportFixed\":[\"fixed inset-0 bg-[var(--kb-overlay)] data-[s z=2000 app-region=none\"]}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 7-3 还原并关闭预览（回到 /gallery）
+eval: __titlebarP0.barTop(false); location.href='/gallery'; 'ok'
+返回: {"value": null, "type": "undefined"}
+日志: 2026-12-06 00:56:45.984  label=main count=0 view=true window=true frame[main=1 id=5-A922933CB0CE25606F41B07E81433A93 url=http://localhost:1420/gallery] []
+日志: 2026-12-06 00:56:46.277  label=main count=7 view=true window=true frame[main=1 id=5-A922933CB0CE25606F41B07E81433A93 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+## 第 7 项（对话框）：打开真实的收集对话框
+
+### 7-4 点「开始收集」（合成点击，只用来打开菜单）
+eval: (()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('开始收集')); if(!b) return 'no button'; b.click(); return 'clicked'})()
+返回: {"value": "clicked", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 7-5 下拉菜单打开时的命中
+eval: (()=>{const d=(x,y)=>{const e=document.elementFromPoint(x,y); return e? (e.id||e.tagName+'.'+String(e.className).slice(0,44)) : null}; const out=[]; for(const n of document.querySelectorAll('body *')){const cs=getComputedStyle(n); if(cs.position==='fixed'&&n.id.indexOf('tbp0')!==0){const r=n.getBoundingClientRect(); if(r.top<=0&&r.left<=0&&r.width>=innerWidth-1&&r.height>=innerHeight-1) out.push(String(n.className).slice(0,44)+' z='+cs.zIndex+' app-region='+cs.getPropertyValue('app-region'));}} return JSON.stringify({bodyPointerEvents:getComputedStyle(document.body).pointerEvents, barPointerEvents:getComputedStyle(document.getElementById('tbp0-bar')).pointerEvents, barZ:getComputedStyle(document.getElementById('tbp0-bar')).zIndex, elementFromPoint_500_18:d(500,18), elementFromPoint_1100_18:d(1100,18), fullViewportFixed:out})})()
+返回: {"value": "{\"bodyPointerEvents\":\"none\",\"barPointerEvents\":\"none\",\"barZ\":\"2500\",\"elementFromPoint_500_18\":\"HTML.\",\"elementFromPoint_1100_18\":\"HTML.\",\"fullViewportFixed\":[]}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 7-6 点菜单第一项，打开对话框
+eval: (()=>{const i=document.querySelector('[role=menuitem]'); if(!i) return 'none'; i.click(); return i.textContent.trim()})()
+返回: {"value": "本地", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 7-7 对话框打开时的命中（顶部条在普通层级）
+eval: (()=>{const dlg=[...document.querySelectorAll('[role=dialog]')].map(d=>{const r=d.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)+' z='+getComputedStyle(d).zIndex}); return JSON.stringify({dialogs:dlg, hit: JSON.parse((()=>{const d=(x,y)=>{const e=document.elementFromPoint(x,y); return e? (e.id||e.tagName+'.'+String(e.className).slice(0,44)) : null}; const out=[]; for(const n of document.querySelectorAll('body *')){const cs=getComputedStyle(n); if(cs.position==='fixed'&&n.id.indexOf('tbp0')!==0){const r=n.getBoundingClientRect(); if(r.top<=0&&r.left<=0&&r.width>=innerWidth-1&&r.height>=innerHeight-1) out.push(String(n.className).slice(0,44)+' z='+cs.zIndex+' app-region='+cs.getPropertyValue('app-region'));}} return JSON.stringify({bodyPointerEvents:getComputedStyle(document.body).pointerEvents, barPointerEvents:getComputedStyle(document.getElementById('tbp0-bar')).pointerEvents, barZ:getComputedStyle(document.getElementById('tbp0-bar')).zIndex, elementFromPoint_500_18:d(500,18), elementFromPoint_1100_18:d(1100,18), fullViewportFixed:out})})())})})()
+返回: {"value": "{\"dialogs\":[\"280,136,640,526 z=3002\"],\"hit\":{\"bodyPointerEvents\":\"none\",\"barPointerEvents\":\"none\",\"barZ\":\"2500\",\"elementFromPoint_500_18\":\"DIV.fixed inset-0 bg-[var(--kb-overlay)] data-[s\",\"elementFromPoint_1100_18\":\"DIV.fixed inset-0 bg-[var(--kb-overlay)] data-[s\",\"fullViewportFixed\":[\"fixed inset-0 bg-[var(--kb-overlay)] data-[s z=3002 app-region=none\"]}}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 7-8 对话框打开时把顶部条提到所有浮层之上后的命中
+eval: (()=>{__titlebarP0.barTop(true); return (()=>{const d=(x,y)=>{const e=document.elementFromPoint(x,y); return e? (e.id||e.tagName+'.'+String(e.className).slice(0,44)) : null}; const out=[]; for(const n of document.querySelectorAll('body *')){const cs=getComputedStyle(n); if(cs.position==='fixed'&&n.id.indexOf('tbp0')!==0){const r=n.getBoundingClientRect(); if(r.top<=0&&r.left<=0&&r.width>=innerWidth-1&&r.height>=innerHeight-1) out.push(String(n.className).slice(0,44)+' z='+cs.zIndex+' app-region='+cs.getPropertyValue('app-region'));}} return JSON.stringify({bodyPointerEvents:getComputedStyle(document.body).pointerEvents, barPointerEvents:getComputedStyle(document.getElementById('tbp0-bar')).pointerEvents, barZ:getComputedStyle(document.getElementById('tbp0-bar')).zIndex, elementFromPoint_500_18:d(500,18), elementFromPoint_1100_18:d(1100,18), fullViewportFixed:out})})()})()
+返回: {"value": "{\"bodyPointerEvents\":\"none\",\"barPointerEvents\":\"auto\",\"barZ\":\"2000000000\",\"elementFromPoint_500_18\":\"tbp0-title\",\"elementFromPoint_1100_18\":\"tbp0-max\",\"fullViewportFixed\":[\"fixed inset-0 bg-[var(--kb-overlay)] data-[s z=3002 app-region=none\"]}", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+### 7-9 还原，重载页面关闭对话框
+eval: __titlebarP0.barTop(false); location.reload(); 'ok'
+返回: {"value": null, "type": "undefined"}
+日志: 2026-12-06 00:56:56.995  label=main count=0 view=true window=true frame[main=1 id=5-4B9D6C93BF6D2F7493E9EFA569A7CAC5 url=http://localhost:1420/gallery] []
+日志: 2026-12-06 00:56:57.302  label=main count=7 view=true window=true frame[main=1 id=5-4B9D6C93BF6D2F7493E9EFA569A7CAC5 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+结束时区域: 2026-12-06 00:56:57.302  label=main count=7 view=true window=true frame[main=1 id=5-4B9D6C93BF6D2F7493E9EFA569A7CAC5 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+## DevTools（区域层面）：经 Tauri 命令打开 / 关闭 DevTools 窗口
+
+### D-1 打开 DevTools（plugin:webview|internal_toggle_devtools）
+eval: (async()=>{try{await window.__TAURI_INTERNALS__.invoke('plugin:webview|internal_toggle_devtools'); return 'toggled'}catch(e){return 'err '+e}})()
+返回: {"value": "toggled", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+{"caption":"画廊 - Kabegame","frame":[724,310,1199,799],"clientOffsetY":0,"normalWindow":true}
+12月 06 00:58:01 cm-ubt kwin_wayland_wrapper[3489]: KBP0 {"caption":"","frame":[924,396,799,628],"clientOffsetY":28.28,"normalWindow":true}
+### D-2 DevTools 开着时改主窗口的拖动区（浮层按钮 after）
+eval: JSON.stringify(__titlebarP0.float('after'))
+返回: {"value": "{\"mask\":false,\"probeAbove\":false,\"barTop\":false,\"float\":\"after\",\"iframe\":false}", "type": "string"}
+日志: 2026-12-06 00:58:09.491  label=main count=8 view=true window=true frame[main=1 id=5-4B9D6C93BF6D2F7493E9EFA569A7CAC5 url=http://localhost:1420/gallery] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35) no-drag(300,18 150x35)]
+
+### D-3 复位
+eval: JSON.stringify(__titlebarP0.reset())
+返回: {"value": "{\"mask\":false,\"probeAbove\":false,\"barTop\":false,\"float\":\"off\",\"iframe\":false}", "type": "string"}
+日志: 2026-12-06 00:58:10.775  label=main count=7 view=true window=true frame[main=1 id=5-4B9D6C93BF6D2F7493E9EFA569A7CAC5 url=http://localhost:1420/albums] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]
+
+### D-4 关闭 DevTools（再 toggle 一次）
+eval: (async()=>{try{await window.__TAURI_INTERNALS__.invoke('plugin:webview|internal_toggle_devtools'); return 'toggled'}catch(e){return 'err '+e}})()
+返回: {"value": "toggled", "type": "string"}
+日志: （这期间没有新的拖动区报告）
+
+结束时区域: 2026-12-06 00:58:10.775  label=main count=7 view=true window=true frame[main=1 id=5-4B9D6C93BF6D2F7493E9EFA569A7CAC5 url=http://localhost:1420/albums] [drag(0,0 1199x35) drag(0,12 973x12) no-drag(974,0 225x35) no-drag(974,0 67x35) no-drag(1042,0 55x35) no-drag(1098,0 55x35) no-drag(1154,0 45x35)]

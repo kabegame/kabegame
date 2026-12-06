@@ -8,7 +8,7 @@
         <TooltipContent
           :side="side"
           :side-offset="6"
-          :collision-padding="8"
+          :collision-padding="popperCollisionPadding"
           :style="{ zIndex }"
           :class="multiline ? 'whitespace-pre-line' : ''"
           class="max-w-[280px] rounded-kb-sm bg-kb-fg px-2 py-1 text-[12px] leading-4 text-white shadow-kb-sm select-none origin-[var(--reka-popper-transform-origin)] data-[state=delayed-open]:animate-[kb-pop-in_120ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_80ms_ease-in]"
@@ -27,6 +27,7 @@
  */
 import { ref } from "vue";
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { useLayerZIndex } from "./layer";
 
 withDefaults(

@@ -39,6 +39,7 @@ export const THEME_VARIABLES: readonly string[] = [
   "--kb-gradient-soft",
   "--kb-bg",
   "--kb-bg-sidebar",
+  "--kb-bg-titlebar",
   "--kb-fill",
   "--kb-fill-light",
   "--kb-fill-lighter",

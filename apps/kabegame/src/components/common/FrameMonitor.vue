@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="visible"
-    class="fixed right-3 top-3 z-[4000] h-8 w-36 pointer-events-none select-none inline-flex items-center justify-center gap-2 rounded-md border border-zinc-600/60 bg-zinc-950/75 font-mono text-[11px] shadow-lg backdrop-blur-md"
+    class="fixed right-3 top-[calc(12px_+_var(--kb-titlebar-h,0px))] z-[4000] h-8 w-36 pointer-events-none select-none inline-flex items-center justify-center gap-2 rounded-md border border-zinc-600/60 bg-zinc-950/75 font-mono text-[11px] shadow-lg backdrop-blur-md"
     aria-label="frame monitor"
   >
     <span class="inline-flex items-center gap-1">

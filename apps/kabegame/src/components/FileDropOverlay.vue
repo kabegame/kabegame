@@ -23,6 +23,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "@kabegame/i18n";
 import { Upload } from "@lucide/vue";
 import { useLayerZIndex } from "@/components/ui/layer";
+import { titlebarHeight } from "@/utils/windowFrame";
 
 const { t } = useI18n();
 
@@ -36,12 +37,15 @@ const zIndex = useLayerZIndex(visible);
 
 const overlayStyle = computed(() => {
   const rect = overlayRect.value;
+  // 热区（如挂在 body 上的应用层根热区）可能伸进自绘标题栏：浮层只画标题栏以下的部分
+  const top = Math.max(rect?.top ?? 0, titlebarHeight.value);
+  const bottom = Math.max(rect?.bottom ?? 0, top);
   return {
     zIndex: String(zIndex.value),
-    top: `${rect?.top ?? 0}px`,
+    top: `${top}px`,
     left: `${rect?.left ?? 0}px`,
     width: `${rect?.width ?? 0}px`,
-    height: `${rect?.height ?? 0}px`,
+    height: `${bottom - top}px`,
   };
 });
 

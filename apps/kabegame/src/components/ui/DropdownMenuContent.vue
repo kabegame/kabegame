@@ -4,7 +4,7 @@
       :side="side"
       :align="align"
       :side-offset="sideOffset"
-      :collision-padding="8"
+      :collision-padding="popperCollisionPadding"
       :reference="root.triggerElement.value"
       class="kb-menu-panel"
       :style="{ zIndex }"
@@ -18,6 +18,7 @@
 
 <script setup lang="ts">
 import { DropdownMenuContent, DropdownMenuPortal, injectDropdownMenuRootContext } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { useLayerZIndex, keepOpenOnToast } from "./layer";
 
 withDefaults(

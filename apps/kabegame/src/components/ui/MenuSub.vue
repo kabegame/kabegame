@@ -8,7 +8,7 @@
       <DropdownMenuSubContent
         :side-offset="4"
         :align-offset="-4"
-        :collision-padding="8"
+        :collision-padding="popperCollisionPadding"
         class="kb-menu-panel"
         :style="{ zIndex }"
         @focus-outside="keepOpenOnToast"
@@ -27,6 +27,7 @@
  */
 import { ref } from "vue";
 import { DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { ChevronRight } from "@lucide/vue";
 import { useLayerZIndex, keepOpenOnToast } from "./layer";
 

@@ -153,7 +153,7 @@
           side="bottom"
           align="start"
           :side-offset="6"
-          :collision-padding="8"
+          :collision-padding="popperCollisionPadding"
           :reference="chipRef"
           class="box-border max-h-[var(--reka-popover-content-available-height)] overflow-y-auto overflow-x-hidden rounded-kb-lg bg-kb-surface-raised text-kb-fg shadow-kb-pop outline-none origin-[var(--reka-popover-content-transform-origin)] data-[state=open]:animate-[kb-pop-in_140ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_100ms_ease-in]"
           :style="{ zIndex }"
@@ -194,6 +194,7 @@
 import { computed, inject, nextTick, ref, unref, watch } from "vue";
 import { createReusableTemplate } from "@vueuse/core";
 import { PopoverContent, PopoverPortal, PopoverRoot } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { ChevronDown, ChevronRight, Search, X } from "@lucide/vue";
 import { useModalBack } from "@/composables/useModalBack";
 import Dialog from "./Dialog.vue";

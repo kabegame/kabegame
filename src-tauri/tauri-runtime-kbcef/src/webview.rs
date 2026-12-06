@@ -1438,6 +1438,11 @@ mod imp {
             emitter: runtime::WindowEventEmitter,
             session: Rc<RefCell<DragSession>>,
             label: String,
+            // webview 的 `drag_drop_handler_enabled`。为 false 时文件拖入 / 拖出的回调照「没有 handler」的
+            // 行为返回，handler 只为转发拖动区而存在。
+            drop_enabled: bool,
+            // label 登记了自绘标题栏（`crate::custom_titlebar`）：把页面的拖动区交给窗口。
+            forward_drag_regions: bool,
         }
         impl DragHandler {
             /// 把前端提议的图片 id 翻成 app 授权的真实文件。
@@ -1453,6 +1458,9 @@ mod imp {
                 // 三个桌面平台共用:Linux / Windows 走 aura 推模型(OSExchangeData),macOS 走
                 // WebDragSource 拉模型;哪个平台真会回调由 CEF 补丁 03 决定,未带补丁的 CEF
                 // 不会进来。
+                if !self.drop_enabled {
+                    return;
+                }
                 let Some(drag_data) = drag_data else { return };
                 let custom_data = drag_data
                     .custom_data(Some(&CefString::from(DRAG_IMAGE_ID_MIME)));
@@ -1495,6 +1503,10 @@ mod imp {
                 drag_data: Option<&mut DragData>,
                 _mask: DragOperationsMask,
             ) -> ::std::os::raw::c_int {
+                if !self.drop_enabled {
+                    // 0 = 不取消，交给 CEF / Chromium 默认处理（页面自己的 HTML5 dnd 可用）
+                    return 0;
+                }
                 let paths = drag_data_paths(drag_data);
                 // Enter 没有位置,先按原点上报;紧随其后的第一个 Over 会带来真实
                 // 位置。上层(kabegame 前端)只用 paths 判断可导入性。
@@ -1517,6 +1529,9 @@ mod imp {
                 client_pt: Option<&Point>,
                 _mask: DragOperationsMask,
             ) {
+                if !self.drop_enabled {
+                    return;
+                }
                 let Some(client_pt) = client_pt else { return };
                 let position = dip_to_physical(client_pt);
                 self.session.borrow_mut().position = position;
@@ -1524,6 +1539,9 @@ mod imp {
             }
 
             fn on_drag_leave(&self, _browser: Option<&mut Browser>) {
+                if !self.drop_enabled {
+                    return;
+                }
                 *self.session.borrow_mut() = DragSession::default();
                 (self.emitter)(WindowEvent::DragDrop(DragDropEvent::Leave));
             }
@@ -1533,6 +1551,10 @@ mod imp {
                 _browser: Option<&mut Browser>,
                 drag_data: Option<&mut DragData>,
             ) -> ::std::os::raw::c_int {
+                if !self.drop_enabled {
+                    // 0 = 不消费，照常投递给渲染进程
+                    return 0;
+                }
                 let mut session = std::mem::take(&mut *self.session.borrow_mut());
                 // Drop 自带 drag_data,但拖放途中 CEF 会重建 DragData;以本次为准,
                 // 拿不到时回落到 enter 时缓存的路径。
@@ -1548,6 +1570,48 @@ mod imp {
                 }));
                 // 1 = 消费本次 drop,渲染进程收不到,默认的文件导航被抑制。
                 1
+            }
+
+            /// 页面拖动区（CSS `app-region`）→ 窗口。Blink 在布局变化后重报整份列表，这里原样转发、不存状态；
+            /// CEF 的框架视图在命中测试里把拖动区答成标题栏。
+            ///
+            /// 区域是 BrowserView 坐标（DIP），窗口要窗口坐标。主窗口的 BrowserView 铺满客户区，换算是恒等的，
+            /// 照 cefclient（`ViewsWindow::SetDraggableRegions`）仍逐个换算。
+            fn on_draggable_regions_changed(
+                &self,
+                browser: Option<&mut Browser>,
+                _frame: Option<&mut Frame>,
+                regions: Option<&[DraggableRegion]>,
+            ) {
+                if !self.forward_drag_regions {
+                    return;
+                }
+                let regions = regions.unwrap_or_default();
+                // 离屏 browser 没有 BrowserView；BrowserView 还没挂到窗口时拿不到窗口。
+                let view = browser_view_get_for_browser(browser);
+                let window = view.as_ref().and_then(|view| view.window());
+                let (Some(view), Some(window)) = (view, window) else {
+                    return;
+                };
+                let regions: Vec<DraggableRegion> = regions
+                    .iter()
+                    .map(|region| {
+                        let mut origin = Point {
+                            x: region.bounds.x,
+                            y: region.bounds.y,
+                        };
+                        view.convert_point_to_window(Some(&mut origin));
+                        DraggableRegion {
+                            bounds: Rect {
+                                x: origin.x,
+                                y: origin.y,
+                                ..region.bounds.clone()
+                            },
+                            draggable: region.draggable,
+                        }
+                    })
+                    .collect();
+                window.set_draggable_regions(Some(&regions));
             }
         }
     }
@@ -2011,19 +2075,21 @@ mod imp {
                 on_closed,
             }),
         ));
-        // 与 wry 后端一致:`drag_drop_handler_enabled` 为 false 时不挂 handler,
-        // 拖放回落到 CEF/Chromium 默认行为(页面自己的 HTML5 dnd 可用)。
-        let drag_handler = pending
-            .webview_attributes
-            .drag_drop_handler_enabled
-            .then(|| {
-                let emitter = runtime::window_event_emitter(window_id, context_for_drag);
-                TauriCefDragHandler::new(
-                    emitter,
-                    Rc::new(RefCell::new(DragSession::default())),
-                    webview_label.clone(),
-                )
-            });
+        // 与 wry 后端一致:`drag_drop_handler_enabled` 为 false 时拖放回落到 CEF/Chromium 默认行为
+        // (页面自己的 HTML5 dnd 可用)。登记了自绘标题栏的 label 另需要 handler 转发拖动区：拖动区不能挂在
+        // 「文件拖放开关」上，否则关掉拖放就丢了标题栏；此时拖放回调各自按 `drop_enabled` 早退。
+        let drop_enabled = pending.webview_attributes.drag_drop_handler_enabled;
+        let forward_drag_regions = crate::titlebar::height(&webview_label).is_some();
+        let drag_handler = (drop_enabled || forward_drag_regions).then(|| {
+            let emitter = runtime::window_event_emitter(window_id, context_for_drag);
+            TauriCefDragHandler::new(
+                emitter,
+                Rc::new(RefCell::new(DragSession::default())),
+                webview_label.clone(),
+                drop_enabled,
+                forward_drag_regions,
+            )
+        });
         let client = ViewsClient::new(
             InitializationLoadHandler::new(
                 on_page_load,
