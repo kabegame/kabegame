@@ -1,0 +1,6 @@
+# 2026-12-06 路径滚动：在路径元素上派发 WheelEvent（合成事件，验证处理函数；真实滚轮见手测清单）
+{'label': '开头', 'scrollLeft': 0, 'max': 378, 'mask': True}
+{'label': '竖向滚轮 deltaY=120', 'scrollLeft': 120, 'max': 378, 'mask': True, 'prevented': True}
+{'label': '横向滚轮 deltaX=60', 'scrollLeft': 180, 'max': 378, 'mask': True, 'prevented': True}
+{'label': '滚到底', 'scrollLeft': 377.9, 'max': 378, 'mask': False, 'prevented': True}
+{'label': '往回 deltaY=-120', 'scrollLeft': 257.9, 'max': 378, 'mask': True, 'prevented': True}

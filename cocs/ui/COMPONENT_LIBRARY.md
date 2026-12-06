@@ -177,7 +177,7 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   （会继承）、在 `*` 上设 `scrollbar-width: thin`（不继承），拇指是 `--kb-fg-subtle` 的 40%，跟着颜色主题走；`ScrollArea`
   的拇指用同一个 token（悬停取 `--kb-scrollbar-thumb-hover`）。要藏滚动条写 `scrollbar-width: none`（`[scrollbar-width:none]`，
   类选择器比 `*` 具体）。不要再用 `::-webkit-scrollbar`：Chromium 121 起元素上 `scrollbar-width` / `scrollbar-color` 不是 `auto`
-  时它整个不生效，而全局规则让每个元素都不是 `auto`。
+  时它整个不生效，而全局规则让每个元素都不是 `auto`。唯一的例外是窗口标题栏里视图路径的 3 px 滚动条，见下「窗口标题栏」。
 - 铺满视口的浮层用 `fixed inset-app`（让出自绘窗口标题栏），见下「窗口标题栏」。
 - 改 `uno.config.pub.ts` 后，跑着的 dev 不会自动重载（它是被 `apps/kabegame/uno.config.ts` 间接引入的），
   `touch apps/kabegame/uno.config.ts` 即可；改 `bootstrap/app.ts`（如新增全局 css）要整页刷新。
@@ -221,12 +221,33 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - 盖在模态层之上、模态期间也要能点的常驻元素要同时带 `data-kb-persistent` 与 `pointer-events: auto`：Reka 的模态层打开时给
   `<body>` 设 `pointer-events: none`，层外的元素只提层级点不到；点得到之后不带排除标记，点一下就把对话框关掉。
 
-**窗口标题栏**（`components/window/WindowTitleBar.vue`、`utils/windowFrame.ts`、`composables/useWindowFrameState.ts`）：
+**窗口标题栏**（`components/window/WindowTitleBar.vue`、`utils/windowFrame.ts`、`composables/useWindowFrameState.ts`、
+`composables/useWindowTitle.ts`）：
 
 - 主窗口在 Linux 上是无边框窗口，标题栏由应用页自己画：一行 36 px、横跨整个窗口，放在 `.app-container` 最上面，下面才是侧栏 + 主内容
-  （`.app-body`）；标题文字是窗口标题（`useWindowTitle.ts` 的 `windowTitle`，与 `document.title` 同值），右侧是最小化 / 最大化 / 关闭。
-  启动页（`InitScreen.vue`）挂同一个组件。`HAS_CUSTOM_TITLEBAR` 决定画不画（现在只有 Linux 的主窗口；Windows / macOS 的主窗口、
-  壁纸窗口、Web 与 Android 都没有），Rust 侧 `startup.rs` 是同一组条件，高度 `TITLEBAR_HEIGHT` 与 `MAIN_TITLEBAR_HEIGHT` 成对。
+  （`.app-body`）。启动页（`InitScreen.vue`）挂同一个组件。`HAS_CUSTOM_TITLEBAR` 决定画不画（现在只有 Linux 的主窗口；Windows / macOS
+  的主窗口、壁纸窗口、Web 与 Android 都没有），Rust 侧 `startup.rs` 是同一组条件，高度 `TITLEBAR_HEIGHT` 与 `MAIN_TITLEBAR_HEIGHT` 成对。
+- 内容分三栏（`grid`，左右两栏等宽，中间一栏相对整个窗口居中）：
+  - **左**：logo 占一个与侧栏同宽（64 px）的格子并居中；图片预览打开时右边是图片名（带小图标，放不下截尾）。画了标题栏时侧栏顶部
+    不再放 logo（`App.vue` 的 `showTitleBar`）；没有标题栏的平台与窗口、窗口全屏时 logo 仍在侧栏顶部。
+  - **中**：页面名（当前路由 `meta.title` 的翻译）+ PathQL 视图路径 + 复制按钮，连成一个胶囊；当前页没有视图路径时只有页面名、没有外框，
+    连页面名也没有时（启动页、没有 `meta.title` 的路由）显示 `Kabegame`。路径是完整的 `images://gallery/…`（不含分页尾），等宽字体，协议前缀
+    与斜杠用浅色，从头显示；放不下时在胶囊里横向滚动（竖向滚轮换成横向，也可以拖滚动条），右端有一段渐隐、滚到底后消失，文字可以选中。
+    复制按钮复制完整路径（与滚动位置无关，走 `utils/imageLabels.ts` 的 `writeClipboardText`），图标变对勾 1.2 s。
+  - **右**：最小化 / 最大化 / 关闭。
+  - 挤的时候先截图片名，再让路径滚动；页面名、复制按钮、logo、窗口按钮不截。中间一栏的宽度上限按标题栏自身的宽度算
+    （`container-type: inline-size` + `max-w-[min(58cqw,720px)]`），左栏至少 64 px、右栏至少放得下三个按钮。
+  - 主体名（画册名、任务名、插件名）不在标题栏里显示，只在系统窗口标题里。
+- 标题栏的内容读 `useWindowTitle.ts` 的三个只读值：`windowPreviewName`（预览弹窗登记的 `preview` 段）、`windowPageName`
+  （`useWindowTitleSync` 的页面名）、`windowViewBody`（视图路径）。组件里不按页面分支算路径，也没有 props。
+  - **视图路径的来源**：`ImageGrid` 调 `useWindowViewBody(() => …)` 登记自己的 `paged.viewBody`（即提供给 `gridViewKey` 的那个路径：
+    route store 的 `computedPath`，为空时取 adapter 的 `rootPathFallback()`）。自己不是当前激活页或路径无效时返回空串，条件与它算行路径时相同
+    （`isRouteActive`、`adapter.isActive()`、`adapter.validatePath`）；卸载时撤掉。画廊、画册、任务详情、畅游图片四个页面因此都有路径，
+    没有网格的页面、画册页没选中画册时只有页面名。同时登记的网格可以不止一个，取给出非空路径的那个。
+  - 标题栏显示与复制的是 `viewRotationPath(viewBody)`（`utils/wallpaperRotationPath.ts`），与「用当前视图轮播」存的路径是同一个函数的结果。
+    显示时由 `components/window/viewPathTokens.ts` 切成小段上色，各段文字连起来就是原串。
+  - 视图路径只给标题栏用，**不进系统窗口标题**：`document.title` 仍是「预览名 - 主体 - 页面 - Kabegame」（`useWindowTitlePart` 登记
+    `preview` / `subject` 两段，空段略去）。
 - 移动、缩放、双击最大化、右键窗口菜单都是系统行为，页面不模拟：整行标了 `app-drag`（CSS `app-region: drag`），runtime 把拖动区交给窗口
   （见 `src-tauri/tauri-runtime-kbcef/README.md`「自绘标题栏」）。按钮调 Tauri 的窗口 API，关闭走 `CloseRequested`（隐藏到托盘）。
 - **标题栏在应用之外，同系统标题栏**：它的层级高于所有浮层（不参与 `layer.ts` 的取号），浮层不进它的范围；对话框、看图打开时标题栏不变暗，
@@ -242,9 +263,15 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   - 脚本里按视口定位或夹取的（`HoverRevealPanel`、拖入提示 `FileDropOverlay`、看板娘的拖动范围）顶边加 `titlebarHeight`。
 - `app-drag` / `app-no-drag` 是 UnoCSS 规则。`app-region` 会继承：拖动元素里要能点的子元素必须自己写 `app-no-drag`，
   也不要把大块元素放进拖动元素里（窗口边线因此 teleport 到 body，放在标题栏里整个窗口都会变成可拖）。拖动区里按下鼠标时页面收不到事件。
+  标题栏里声明 `app-no-drag` 的有三处：视图路径（要能滚、能选字）、复制按钮、窗口按钮组；logo、图片名、页面名那一格以及各栏的空白
+  仍是拖动区。往标题栏里加可交互的东西时照此逐个写。
+- 视图路径的滚动条是全应用统一滚动条的一个例外：3 px 高，只在放不下时出现。做法是在这个元素上把 `scrollbar-width` 与 `scrollbar-color`
+  设回 `auto`，再写 `::-webkit-scrollbar`（UnoCSS 的 `[&::-webkit-scrollbar]:h-[3px]` 等，拇指颜色仍取 `--kb-scrollbar-thumb`）——两个属性
+  都是 `auto` 时 `::-webkit-scrollbar` 才生效。标准属性最细只有 `thin`，画不出 3 px，这是用它的理由；别处不要照做。
 - 窗口状态（最大化 / 全屏 / 激活）由 `useWindowFrameState()` 给，全窗口一份、跟随窗口的 Resized / Focused 事件：最大化按钮据此换图标，
-  失去焦点时标题与按钮变淡；未最大化时沿窗口四边画 1 px 边线（无边框窗口没有系统边框和阴影）；全屏时标题栏与边线都不画。
-- 标题栏只依赖 Tauri 窗口 API 与全局 i18n 实例（`i18n.global.t`，文案键 `window.*`），不用 pinia：启动页不安装 i18n 也能挂。
+  失去焦点时左、中、右三块内容降到 60%；未最大化时沿窗口四边画 1 px 边线（无边框窗口没有系统边框和阴影）；全屏时标题栏与边线都不画。
+- 标题栏只依赖 Tauri 窗口 API、全局 i18n 实例（`i18n.global.t`，文案键 `window.*`）与 `useWindowTitle.ts` 的模块级状态，不用 pinia：
+  启动页不安装 i18n 也能挂，那时三个只读值都是空的，左边是 logo、中间只有 `Kabegame`。
 
 **滚轮选择**（`PickerSheet` + `WheelColumn`，P9 起取代 `van-picker`）：
 

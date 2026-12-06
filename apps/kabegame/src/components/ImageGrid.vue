@@ -92,6 +92,7 @@ import { gridTotalKey } from "@/components/imageGrid/gridTotal";
 import { gridViewKey } from "@/components/imageGrid/gridViewPath";
 import type { Subscription } from "rxjs";
 import { useModal } from "@/composables/useModal";
+import { useWindowViewBody } from "@/composables/useWindowTitle";
 import { useRoute, useRouter } from "vue-router";
 import ImageGridCore from "@/components/image/ImageGridCore.vue";
 import { labelKeysText, pickLabelAlbums, writeClipboardText } from "@/utils/imageLabels";
@@ -487,6 +488,14 @@ provide(gridViewKey, {
   path: computed(() => paged.viewBody.value),
   source: adapter.id,
   pathFor: (patch) => adapter.routeStore.computePath(patch),
+});
+// 自绘标题栏在网格之外、注入不到 gridViewKey：同一个 viewBody 另经窗口标题的来源登记给它。
+// 激活与有效的条件同 currentRowsPath，自己不是当前页或路径无效时是空串（标题栏只显示页面名）。
+useWindowViewBody(() => {
+  if (!isRouteActive.value || !adapter.isActive()) return "";
+  const path = rawViewPath();
+  if (!path || (adapter.validatePath && !adapter.validatePath(path))) return "";
+  return paged.viewBody.value;
 });
 
 /** 用户操作：next 一个请求即返回，不防抖、不等待；结果与错误经观察方落地。 */

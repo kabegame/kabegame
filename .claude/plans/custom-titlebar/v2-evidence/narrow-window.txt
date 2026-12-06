@@ -1,0 +1,30 @@
+# 2026-12-06 窄窗口（800 CSS px 宽，主窗口的最小宽度；预览开着）
+## 短路径
+imageName : Konachan_com_20-_20384252_203d_20book_20cake_20couch_20dress_20drink_20flowers_20food_20gioyun_vi_20gloves_20halo_20long_hair_20mirror_20misono_mika_20no_bra_20pantyho-c8f8341d.jpg
+imageNameRegion : drag
+imageNameRect : [64, 8.7, 175.2, 17.9]
+truncated : True
+page : 画廊
+pageRect : [239.9, 6.3, 45, 22.6]
+path : images://gallery/hide/sort/by-id
+centerRect : [239.2, 5.6, 321.6, 24]
+copyRect : [534.1, 6.3, 26, 22.6]
+controlsRect : [662, 0, 138, 35.3]
+tbRect : [0, 0, 800, 36]
+w : 800
+dialogs : 1
+## 长路径
+imageName : Konachan_com_20-_20384252_203d_20book_20cake_20couch_20dress_20drink_20flowers_20food_20gioyun_vi_20gloves_20halo_20long_hair_20mirror_20misono_mika_20no_bra_20pantyho-c8f8341d.jpg
+imageNameRegion : drag
+imageNameRect : [64, 8.7, 104, 17.9]
+truncated : True
+page : 画廊
+pageRect : [168.7, 6.3, 45, 22.6]
+path : images://gallery/hide/plugin/pixai/extend/likes/100%2B/_kb_fc/media-type/video/mp4/_kb_fc/size/2MB-5MB/_kb_fc/aspect/16x9-/_kb_fc/sort/by-id
+centerRect : [168, 5.6, 464, 24]
+copyRect : [605.3, 6.3, 26, 22.6]
+controlsRect : [662, 0, 138, 35.3]
+tbRect : [0, 0, 800, 36]
+w : 800
+dialogs : 1
+{"value":"{\"pathScroll\":[0,1025,391],\"scrollbar\":3,\"grid\":\"167.996px 463.998px 168.006px\"}","type":"string"}

@@ -1,0 +1,17 @@
+# 2026-12-06 预览打开（图片 374）
+docTitle : Konachan_com_20-_20384252_203d_20book_20cake_20couch_20dress_20drink_20flowers_20food_20gioyun_vi_20gloves_20halo_20long_hair_20mirror_20misono_mika_20no_bra_20pantyho-c8f8341d.jpg - 画廊 - Kabegame
+href : http://localhost:1420/gallery?path=hide%2Fsort%2Fby-id&pvwimgid=374
+imageName : Konachan_com_20-_20384252_203d_20book_20cake_20couch_20dress_20drink_20flowers_20food_20gioyun_vi_20gloves_20halo_20long_hair_20mirror_20misono_mika_20no_bra_20pantyho-c8f8341d.jpg
+imageNameRegion : drag
+imageNameRect : [64, 8.7, 587.3, 17.9]
+truncated : True
+page : 画廊
+pageRect : [652, 6.3, 45, 22.6]
+path : images://gallery/hide/sort/by-id
+centerRect : [651.3, 5.6, 321.6, 24]
+copyRect : [946.2, 6.3, 26, 22.6]
+controlsRect : [1486.2, 0, 138, 35.3]
+tbRect : [0, 0, 1624.1, 36]
+w : 1624
+dialogs : 1
+{"value":"{\"closedBy\":\"关闭\",\"dialogs\":0,\"docTitle\":\"画廊 - Kabegame\",\"imageName\":null,\"leftChildren\":1,\"href\":\"http://localhost:1420/gallery?path=hide/sort/by-id\"}","type":"string"}

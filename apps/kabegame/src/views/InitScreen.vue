@@ -1,7 +1,7 @@
 <template>
   <!-- 无边框窗口：启动期间与启动失败时也要能拖动、最小化、关闭 -->
   <div class="h-full flex flex-col">
-    <WindowTitleBar v-if="HAS_CUSTOM_TITLEBAR" title="Kabegame" />
+    <WindowTitleBar v-if="HAS_CUSTOM_TITLEBAR" />
     <main class="min-h-0 flex flex-1 flex-col items-center justify-center gap-5 bg-kb-bg px-6 text-kb-fg">
       <img :src="appLogoUrl" alt="" class="h-16 w-16 rounded-2xl shadow-kb-md" />
       <div class="text-[17px] font-600 tracking-[-0.01em]">Kabegame</div>

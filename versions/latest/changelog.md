@@ -5,9 +5,10 @@
 ### Added
 - 源插件包（.kgpg）可以一次拖入或选择多个：在导入列表里勾选后一起导入，点某一项可以查看它的详情。拖入或从「导入源」选择时，已经安装了同一版本的包会被跳过。
 - Linux：Hyprland、Sway、niri、River 等支持 `wlr-layer-shell` 的 Wayland 桌面上，原生模式也能设视频、GIF、网页和场景壁纸，并支持过渡效果与鼠标交互。画面由 Kabegame 自己画到桌面背景层，不需要插件或别的壁纸程序；壁纸只在 Kabegame 运行时显示，每块显示器显示同一画面。
+- Linux：标题栏中间在页面名旁边显示当前视图的 PathQL 路径（`images://gallery/…`，画廊、画册、任务详情、畅游图片四个页面有），筛选或排序一变就跟着变；路径长时可以用滚轮横向滚动，旁边的按钮一键复制完整路径，和「用当前视图轮播」用的是同一个路径。
 
 ### Changed
-- Linux：主窗口不再用系统的标题栏，改成和界面融为一体的自绘标题栏（标题居中，右侧是最小化、最大化、关闭）；拖动、双击最大化、右键窗口菜单和以前一样。开着应用背景时标题栏与侧栏是同一片毛玻璃；全屏时标题栏收起。Windows 与 macOS 不变。
+- Linux：主窗口不再用系统的标题栏，改成和界面融为一体的自绘标题栏（左上角是应用图标与正在查看的图片名，中间是当前页面，右侧是最小化、最大化、关闭）；拖动、双击最大化、右键窗口菜单和以前一样。开着应用背景时标题栏与侧栏是同一片毛玻璃；全屏时标题栏收起。Windows 与 macOS 不变。
 - 拖入文件不再松手就开始导入，而是先打开导入对话框，确认后才开始；窗口里任何位置都能拖入，任务、畅游等页面和打开着的对话框上也可以。拖到画册页时，对话框会预填当前选中的画册（收藏、隐藏与标签目录除外；文件夹画册另外会把文件复制进它的文件夹）。导入对话框开着时继续拖入，新的文件和文件夹会追加到列表里，已经填好的设置不变。
 - 源插件包可以拖到任意页面，不再只能拖到「源」页面；和图片混在一起拖入的插件包会被忽略并提示。「源」页面的「导入源」打开的也是这个导入列表，在里面点「选择文件」（可多选）或把包拖进去。
 - 全应用的滚动条统一成设置页那种细的、跟随颜色主题的浅色滚动条（以前只有设置页是这样，其它地方是系统默认的灰色滚动条）。
@@ -28,6 +29,7 @@
 ### Added
 - 主窗口自绘标题栏（目前只开 Linux）：`tauri_runtime_kbcef::custom_titlebar(label, height)` 按 label 登记，登记过的 webview 把页面的拖动区（CSS `app-region`）经 `on_draggable_regions_changed` 交给 `CefWindow::SetDraggableRegions`；CEF 补丁 13 让 Linux 上无边框的顶层窗口用自定义帧（否则 KWin 仍画服务端标题栏）。CEF 补丁 14 让 X11 上右键标题栏弹窗口菜单前先放掉指针抓取（否则 GNOME Xorg 会话里菜单关闭后整个桌面收不到鼠标）。前端新增 `components/window/WindowTitleBar.vue`、`utils/windowFrame.ts`（`HAS_CUSTOM_TITLEBAR`、`--kb-titlebar-h`、`titlebarHeight`）、`composables/useWindowFrameState.ts`、`components/ui/popper.ts`（`popperCollisionPadding`），UnoCSS 规则 `app-drag` / `app-no-drag` 与快捷方式 `top-app` / `inset-app`，文案命名空间 `window.*`，token `--kb-bg-titlebar`。铺满视口的浮层一律 `fixed inset-app`，见 `cocs/ui/COMPONENT_LIBRARY.md`「窗口标题栏」。
 - 通用 Wayland layer-shell 原生壁纸后端（PR #33，`wallpaper/manager/layer_shell/`）：GNOME 与 KDE Plasma 以外、合成器暴露 `zwlr_layer_shell_v1` 的 Wayland 会话，原生后端换成 `LayerShellWallpaperManager`（离屏 CEF 壁纸窗口 + 每个 `wl_output` 一个背景层 surface，dmabuf 优先、`wl_shm` 兜底，`recover_layer_shell` 处理降级与断连）。「自渲染模式」改为按桌面算：后端 `rendered_wallpaper_mode()`、能力表新增 `renderedMode`、前端 `isRenderedWallpaperMode`，WPE / 视频 / GIF 能否显示、轮播过滤与设置项显隐都按它判断。补文档 `cocs/wallpaper/LINUX_LAYER_SHELL.md`，README、文档站壁纸页、多屏文档与 AGENTS.md 同步。
+- 自绘标题栏的内容读 `composables/useWindowTitle.ts` 的三个只读值（`windowPreviewName` / `windowPageName` / `windowViewBody`）：`ImageGrid` 经新增的 `useWindowViewBody` 登记自己的 `viewBody`（与 `gridViewKey.path` 同值，非激活或路径无效时为空串），标题栏用 `viewRotationPath()` 得到完整路径；视图路径不进 `document.title`。侧栏顶部的 logo 在画了标题栏时不渲染。新增 `components/window/viewPathTokens.ts` 与文案 `window.copyViewPath` / `window.viewPathCopied`。
 
 ### Changed
 - `deno task b --release` 复制到 `.kabegame/release/` 的桌面安装包改成 GitHub Release 上的资产名，带系统前缀：`Windows-Kabegame-<mode>_<ver>_x64-setup.exe`、`MacOS-Kabegame-<mode>_<ver>_aarch64.dmg`、`Linux-Kabegame-<mode>_<ver>_amd64.deb`（`scripts/plugins/release-plugin.ts` 的 `releaseAssetFileName`）。4.7.0 起发布时是手动改名的，AUR 的 `packaging/aur/kabegame-bin/PKGBUILD` 与 `aur-publish.yml` 按 Linux 这个名字取 deb；CLI 与 Android apk 的名字不变。应用内更新只认 `-<mode>_` 与结尾，新旧两种名字都能匹配。四份 README 与安装文档的文件名跟着改，安装文档里 CLI 一列原来写错了（`Kabegame-cli-standard_<版本>_x64-setup.exe` 等），改成实际的 `kabegame-cli-standard_<版本>_windows_x64.exe` 等。

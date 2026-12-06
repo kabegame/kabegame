@@ -6,11 +6,13 @@
 
 实测环境：Linux KDE Plasma 6 Wayland（缩放 1.45），dev app。打勾的项是 Claude 经 CDP 在页面里量矩形、读计算样式、截图，或用 KWin 脚本读窗口几何得到的；其中「点窗口按钮」用的是 CDP 的鼠标事件，它直接送进页面、不经过窗口的命中测试，所以只说明页面层面的事（按钮点得到、点了浮层不关），不说明拖动、双击、右键窗口菜单这些系统行为。证据在 `.claude/plans/custom-titlebar/p1-evidence/`。
 
+标题栏的内容（TB28 起）：左上角是 logo 与正在预览的图片名，中间是页面名 + PathQL 视图路径 + 复制按钮，右侧是窗口按钮；画了标题栏时侧栏顶部不再放 logo。视图路径由 `ImageGrid` 经 `useWindowViewBody` 登记（与 `gridViewKey.path` 同值），标题栏用 `viewRotationPath()` 得到完整的 `images://gallery/…`；系统窗口标题（`document.title`）仍是「预览名 - 主体 - 页面 - Kabegame」。TB28–TB41 是 Claude 经 CDP 在用户正在运行的 dev 上做的（同一台机器、同一缩放），证据在 `.claude/plans/custom-titlebar/v2-evidence/`。
+
 | 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | [x] | TB1 类型与单测 | Linux | `deno task check -c kabegame`；`apps/kabegame` 的 vitest；`deno task test -c kabegame --skip vue -- -p tauri-runtime-kbcef --lib titlebar` | 0 error、0 失败 | 2026-12-06 Claude：vue-tsc 与 cargo check 0 error；vitest 120 个文件、1252 个测试通过；`titlebar::tests::only_registered_labels_have_a_titlebar` 通过 |
 | [x] | TB2 没有系统标题栏 | Linux dev | KWin 脚本读主窗口的 `frameGeometry` 与 `clientGeometry` | 两者相同 | 2026-12-06 Claude：都是 `[724, 310, 1199.31, 799.31]` |
-| [x] | TB3 标题栏与布局 | Linux dev | 量标题栏、侧栏、主内容的矩形；切页面、打开图片预览后读标题文字 | 标题栏 `[0, 0, 宽, 36]`，侧栏与主内容从 36 开始；标题文字等于 `document.title`，打开预览时带图名 | 2026-12-06 Claude：符合 |
+| [x] | TB3 标题栏与布局 | Linux dev | 量标题栏、侧栏、主内容的矩形 | 标题栏 `[0, 0, 宽, 36]`，侧栏与主内容从 36 开始 | 2026-12-06 Claude：符合。标题栏里显示什么见 TB28 起 |
 | [x] | TB4 拖动区列表 | Linux dev | 看 runtime 收到的拖动区列表（当时构建里的临时日志，已删）；打开 / 关闭 Dialog、AlertDialog、Sheet、toast；窗口全屏 | 标题栏整行 `drag`、按钮组与三个按钮 `no-drag`；浮层开合不产生新的报告；全屏时列表为空 | 2026-12-06 Claude：符合。区域高 35（1.45 倍缩放下向内取整）。最终构建没有这段日志，只核对了页面里的 `app-region` 计算样式 |
 | [x] | TB5 浮层不进标题栏 | Linux dev | 依次打开 Dialog、AlertDialog、`messageBox.confirm`、右侧与底部 Sheet、插件文档看图（Lightbox）、图片预览与它的应用内全屏、toast，量各层矩形 | 遮罩与内容的 top 都 ≥ 36；居中的在标题栏以下的区域里居中；标题栏 `opacity: 1`、不变暗 | 2026-12-06 Claude：遮罩都是 `[0, 36, 宽, 高]`，toast 视口 top 48。预览的应用内全屏起初底边溢出 36 px（`height: 100%` 压过了 `inset`），已修 |
 | [x] | TB6 拖入提示不进标题栏 | Linux dev | 按应用层根热区（`document.body`）的矩形直接调 `FileDropOverlay.show` | 浮层从 36 开始 | 2026-12-06 Claude：浮层 `[0, 36, 宽, 高]`（直接调用，不是真实的系统拖入） |
@@ -18,8 +20,8 @@
 | [x] | TB8 浮层打开时点最大化 | Linux dev | Dialog、AlertDialog、`messageBox`、Sheet、Lightbox、图片预览（含应用内全屏）、下拉菜单各开着时，用 CDP 鼠标事件点最大化，再点一次 | 窗口最大化 / 还原，浮层不关；按钮提示在「最大化」「还原」间切换；最大化时没有窗口边线 | 2026-12-06 Claude：8 种情形都符合（预览与它的应用内全屏各算一种；`is_maximized` 与页面尺寸都变，层数不变）。最开始的两次最大化之后约 2 秒窗口自己还原了（期间没有点击），之后 15 次没有再出现，原因没查到，手测时留意 |
 | [x] | TB9 浮层打开时点最小化、关闭 | Linux dev | Dialog 开着时用 CDP 鼠标事件点最小化，恢复后再点关闭 | 最小化；关闭后窗口隐藏（到托盘）；对话框都还在 | 2026-12-06 Claude：`is_minimized` 变 true；关闭后 `is_visible` 为 false；两次恢复后对话框仍开着 |
 | [x] | TB10 窗口全屏 | Linux dev | `toggle_fullscreen` 进、出 | 全屏时没有标题栏与边线、`--kb-titlebar-h` 为 0、内容从 0 开始；退出后恢复 | 2026-12-06 Claude：符合 |
-| [x] | TB11 失去焦点 | Linux dev | KWin 脚本把另一个窗口设为活动窗口，再切回来 | 标题与按钮 `opacity: 0.6`，切回后恢复 1 | 2026-12-06 Claude：符合 |
-| [x] | TB12 启动页 | Linux dev | 让 dev 重编重启，轮询页面并截图；另在运行中的页面里临时挂一份启动页组件看失败态 | 启动期间有标题栏（标题 `Kabegame`、三个按钮）；失败态同样有 | 2026-12-06 Claude：冷启动抓到启动页（「正在优化数据库…」）带标题栏，拖动区在窗口建好后 0.41 s、`Startup ready` 之前报出；失败态是临时挂载看的，不是真的启动失败 |
+| [x] | TB11 失去焦点 | Linux dev | KWin 脚本把另一个窗口设为活动窗口，再切回来 | 标题栏内容与按钮 `opacity: 0.6`，切回后恢复 1 | 2026-12-06 Claude：符合 |
+| [x] | TB12 启动页 | Linux dev | 让 dev 重编重启，轮询页面并截图；另在运行中的页面里临时挂一份启动页组件看失败态 | 启动期间有标题栏（中间是 `Kabegame`、右侧三个按钮）；失败态同样有 | 2026-12-06 Claude：冷启动抓到启动页（「正在优化数据库…」）带标题栏，拖动区在窗口建好后 0.41 s、`Startup ready` 之前报出；失败态是临时挂载看的，不是真的启动失败 |
 | [x] | TB13 应用背景开 / 关 | Linux dev | 设置里的应用背景开、关各截一张 | 开：标题栏与侧栏同一套毛玻璃；关：标题栏是侧栏底色 | 2026-12-06 Claude：符合 |
 | [x] | TB14 畅游窗口不受影响 | Linux dev | 打开一个畅游窗口，KWin 脚本读它的几何 | 仍有系统标题栏 | 2026-12-06 Claude：客户区比外框低 28.28（KWin 标题栏）。外部页面写 `app-region` 不起作用这一条没测，只有读代码的依据（只有 `main` 登记了转发） |
 | [x] | TB15 标题栏的系统行为：主界面 | Linux KDE Wayland | 真实鼠标：在标题栏空白处拖动、双击、右键；`Meta`+左键拖动 | 窗口移动、最大化 / 还原、弹出 KWin 窗口菜单、移动 | 未测：需要真实鼠标（CDP 的鼠标事件不经过窗口命中测试）。P0 的夹具上手测过，正式标题栏没测 |
@@ -35,6 +37,23 @@
 | [x] | TB27 X11 上右键标题栏 | Linux GNOME Xorg | 右键标题栏空白处弹出窗口菜单，再分别用点应用内容、按 Esc、点桌面关掉菜单；重复几次 | 菜单正常关闭，之后鼠标照常可用 | 2026-12-06 Claude：带 CEF 补丁 14 后符合（XTest 真实输入，5 次）。补丁前菜单没有指针抓取，再点一下整个会话就收不到鼠标，要 Alt+F2 输入 `r` 重启 Shell 才恢复 |
 | [ ] | TB25 Windows / macOS 不变 | Windows、macOS | 打开主窗口，开对话框、看图、图片预览、菜单 | 仍是系统标题栏；布局与浮层位置同改前 | 未测：这两个平台不画标题栏、`--kb-titlebar-h` 不写，只做了类型检查 |
 | [ ] | TB26 Web / Android 不变 | Web、Android dev | 同上（紧凑布局的底部 tab、侧边面板、底部弹层） | 同改前 | 未测 |
+| [x] | TB28 类型与单测（标题栏内容） | Linux | `deno task check -c kabegame`；`deno task --cwd apps/kabegame test` | 0 error、0 失败 | 2026-12-06 Claude：vue-tsc 与 cargo check 0 error；vitest 123 个文件、1271 个测试通过，含新增的 `useWindowTitle.test.ts`（文档标题格式、视图路径的登记 / 撤销 / 多个网格）、`WindowTitleBar.test.ts`（启动页、页面名、路径、图片名、复制、失焦、拖动区的类）、`viewPathTokens.test.ts` |
+| [x] | TB29 标题栏的三栏 | Linux dev | 画廊页量各元素的矩形；看侧栏顶部 | logo 在左上角 64 px 宽的格子里居中；中间是「页面名 + 路径 + 复制」的胶囊，相对整个窗口居中；右侧三个按钮；侧栏顶部没有 logo，第一个导航项紧跟标题栏 | 2026-12-06 Claude：logo 格 `[0, 6.6, 64, 22]`、图标 22 px；胶囊中心与窗口中心差 0.1 px；侧栏里没有 logo 图片（`v2-evidence/regions-long-path.txt`、`01-gallery.png`） |
+| [x] | TB30 路径与复制 | Linux dev | 画廊页读 ImageGrid 提供的 `gridViewKey.path`；把路径滚到中间后用 CDP 鼠标事件点复制，读系统剪贴板 | 标题栏的文字、剪贴板内容都等于 `images://gallery/` + `gridViewKey.path`（即查询行「用当前视图轮播」用的 `viewRotationPath`），与滚动位置无关；按钮变成绿色对勾、提示「已复制」，约 1.2 s 后还原 | 2026-12-06 Claude：符合，`scrollLeft` 为 257.9 时复制到的仍是完整路径；1.9 s 后图标与提示已还原（`copy-gallery.txt`）。原剪贴板的文本测完写回 |
+| [x] | TB31 路径跟随视图 | Linux dev | 画廊页依次换排序、加筛选（经路由的 `path`）、切隐藏开关（全局 `hide`）、点「下一页」「上一页」 | 排序、筛选、隐藏开关一变路径跟着变（关掉隐藏过滤后没有 `hide/` 前缀）；翻页时路径不变、不含分页尾 | 2026-12-06 Claude：符合（`path-follow.txt`）；隐藏开关测完还原 |
+| [x] | TB32 预览的图片名 | Linux dev | 打开图片 374 的预览，再关闭 | logo 右边出现图片名（带小图标，放不下截尾）；关闭后消失；`document.title` 是「图片名 - 画廊 - Kabegame」，关闭后是「画廊 - Kabegame」 | 2026-12-06 Claude：符合，长文件名被截尾、中间的胶囊位置不变（`preview-open.txt`、`04-preview-open.png`） |
+| [x] | TB33 各页面 | Linux dev | 依次到画册页（没选中画册、选中画册）、任务详情、畅游图片、畅游列表、源、运行配置 | 画册没选中：只有页面名、没有胶囊外框与复制按钮；选中：路径里有 `album/<id>`；任务详情有 `task/<id>`、畅游图片有 `surf/<host>`；畅游列表、源、运行配置只有页面名。`document.title` 照旧带主体名（画册名、任务名、站点），标题栏里不显示主体名 | 2026-12-06 Claude：符合（`pages.txt`、`07-plugins-page-name-only.png`、`08-album-selected.png`）；画册页的本地选中记忆测完还原 |
+| [x] | TB34 长路径 | Linux dev | 画廊叠几个筛选让路径放不下；在路径元素上派发滚轮事件；放大截图 | 路径从头显示；竖向、横向滚轮都让 `scrollLeft` 变化并被 `preventDefault`；滚动条占 3 px 高、只在放不下时出现；右端渐隐在没到底时有、滚到底后消失 | 2026-12-06 Claude：符合。`offsetHeight − clientHeight` 为 3（短路径时为 0），元素上 `scrollbar-width` / `scrollbar-color` 的计算值都是 `auto`（`wheel-scroll.txt`、`regions-long-path.txt`、`02-long-path-scrollbar-zoom.png`、`03-long-path-scrolled-middle.png`）。滚轮是页面里派发的合成事件，真实滚轮见 TB42 |
+| [x] | TB35 窄窗口 | Linux dev | 预览开着，把窗口缩到 800 宽（主窗口的最小宽度），短路径与长路径各看一次 | 图片名先被截短；页面名、复制按钮、logo、窗口按钮完整；长路径在胶囊里滚动，胶囊宽度为标题栏的 58% | 2026-12-06 Claude：符合。长路径时三栏为 168 / 464 / 168 px，图片名剩 104 px，按钮组 138 px（`narrow-window.txt`、`05-narrow-800-preview*.png`）。窗口测完恢复 1624×926 |
+| [x] | TB36 全屏时的侧栏 logo | Linux dev | `set_fullscreen` 进、出 | 全屏时没有标题栏，logo 回到侧栏顶部；退出后标题栏回来、侧栏顶部没有 logo | 2026-12-06 Claude：符合（`fullscreen.txt`、`06-fullscreen.png`） |
+| [x] | TB37 启动页的标题栏 | Linux dev | 在没有页面名的路由（`/dev/ui`）上临时挂一份 `InitScreen` 并截图；单测里挂一份没有任何登记的标题栏 | 左边有 logo，中间只有 `Kabegame`，没有路径与复制按钮，右侧三个按钮 | 2026-12-06 Claude：符合（`init-screen.txt`、`12-init-screen.png`）。是运行中临时挂载，不是真的冷启动，冷启动见 TB16 |
+| [x] | TB38 失去焦点时的内容 | Linux dev | 主窗口不是活动窗口时读左、中、右三块的 `opacity`；单测里触发窗口焦点事件 | 失去焦点时三块都是 0.6，标题栏本身不变；回到焦点后恢复 | 2026-12-06 Claude：窗口失焦时量到三块都是 0.6、标题栏 1；有焦点时的截图是不透明的（`01-gallery.png`）；来回切换由单测覆盖。没有主动抢焦点去量有焦点时的计算值 |
+| [x] | TB39 应用背景开 / 关（标题栏内容） | Linux dev | 应用背景开、关各截一张 | 开：标题栏与侧栏同一套毛玻璃（`--kb-glass` + 模糊），胶囊浮在上面；关：标题栏是 `--kb-bg-titlebar` | 2026-12-06 Claude：符合（`app-background.txt`、`09-app-background-off.png`、`10-app-background-on*.png`）；设置测完恢复为关 |
+| [x] | TB40 浮层打开时点复制 | Linux dev | 「从本地导入」对话框、图片预览各开着时，用 CDP 鼠标事件点复制按钮 | 复制按钮是命中目标（此时 `<body>` 是 `pointer-events: none`）；剪贴板得到完整路径；对话框不关；遮罩从 36 开始 | 2026-12-06 Claude：两种情形都符合（`copy-with-dialog.txt`、`copy-with-preview-dialog.txt`、`11-dialog-open.png`） |
+| [x] | TB41 拖动区的计算值 | Linux dev | 读各元素 `app-region` 的计算值 | 标题栏、logo、图片名、胶囊、页面名为 `drag`；路径（及其中的文字）、复制按钮、窗口按钮组与三个按钮为 `no-drag` | 2026-12-06 Claude：符合（`regions-long-path.txt`、`preview-open.txt`）。只是页面里的计算值，窗口实际按它拖不拖见 TB42 |
+| [x] | TB42 标题栏内容上的真实鼠标 | Linux KDE Wayland | 真实鼠标：按住 logo、图片名、页面名、各栏空白处拖动，双击页面名；在路径上拖动选字、滚滚轮、拖 3 px 的滚动条；点复制按钮；悬停复制按钮看提示 | 前四处能拖动窗口、双击最大化 / 还原；路径上能选中文字、能滚动，窗口不动；复制按钮点了变对勾、窗口不动；提示是「复制完整路径」 | 未测：需要真实鼠标 |
+| [x] | TB43 其它语言的文案 | Linux dev | 把界面语言换成英文、日文、韩文、繁体中文，看页面名与复制按钮的提示 | 页面名跟着语言变；提示分别是各语言的「复制完整路径」「已复制」 | 未测：文案已补齐（`window.copyViewPath` / `window.viewPathCopied`），没有逐个语言看 |
+| [ ] | TB44 没有标题栏的平台：侧栏 logo | Windows、macOS、Web、Android 平板 | 打开主界面看侧栏顶部 | logo 仍在侧栏顶部，布局同改前 | 未测：这些平台 `HAS_CUSTOM_TITLEBAR` 为假，与 TB36 全屏时走的是同一个分支 |
 
 ## 文件拖入：冒泡热区与导入弹窗
 

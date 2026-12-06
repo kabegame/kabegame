@@ -33,11 +33,12 @@
     <!-- 全局文件拖拽提示层（仅非安卓平台，按热区定位，不遮挡交互） -->
     <FileDropOverlay ref="fileDropOverlayRef" />
     <!-- 自绘标题栏（无边框的主窗口）：单独一行、横跨整个窗口；全屏时不画 -->
-    <WindowTitleBar v-if="HAS_CUSTOM_TITLEBAR && !windowFrame.fullscreen" :title="windowTitle" />
+    <WindowTitleBar v-if="showTitleBar" />
     <div class="app-body">
       <!-- 非紧凑布局：侧边栏 + 主内容 -->
       <aside v-if="!uiStore.isCompact" class="app-sidebar">
-        <div class="flex h-16 flex-none items-center justify-center">
+        <!-- 画了标题栏时 logo 在标题栏左上角，这里不重复；没有标题栏的平台与窗口、窗口全屏时仍在侧栏顶部 -->
+        <div v-if="!showTitleBar" class="flex h-16 flex-none items-center justify-center">
           <img :src="appLogoUrl" alt="Logo" class="size-9 object-contain" title="Kabegame" draggable="false" />
         </div>
         <nav class="sidebar-nav flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-1">
@@ -169,7 +170,7 @@ import AppLogDialog from "./components/logs/AppLogDialog.vue";
 import FrameMonitor from "./components/common/FrameMonitor.vue";
 import KamechanMascot from "./components/kamechan/KamechanMascot.vue";
 import { useActiveRoute } from "./composables/useActiveRoute";
-import { useWindowTitleSync, windowTitle } from "./composables/useWindowTitle";
+import { useWindowTitleSync } from "./composables/useWindowTitle";
 import { useWindowFrameState } from "./composables/useWindowFrameState";
 import WindowTitleBar from "./components/window/WindowTitleBar.vue";
 import { applyTitlebarVars, HAS_CUSTOM_TITLEBAR } from "@/utils/windowFrame";
@@ -316,6 +317,7 @@ const route = useRoute();
 useWindowTitleSync(() => (typeof route.meta.title === "string" ? t(route.meta.title) : ""));
 // 自绘标题栏：全屏时不画，浮层与布局的让位（--kb-titlebar-h）跟着归零
 const windowFrame = useWindowFrameState();
+const showTitleBar = computed(() => HAS_CUSTOM_TITLEBAR && !windowFrame.fullscreen);
 watch(
   () => windowFrame.fullscreen,
   (fullscreen) => applyTitlebarVars(fullscreen),

@@ -2,5 +2,7 @@
   "minimize": "最小化",
   "maximize": "最大化",
   "restore": "還原",
-  "close": "關閉"
+  "close": "關閉",
+  "copyViewPath": "複製完整路徑",
+  "viewPathCopied": "已複製"
 }

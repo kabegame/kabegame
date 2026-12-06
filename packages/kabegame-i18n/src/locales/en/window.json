@@ -2,5 +2,7 @@
   "minimize": "Minimize",
   "maximize": "Maximize",
   "restore": "Restore",
-  "close": "Close"
+  "close": "Close",
+  "copyViewPath": "Copy full path",
+  "viewPathCopied": "Copied"
 }

@@ -1,0 +1,6 @@
+grid: {"value":"{\"grid\":{\"source\":\"gallery\",\"path\":\"hide/plugin/pixai/extend/likes/100%2B/_kb_fc/media-type/video/mp4/_kb_fc/size/2MB-5MB/_kb_fc/aspect/16x9-/_kb_fc/sort/by-id\"}}","type":"string"}
+titlebar: {"value":"{\"text\":\"images://gallery/hide/plugin/pixai/extend/likes/100%2B/_kb_fc/media-type/video/mp4/_kb_fc/size/2MB-5MB/_kb_fc/aspect/16x9-/_kb_fc/sort/by-id\",\"scrollLeft\":257.9310302734375}","type":"string"}
+{"clicked":true,"x":1158.383505821228,"y":17.645472526550293,"tag":"button"}
+after click: {"value":"{\"clipboard\":\"images://gallery/hide/plugin/pixai/extend/likes/100%2B/_kb_fc/media-type/video/mp4/_kb_fc/size/2MB-5MB/_kb_fc/aspect/16x9-/_kb_fc/sort/by-id\",\"title\":\"已复制\",\"color\":\"rgb(16, 185, 129)\",\"icon\":\"lucide lucide-check\",\"dialogs\":0}","type":"string"}
+after 1.9s: {"value":"{\"title\":\"复制完整路径\",\"icon\":\"lucide lucide-copy\"}","type":"string"}
+clipboard: {"value":"restored","type":"string"} len 32
