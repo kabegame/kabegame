@@ -58,9 +58,13 @@ export async function preparePluginMode(): Promise<{ gnome: boolean } | null> {
   if (readiness.status === "gnomeShellUnsupported") {
     const { version, min, max } = readiness;
     const tooNew = Number.parseInt(version, 10) > max;
-    await messageBox.alert(t(tooNew ? "settings.gnomeShellTooNew" : "settings.gnomeShellTooOld", { version, min, max }), title, {
-      type: "warning",
-    });
+    await messageBox.alert(
+      t(tooNew ? "settings.gnomeShellTooNew" : "settings.gnomeShellTooOld", { version, min, max }),
+      title,
+      {
+        type: "warning",
+      },
+    );
     return null;
   }
 
@@ -87,22 +91,20 @@ export async function preparePluginMode(): Promise<{ gnome: boolean } | null> {
 
 /** 插件模式的确认文案：GNOME 下是 Shell 扩展把壁纸窗口放到桌面，Plasma 下是换系统的壁纸插件。 */
 export function pluginModeConfirmMessage(gnome: boolean): string {
-  return i18n.global.t(gnome ? "settings.wallpaperModePluginConfirmMessageGnome" : "settings.wallpaperModePluginConfirmMessage");
+  return i18n.global.t(
+    gnome ? "settings.wallpaperModePluginConfirmMessageGnome" : "settings.wallpaperModePluginConfirmMessage",
+  );
 }
 
 async function ensurePluginModeByUserConfirm(): Promise<void> {
   const ready = await preparePluginMode();
   // 同用户在确认框里取消：调用方按取消处理
   if (!ready) throw "cancel";
-  await messageBox.confirm(
-    pluginModeConfirmMessage(ready.gnome),
-    i18n.global.t("settings.wallpaperModeConfirmTitle"),
-    {
-      confirmButtonText: i18n.global.t("settings.wallpaperModeConfirmOk"),
-      cancelButtonText: i18n.global.t("common.cancel"),
-      type: "warning",
-    },
-  );
+  await messageBox.confirm(pluginModeConfirmMessage(ready.gnome), i18n.global.t("settings.wallpaperModeConfirmTitle"), {
+    confirmButtonText: i18n.global.t("settings.wallpaperModeConfirmOk"),
+    cancelButtonText: i18n.global.t("common.cancel"),
+    type: "warning",
+  });
 
   await invoke("set_wallpaper_mode", { mode: "plasma-plugin" });
 }

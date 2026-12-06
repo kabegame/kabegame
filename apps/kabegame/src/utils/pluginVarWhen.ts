@@ -21,9 +21,7 @@ export function matchesPluginVarWhen(
 export function visibleVarDefs(defs: PluginVarDef[], vars: Record<string, any>): PluginVarDef[] {
   const visible = new Set(defs.map((def) => def.key));
   while (true) {
-    const visibleValues = Object.fromEntries(
-      Object.entries(vars ?? {}).filter(([key]) => visible.has(key)),
-    );
+    const visibleValues = Object.fromEntries(Object.entries(vars ?? {}).filter(([key]) => visible.has(key)));
     const hidden = defs.filter((def) => visible.has(def.key) && !matchesPluginVarWhen(def.when, visibleValues));
     if (hidden.length === 0) break;
     for (const def of hidden) visible.delete(def.key);

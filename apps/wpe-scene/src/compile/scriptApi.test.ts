@@ -32,7 +32,9 @@ describe("未实现脚本 API 的扫描", () => {
     ]);
     // createModelData / destroyModelData（P14）已实现，不再报（Karin 3834692798 一类的脚本扫描结果为空）
     expect(
-      scan("export function init() { const d = thisScene.createModelData({ shapes: [] }); thisScene.destroyModelData(d); }"),
+      scan(
+        "export function init() { const d = thisScene.createModelData({ shapes: [] }); thisScene.destroyModelData(d); }",
+      ),
     ).toEqual([]);
     // destroyLayer / sortLayer / getInitialLayerConfig / registerAsset（P6d3a）与 createLayer（P6d3b）已实现，不再报
     expect(scan("export function init() { thisScene?.sortLayer(x, 1); thisScene['destroyLayer'](x); }")).toEqual([]);
