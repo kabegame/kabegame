@@ -86,6 +86,8 @@
   "installLocalConfirmMany": "Install {count} local sources?",
   "importList": {
     "title": "Import plugins",
+    "pickHint": "Select source plugin packages (.kgpg) to import, or drop them here",
+    "pickFiles": "Select files",
     "viewDetail": "View details",
     "selectedCount": "{count} / {total} selected",
     "importCount": "Import ({count})",

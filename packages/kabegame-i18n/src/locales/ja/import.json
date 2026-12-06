@@ -10,7 +10,7 @@
   "dropUnsupportedHere": "ここにはこれらのファイルをドロップできません",
   "dropIgnoredPlugins": "一緒にドロップされた {count} 件のプラグインパッケージは無視しました。プラグインパッケージは単独でドロップしてください",
   "skippedImportedPlugins": "インポート済みのプラグインパッケージ {count} 件をスキップしました",
-  "allPluginsImported": "ドロップしたプラグインパッケージはすべてインポート済みです",
+  "allPluginsImported": "これらのプラグインパッケージはすべてインポート済みです",
   "dropZone": {
     "galleryMedia": "{count} 件のファイルをギャラリーにインポート",
     "galleryFolders": "{count} 件のフォルダ内のメディアをギャラリーにインポート",

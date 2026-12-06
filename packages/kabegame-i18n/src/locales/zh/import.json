@@ -10,7 +10,7 @@
   "dropUnsupportedHere": "此处不支持拖入这些文件",
   "dropIgnoredPlugins": "已忽略混在其中的 {count} 个源插件包，插件包请单独拖入",
   "skippedImportedPlugins": "已跳过 {count} 个已导入的源插件包",
-  "allPluginsImported": "拖入的源插件包都已导入",
+  "allPluginsImported": "这些源插件包都已导入",
   "dropZone": {
     "galleryMedia": "导入 {count} 个文件到画廊",
     "galleryFolders": "导入 {count} 个文件夹中的媒体到画廊",

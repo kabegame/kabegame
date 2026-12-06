@@ -21,8 +21,8 @@ export interface PluginImportEntry {
 
 export interface PluginImportRequestOptions {
   /**
-   * 跳过已导入（同 id 同版本）的包：拖入用。拖进来的一批里常混着装过的包，逐个列出来没有意义；
-   * 显式打开（双击、选文件）不过滤，照常可以再次安装。
+   * 跳过已导入（同 id 同版本）的包：拖入与「导入源」选文件用。一批里常混着装过的包，逐个列出来没有意义；
+   * 双击 / IPC 打开的单个包不过滤，照常可以再次安装。
    */
   skipImported?: boolean;
 }
@@ -107,6 +107,11 @@ export const usePluginImportStore = defineStore("pluginImport", () => {
     return run;
   }
 
+  /** 不带包打开（「导入源」按钮）：弹窗里给「选择文件」，也可以直接把包拖进来 */
+  function show() {
+    open.value = true;
+  }
+
   /** 依次导入勾选的条目；成功的移出列表，失败的留下并写 error；全部成功后关闭 */
   async function installSelected(): Promise<void> {
     if (installing.value) return;
@@ -175,5 +180,5 @@ export const usePluginImportStore = defineStore("pluginImport", () => {
     entries.value = [];
   }
 
-  return { open, entries, installing, request, installSelected, close };
+  return { open, entries, installing, request, show, installSelected, close };
 });

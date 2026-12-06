@@ -86,6 +86,8 @@
   "installLocalConfirmMany": "로컬 소스 {count}개를 설치할까요?",
   "importList": {
     "title": "플러그인 가져오기",
+    "pickHint": "가져올 플러그인 패키지(.kgpg)를 선택하거나 여기에 끌어다 놓으세요",
+    "pickFiles": "파일 선택",
     "viewDetail": "상세 보기",
     "selectedCount": "{count} / {total}개 선택됨",
     "importCount": "가져오기 ({count})",

@@ -10,7 +10,7 @@
   "dropUnsupportedHere": "These files can't be dropped here",
   "dropIgnoredPlugins": "Ignored {count} plugin packages dropped along with them; drop plugin packages on their own",
   "skippedImportedPlugins": "Skipped {count} plugin packages that are already imported",
-  "allPluginsImported": "All dropped plugin packages are already imported",
+  "allPluginsImported": "All of these plugin packages are already imported",
   "dropZone": {
     "galleryMedia": "Import {count} files to gallery",
     "galleryFolders": "Import media from {count} folders to gallery",

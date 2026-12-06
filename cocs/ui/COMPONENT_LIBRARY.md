@@ -102,7 +102,7 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   新增 / 编辑源 `Dialog`）、插件详情（`views/PluginDetail.vue` 的安装 / 卸载确认换 `AlertDialog` 的 `action`；`plugin/` 下
   详情主体、配置面板、文档渲染器与目录、PathQL 面板、右侧信息栏、卡片、快捷预览与走马灯、`KbLabel`）、导入 `.kgpg` 的
   `import/PluginImportDialog.vue`。插件文档看图换成新组件 `Lightbox`。
-  之后「导入源」不再有自己的对话框（按钮直接开文件选择）；`PluginImportDialog` 成了多选列表，没有 props，开关与条目在
+  之后「导入源」不再有自己的对话框，按钮打开的就是 `PluginImportDialog`（空着打开，里面选文件）；它成了多选列表，没有 props，开关与条目在
   `stores/pluginImport.ts`，点一行打开只读预览 `import/PluginPreviewDialog.vue`，见 [FILE_DROP_ZONES.md](FILE_DROP_ZONES.md)。
 
 - P8：运行配置页（`views/AutoConfigs.vue` 与 `components/scheduler/` 全部：卡片与插件卡片同一套外框，定时编辑气泡 `Popover` +

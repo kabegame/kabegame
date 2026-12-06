@@ -246,8 +246,6 @@ import {
 import { useSettingKeyState } from "@/composables/useSettingKeyState";
 import { useI18n, usePluginManifestI18n } from "@kabegame/i18n";
 import { invoke } from "@/api/rpc";
-import { open } from "@tauri-apps/plugin-dialog";
-import { pickKgpgFile } from "tauri-plugin-picker-api";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 import PluginBrowserPageHeader from "@/components/header/PluginBrowserPageHeader.vue";
 import { Alert, Button, Dialog, Empty, Field, Input, Spinner, Tabs, Tooltip, type TabItem } from "@/components/ui";
@@ -262,7 +260,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { trackEvent } from "@/track/umami";
 import { messageBox } from "@/components/ui/messageBox";
 import { usePluginImportStore } from "@/stores/pluginImport";
-import { logger } from "@/utils/logger";
+import { pickPluginPackages } from "@/composables/pickPluginPackages";
 
 /** 已安装插件或商店插件，用于列表卡片、详情跳转等统一入参 */
 type PluginListItem = Plugin | StorePluginResolved;
@@ -304,10 +302,17 @@ const pullToRefreshOpts = computed(() =>
   IS_ANDROID ? { onRefresh: handleRefresh, refreshing: isRefreshing.value } : undefined,
 );
 
-/** 「导入源」：选好 .kgpg 直接进全局的插件包导入弹窗（预览、确认都在那里） */
-const handleImportSource = () => {
-  if (IS_ANDROID) void triggerImportDirect();
-  else void pickPluginFiles();
+/**
+ * 「导入源」：桌面打开全局的插件包导入弹窗，在里面选文件（也可以把包拖进去），预览、确认都在那里；
+ * Android 直接开系统文件选择器，选好才进弹窗。
+ */
+const handleImportSource = async () => {
+  if (IS_ANDROID) {
+    void pickPluginPackages();
+    return;
+  }
+  if (await guardDesktopOnly("picker")) return;
+  pluginImportStore.show();
 };
 
 const openManageSources = () => {
@@ -677,36 +682,6 @@ const loadStoreList = async (sourceId: string, options: { showMessage?: boolean;
   } catch (error) {
     console.error("加载商店失败:", error);
     kameMessage.error(errorMessageOf(error, t("plugins.loadStoreFailed")));
-  }
-};
-
-/** 桌面：可多选 */
-const pickPluginFiles = async () => {
-  if (await guardDesktopOnly("picker")) return;
-  try {
-    const selected = await open({
-      multiple: true,
-      filters: [{ name: t("import.plugin"), extensions: ["kgpg"] }],
-    });
-    if (!selected) return;
-    const paths = Array.isArray(selected) ? selected : [selected];
-    await pluginImportStore.request(paths);
-  } catch (error) {
-    logger.error("选择插件包失败", error);
-    kameMessage.error(t("plugins.selectFileFailed"));
-  }
-};
-
-/** Android：picker 插件的 pickKgpgFile 把 content:// URI 复制到应用私有目录，返回可读路径 */
-const triggerImportDirect = async () => {
-  if (await guardDesktopOnly("picker")) return;
-  try {
-    const filePath = await pickKgpgFile();
-    if (!filePath) return;
-    await pluginImportStore.request([filePath]);
-  } catch (error) {
-    logger.error("选择插件包失败", error);
-    kameMessage.error(t("plugins.selectFileFailed"));
   }
 };
 

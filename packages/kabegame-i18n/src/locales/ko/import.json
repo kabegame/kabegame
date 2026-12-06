@@ -10,7 +10,7 @@
   "dropUnsupportedHere": "여기에는 이 파일을 드롭할 수 없습니다",
   "dropIgnoredPlugins": "함께 드롭된 플러그인 패키지 {count}개는 무시했습니다. 플러그인 패키지는 따로 드롭하세요",
   "skippedImportedPlugins": "이미 가져온 플러그인 패키지 {count}개를 건너뛰었습니다",
-  "allPluginsImported": "드롭한 플러그인 패키지는 모두 이미 가져왔습니다",
+  "allPluginsImported": "이 플러그인 패키지들은 모두 이미 가져왔습니다",
   "dropZone": {
     "galleryMedia": "{count}개 파일을 갤러리에 가져오기",
     "galleryFolders": "{count}개 폴더의 미디어를 갤러리로 가져오기",

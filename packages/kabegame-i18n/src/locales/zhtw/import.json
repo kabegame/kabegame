@@ -10,7 +10,7 @@
   "dropUnsupportedHere": "此處不支援拖入這些檔案",
   "dropIgnoredPlugins": "已忽略夾在其中的 {count} 個源插件包，插件包請單獨拖入",
   "skippedImportedPlugins": "已略過 {count} 個已匯入的源插件包",
-  "allPluginsImported": "拖入的源插件包都已匯入",
+  "allPluginsImported": "這些源插件包都已匯入",
   "dropZone": {
     "galleryMedia": "匯入 {count} 個檔案到畫廊",
     "galleryFolders": "將 {count} 個資料夾中的媒體匯入畫廊",

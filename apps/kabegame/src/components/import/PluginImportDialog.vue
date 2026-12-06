@@ -9,7 +9,15 @@
     :hide-close="store.installing"
     body-class="!px-3 !py-2"
   >
-    <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+    <!-- 从「导入源」打开时列表是空的：在这里选文件，或者直接把包拖进来 -->
+    <div v-if="rows.length === 0" class="flex flex-col items-center gap-3 py-8 text-center">
+      <p class="m-0 text-[13px] text-kb-fg-muted">{{ t("plugins.importList.pickHint") }}</p>
+      <Button @click="pickPluginPackages()">
+        <FolderOpen />
+        {{ t("plugins.importList.pickFiles") }}
+      </Button>
+    </div>
+    <ul v-else class="m-0 flex list-none flex-col gap-0.5 p-0">
       <li
         v-for="{ entry, status } in rows"
         :key="entry.path"
@@ -65,9 +73,15 @@
     </ul>
 
     <template #footer>
-      <span class="mr-auto text-[12.5px] text-kb-fg-muted">
-        {{ t("plugins.importList.selectedCount", { count: selectedCount, total: store.entries.length }) }}
-      </span>
+      <div v-if="rows.length > 0" class="mr-auto flex items-center gap-3">
+        <Button variant="outline" size="sm" :disabled="store.installing" @click="pickPluginPackages()">
+          <FolderOpen />
+          {{ t("plugins.importList.pickFiles") }}
+        </Button>
+        <span class="text-[12.5px] text-kb-fg-muted">
+          {{ t("plugins.importList.selectedCount", { count: selectedCount, total: store.entries.length }) }}
+        </span>
+      </div>
       <Button :disabled="store.installing" @click="store.close()">{{ t("common.cancel") }}</Button>
       <Button variant="primary" :disabled="selectedCount === 0 || store.installing" @click="store.installSelected()">
         <Spinner v-if="store.installing" :size="14" />
@@ -83,12 +97,14 @@
 <script setup lang="ts">
 /**
  * .kgpg 导入弹窗：列出待导入的包，勾选后一次导入。状态在 `stores/pluginImport.ts`，
- * 所有入口都经 `request` 打开；全局唯一，挂在 `App.vue`。点某一行的名称打开只读预览。
+ * 带包的入口都经 `request` 打开，「导入源」按钮经 `show` 空着打开、在这里选文件；全局唯一，挂在 `App.vue`。
+ * 点某一行的名称打开只读预览。
  */
 import { computed, ref, watch } from "vue";
-import { Puzzle } from "@lucide/vue";
+import { FolderOpen, Puzzle } from "@lucide/vue";
 import { useI18n, usePluginManifestI18n } from "@kabegame/i18n";
 import { APP_VERSION } from "@/env";
+import { pickPluginPackages } from "@/composables/pickPluginPackages";
 import { pluginActionStateOf } from "@/composables/usePluginActionState";
 import { isPluginImportSelectable, usePluginImportStore, type PluginImportEntry } from "@/stores/pluginImport";
 import { pluginIconToDataUrl, usePluginStore } from "@/stores/plugins";

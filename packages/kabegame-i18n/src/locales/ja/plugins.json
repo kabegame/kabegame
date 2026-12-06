@@ -86,6 +86,8 @@
   "installLocalConfirmMany": "{count} 件のローカルソースをインストールしますか？",
   "importList": {
     "title": "プラグインをインポート",
+    "pickHint": "インポートするプラグインパッケージ（.kgpg）を選択するか、ここにドロップしてください",
+    "pickFiles": "ファイルを選択",
     "viewDetail": "詳細を表示",
     "selectedCount": "{count} / {total} 件を選択",
     "importCount": "インポート（{count}）",

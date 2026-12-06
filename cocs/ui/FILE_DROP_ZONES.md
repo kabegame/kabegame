@@ -183,14 +183,14 @@ Rust 侧   physical = client_pt(DIP) × display_get_primary().device_scale_facto
 | 拖入（根热区） | `request(paths, { skipImported: true })` |
 | 双击 `.kgpg`、已运行实例经 IPC 收到的导入（`app-import-plugin` 事件） | `request([path])` |
 | Android 原生回调 `window.onKabegameImportPlugin` | `request([path])` |
-| 插件页「导入源」按钮 | 桌面：文件选择器（可多选，过滤 `.kgpg`）→ `request(paths)`；Android：`pickKgpgFile` → `request([path])` |
+| 插件页「导入源」按钮 | 桌面：`show()` 空着打开弹窗，弹窗里的「选择文件」调 `pickPluginPackages()`（`composables/pickPluginPackages.ts`：文件选择器可多选、过滤 `.kgpg` → `request(paths, { skipImported: true })`），也可以把包拖进弹窗；Android：直接 `pickPluginPackages()`（`pickKgpgFile` 一次一个），选好才进弹窗 |
 
 `request` 的规则：
 
 - 先对每个路径并行调 `preview_import_plugin` 解析，全部解析完才决定开不开弹窗，不会先弹再关。解析失败的条目记下原因、不可勾选。
   多次 `request` 经一条落地链按调用顺序依次落地，并发的两批不会互相覆盖。
-- `skipImported`（只有拖入用）：同 id、同版本的已安装包不进列表；全部如此时只提示 `import.allPluginsImported`
-  （「拖入的源插件包都已导入」）、不开弹窗，有跳过时提示 `import.skippedImportedPlugins`。显式打开（双击、选文件）不过滤，照常可以再次安装。
+- `skipImported`（拖入与「导入源」选文件用）：同 id、同版本的已安装包不进列表；全部如此时只提示 `import.allPluginsImported`
+  （「这些源插件包都已导入」）、不开弹窗，有跳过时提示 `import.skippedImportedPlugins`。双击 / IPC 与 Android 回调打开的单个包不过滤，照常可以再次安装。
 - 弹窗开着时按路径去重追加；否则换成这一批并打开。
 
 列表每行是勾选框、图标、名称、`id` / `v版本` 标签、大小与状态：安装 / 更新 `v旧 → v新` / 再次安装 / 不兼容（悬停显示最低应用版本）/
@@ -262,7 +262,7 @@ Rust 侧   physical = client_pt(DIP) × display_get_primary().device_scale_facto
 | 文件夹画册拖入后没有复制进同步目录 | 提交前改过输出画册（预期按普通导入）；或拖入项都已在同步目录直接下级（`dropConfigFor` 返回 null，什么都不做） |
 | 弹窗开着时再拖入，草稿被清空 | 追加路径要走 `dropLocal` 的队列，不能再调 `openLocal`（会 `openSeq++` 重挂面板） |
 | 弹窗开着时再拖入，列表没变 | `LocalFolderPanel` 的 `pendingLocalPaths` watch 是否 `immediate`；路径是否已在列表里（去重） |
-| 拖入 `.kgpg` 只提示「拖入的源插件包都已导入」 | 同 id 同版本都已安装（拖入口径会跳过）；要再次安装就双击或经「导入源」选文件 |
+| 拖入或经「导入源」选 `.kgpg` 只提示「这些源插件包都已导入」 | 同 id 同版本都已安装（这两个入口会跳过）；要再次安装同一版本就双击那个包 |
 | 插件包和图片一起拖入，插件包没装 | 预期：混在本地资源里的 `.kgpg` 被忽略并提示，插件包要单独拖入 |
 | 从应用网格拖出时出现导入浮层或「不支持」提示 | `ImageContent` 的 `dragstart` 是否调 `beginInternalDrag()`；会话开始时是否调了 `claimInternalDrag()`（含没有 `enter`、首个事件是 `over` 的情况） |
 | 虚线框位置偏移 / 落在错的区域 | 多显示器缩放不一致，见坐标契约；确认 `window.devicePixelRatio` 与 Rust 侧取的主显示器 scale factor 是否一致 |
@@ -283,7 +283,8 @@ Rust 侧   physical = client_pt(DIP) × display_get_primary().device_scale_facto
 - `apps/kabegame/src/components/FileDropOverlay.vue` —— 浮层
 - `apps/kabegame/src/views/Albums.vue` —— 画册页热区
 - `apps/kabegame/src/components/common/form/KbPath.vue` —— 路径类变量热区（`block`）
-- `apps/kabegame/src/views/PluginBrowser.vue`、`App.vue` —— 「导入源」按钮、`app-import-plugin` 与 Android 回调接到 `request`
+- `apps/kabegame/src/views/PluginBrowser.vue`、`App.vue` —— 「导入源」按钮（`show`）、`app-import-plugin` 与 Android 回调接到 `request`
+- `apps/kabegame/src/composables/pickPluginPackages.ts` —— 选 `.kgpg` 文件交给导入列表（弹窗里的「选择文件」与 Android 的「导入源」共用）
 - `apps/kabegame/src/utils/dragExport.ts`、`components/image/ImageContent.vue` —— 内部拖拽的起手时刻与认领
 - `src-tauri/kabegame/src/commands/misc.rs` —— `get_file_drop_kinds`
 - `src-tauri/tauri-runtime-kbcef/src/webview.rs` —— `TauriCefDragHandler`

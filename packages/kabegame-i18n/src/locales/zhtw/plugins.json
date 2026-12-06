@@ -86,6 +86,8 @@
   "installLocalConfirmMany": "將安裝 {count} 個本機源，是否繼續？",
   "importList": {
     "title": "匯入源插件",
+    "pickHint": "選擇要匯入的源插件包（.kgpg），也可以直接拖進來",
+    "pickFiles": "選擇檔案",
     "viewDetail": "查看詳情",
     "selectedCount": "已選 {count} / {total}",
     "importCount": "匯入（{count}）",
