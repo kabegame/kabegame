@@ -49,6 +49,7 @@ mod imp {
     use tauri_utils::Theme;
 
     use crate::{webview, window, Cef, CefEventLoopProxy, CefHandle};
+    use crate::titlebar::FrameInsets;
 
     /// runtime 内部使用的 webview 标识。
     ///
@@ -1199,6 +1200,10 @@ mod imp {
             // bootstrap 窗口为 `None`,直接走 CEF 握手;真实窗口为 `Some`,
             // `can_close` 先否决、再异步询问上层,实现与 wry 一致的可拦截语义。
             close_requester: Option<Arc<dyn Fn() + Send + Sync>>,
+            // 应用页自己画的标题栏高度（DIP），只有经 `custom_titlebar` 登记过的窗口有。
+            // Linux 上无边框窗口把它报给 CEF（`titlebar_height`），CEF 据此给窗口换上
+            // 客户端装饰的框架：阴影、圆角、窗口外的缩放带（CEF 补丁 15）。
+            titlebar_height: Option<f32>,
         }
 
         impl ViewDelegate {
@@ -1258,10 +1263,17 @@ mod imp {
                 // 居中(Tauri `center: true`)。在 show 前居中,避免可见跳动。
                 // CEF Views `center_window` 按窗口所在 display 的工作区居中。
                 if self.center {
-                    window.center_window(Some(&cef::Size {
-                        width: self.initial_bounds.width,
-                        height: self.initial_bounds.height,
-                    }));
+                    // 带客户端装饰的窗口，CEF 建窗时已经把 bounds 加上了阴影边距，
+                    // 按当前尺寸居中，别把它改回去。
+                    let size = if self.titlebar_height.is_some() {
+                        window.size()
+                    } else {
+                        cef::Size {
+                            width: self.initial_bounds.width,
+                            height: self.initial_bounds.height,
+                        }
+                    };
+                    window.center_window(Some(&size));
                 }
 
                 if self.initially_visible {
@@ -1302,7 +1314,10 @@ mod imp {
                 new_bounds: Option<&cef::Rect>,
             ) {
                 let Some(bounds) = new_bounds else { return };
+                let mut frame_size = (0, 0);
                 let scale = if let Some(window) = window {
+                    let insets = client_frame_insets(window);
+                    frame_size = (insets.width(), insets.height());
                     // 必须 try_lock:Windows 上 attach/layout 期间 SetWindowPos 会
                     // **同步**派发 WM_WINDOWPOSCHANGED → CEF 立刻回调本函数;此时
                     // `shared` 正被 on_window_created / 主流程持有,同线程重入
@@ -1323,8 +1338,10 @@ mod imp {
                     .lock()
                     .expect("window size constraints mutex poisoned")
                     .scale_factor = scale.max(1.0);
-                let width = (bounds.width.max(0) as f64 * scale).round() as u32;
-                let height = (bounds.height.max(0) as f64 * scale).round() as u32;
+                // `Resized` 给的是客户区：带客户端装饰的窗口，bounds 里还有阴影边距。
+                let (frame_width, frame_height) = frame_size;
+                let width = ((bounds.width - frame_width).max(0) as f64 * scale).round() as u32;
+                let height = ((bounds.height - frame_height).max(0) as f64 * scale).round() as u32;
                 let x = (bounds.x as f64 * scale).round() as i32;
                 let y = (bounds.y as f64 * scale).round() as i32;
                 (self.emitter)(WindowEvent::Resized(PhysicalSize::new(width, height)));
@@ -1404,6 +1421,22 @@ mod imp {
                 RuntimeStyle::ALLOY
             }
 
+            // 只在 Linux 上报：macOS 上这个回调另有含义（改系统标题栏的高度）。
+            #[cfg(target_os = "linux")]
+            fn titlebar_height(
+                &self,
+                _window: Option<&mut cef::Window>,
+                titlebar_height: Option<&mut f32>,
+            ) -> ::std::os::raw::c_int {
+                match (self.frameless, self.titlebar_height, titlebar_height) {
+                    (true, Some(height), Some(out)) => {
+                        *out = height;
+                        1
+                    }
+                    _ => 0,
+                }
+            }
+
             // CEF Views 默认不设置 X11 WM_CLASS / Wayland app_id,窗口会以
             // “无类名”状态 map,桌面环境无法关联 `.desktop`。返回 1 表示采用。
             #[cfg(target_os = "linux")]
@@ -1452,6 +1485,23 @@ mod imp {
             Some(host) => host.try_close_browser(),
             None => 1,
         }
+    }
+
+    /// 窗口此刻的客户端装饰边距，见 [`FrameInsets`]。
+    #[cfg(target_os = "linux")]
+    fn client_frame_insets(window: &cef::Window) -> FrameInsets {
+        let bounds = window.bounds();
+        let client = window.client_area_bounds_in_screen();
+        FrameInsets::between(
+            [bounds.x, bounds.y, bounds.width, bounds.height],
+            [client.x, client.y, client.width, client.height],
+        )
+    }
+
+    // Windows / macOS 的窗口没有客户端装饰；`inner_size` 等沿用窗口 bounds。
+    #[cfg(not(target_os = "linux"))]
+    fn client_frame_insets(_window: &cef::Window) -> FrameInsets {
+        FrameInsets::default()
     }
 
     fn attach_windowed_browser_views(shared: &mut WindowedWindowShared, window: &cef::Window) {
@@ -1685,6 +1735,8 @@ mod imp {
                         // bootstrap 窗口不在注册表里,关闭时直接停泵退出。
                         true,
                         // bootstrap 无需询问上层,close_requester = None。
+                        None,
+                        // bootstrap 窗口没有自绘标题栏。
                         None,
                     );
                 let window = window_create_top_level(Some(&mut window_delegate));
@@ -2617,6 +2669,7 @@ mod imp {
                 false,
                 // 真实 Tauri 窗口:关闭时先发 CloseRequested 询问上层。
                 Some(close_requester),
+                crate::titlebar::height(&label),
             );
             let window = window_create_top_level(Some(&mut delegate)).ok_or_else(|| {
                 tracing::warn!("CEF failed to create a top-level Views window");
@@ -3319,11 +3372,18 @@ mod imp {
                         .flatten()
                         .unwrap_or(1.0),
                 ),
+                // inner 是客户区，outer 是窗口 bounds；只有带客户端装饰的窗口两者不同
+                // （差出来的是阴影边距，见 `FrameInsets`）。
                 WindowGetterKind::InnerPosition | WindowGetterKind::OuterPosition => Box::new(
                     window
                         .with_cef_window(|w| {
                             let p = w.position();
-                            PhysicalPosition::new(p.x, p.y)
+                            let insets = if matches!(kind, WindowGetterKind::InnerPosition) {
+                                client_frame_insets(w)
+                            } else {
+                                FrameInsets::default()
+                            };
+                            PhysicalPosition::new(p.x + insets.left, p.y + insets.top)
                         })
                         .or(window.position)
                         .unwrap_or(PhysicalPosition::new(0, 0)),
@@ -3332,7 +3392,15 @@ mod imp {
                     window
                         .with_cef_window(|w| {
                             let s = w.size();
-                            PhysicalSize::new(s.width.max(0) as u32, s.height.max(0) as u32)
+                            let insets = if matches!(kind, WindowGetterKind::InnerSize) {
+                                client_frame_insets(w)
+                            } else {
+                                FrameInsets::default()
+                            };
+                            PhysicalSize::new(
+                                (s.width - insets.width()).max(0) as u32,
+                                (s.height - insets.height()).max(0) as u32,
+                            )
                         })
                         .unwrap_or(window.size),
                 ),
@@ -4045,11 +4113,13 @@ mod imp {
             WindowSet::Size(v) => {
                 let size = runtime_size_to_physical(v);
                 if let Some(ref cef_window) = cef_window {
+                    // Tauri 的 `set_size` 设的是客户区，窗口 bounds 还要加上阴影边距。
+                    let insets = client_frame_insets(cef_window);
                     cef_window.set_bounds(Some(&cef::Rect {
                         x: window.position.map(|p| p.x).unwrap_or(0),
                         y: window.position.map(|p| p.y).unwrap_or(0),
-                        width: size.width as i32,
-                        height: size.height as i32,
+                        width: size.width as i32 + insets.width(),
+                        height: size.height as i32 + insets.height(),
                     }));
                 }
                 window.size = size;
@@ -4095,11 +4165,11 @@ mod imp {
             WindowSet::Position(v) => {
                 let position = runtime_position_to_physical(v);
                 if let Some(ref cef_window) = cef_window {
-                    cef_window.set_bounds(Some(&cef::Rect {
+                    // 只挪位置，尺寸保持窗口当前的 bounds：`window.size` 记的是 `set_size` 给的客户区尺寸，
+                    // 带客户端装饰的窗口 bounds 比它大一圈阴影边距，拿它设 bounds 会把窗口缩小。
+                    cef_window.set_position(Some(&cef::Point {
                         x: position.x,
                         y: position.y,
-                        width: window.size.width as i32,
-                        height: window.size.height as i32,
                     }));
                 }
                 window.position = Some(position);

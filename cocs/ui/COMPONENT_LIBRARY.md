@@ -234,9 +234,13 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
     连页面名也没有时（启动页、没有 `meta.title` 的路由）显示 `Kabegame`。路径是完整的 `images://gallery/…`（不含分页尾），等宽字体，协议前缀
     与斜杠用浅色，从头显示；放不下时在胶囊里横向滚动（竖向滚轮换成横向，也可以拖滚动条），右端有一段渐隐、滚到底后消失，文字可以选中。
     复制按钮复制完整路径（与滚动位置无关，走 `utils/imageLabels.ts` 的 `writeClipboardText`），图标变对勾 1.2 s。
-  - **右**：最小化 / 最大化 / 关闭。
+  - **右**：窗口按钮（最小化 / 最大化 / 关闭）。它们一般是**系统画的**：CEF 的窗口框架把 Chromium 自己的按钮叠在这一行上面
+    （CEF 补丁 15），页面只留出位置，不画、也不处理点击。按钮在哪一边、有几个跟桌面的设置（GNOME / KDE 的按钮布局），所以也可能
+    在左边：那时左上角归按钮，logo 回到侧栏顶部（`App.vue` 的 `showSidebarLogo`），图片名排在按钮后面。没有这套的运行环境
+    （旧的 libcef）里页面自己画三个按钮，贴右边。
   - 挤的时候先截图片名，再让路径滚动；页面名、复制按钮、logo、窗口按钮不截。中间一栏的宽度上限按标题栏自身的宽度算
-    （`container-type: inline-size` + `max-w-[min(58cqw,720px)]`），左栏至少 64 px、右栏至少放得下三个按钮。
+    （`container-type: inline-size` + `max-w-[min(58cqw,720px)]`），左右两栏的最小宽度按里面固定的东西算（组件里的 `columns`：
+    左栏是左边的原生按钮 + logo，右栏是右边的原生按钮，或页面自己画的三个按钮）。
   - 主体名（画册名、任务名、插件名）不在标题栏里显示，只在系统窗口标题里。
 - 标题栏的内容读 `useWindowTitle.ts` 的三个只读值：`windowPreviewName`（预览弹窗登记的 `preview` 段）、`windowPageName`
   （`useWindowTitleSync` 的页面名）、`windowViewBody`（视图路径）。组件里不按页面分支算路径，也没有 props。
@@ -268,8 +272,19 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - 视图路径的滚动条是全应用统一滚动条的一个例外：3 px 高，只在放不下时出现。做法是在这个元素上把 `scrollbar-width` 与 `scrollbar-color`
   设回 `auto`，再写 `::-webkit-scrollbar`（UnoCSS 的 `[&::-webkit-scrollbar]:h-[3px]` 等，拇指颜色仍取 `--kb-scrollbar-thumb`）——两个属性
   都是 `auto` 时 `::-webkit-scrollbar` 才生效。标准属性最细只有 `thin`，画不出 3 px，这是用它的理由；别处不要照做。
-- 窗口状态（最大化 / 全屏 / 激活）由 `useWindowFrameState()` 给，全窗口一份、跟随窗口的 Resized / Focused 事件：最大化按钮据此换图标，
-  失去焦点时左、中、右三块内容降到 60%；未最大化时沿窗口四边画 1 px 边线（无边框窗口没有系统边框和阴影）；全屏时标题栏与边线都不画。
+- 窗口状态（最大化 / 全屏 / 激活 / 有没有圆角）由 `useWindowFrameState()` 给，全窗口一份、跟随窗口的 Resized / Focused 事件：最大化按钮据此换图标，
+  失去焦点时左、中、右三块内容降到 60%；未最大化时沿窗口四边画 1 px 边线（无边框窗口没有系统边框）；全屏时标题栏与边线都不画。
+- **原生窗口按钮的占位**读 `useWindowFrameState()` 的 `nativeControls` / `controlsLeft` / `controlsRight`：来源是标准的 Window Controls Overlay
+  接口（`navigator.windowControlsOverlay.getTitlebarAreaRect()` 给按钮没占的那一段，`geometrychange` 事件在桌面改了按钮布局、进出全屏时触发；
+  换算在 `utils/windowFrame.ts` 的 `windowControlInsets`），样式里也可以直接用 `env(titlebar-area-x)` 等。`nativeControls` 见到过一次就一直为真
+  （全屏时接口报「不可见」，那时本来也不画标题栏）。往标题栏两端放东西时让开这两个宽度；原生按钮的命中优先于拖动区，按钮下面不用写 `app-no-drag`。
+  原生按钮的图标取与标题栏底色反差大的颜色：`WindowTitleBar` 把这一行实际的底色写进 `<meta name="theme-color">`（`cssColorToHex`），
+  `<html>` 的行内样式变了（换颜色主题）或 `<head>` 里加进了样式表就重写；挂载时样式可能还没生效、读到的是透明色，那时每 200 ms 重读一次直到读到
+  （没报上去的话，原生按钮按系统的深浅色取图标颜色，深色系统上是浅色图标配浅色标题栏）。别处不要再写这个 meta。
+- **圆角和阴影不是页面画的**：由 CEF 的窗口框架给（CEF 补丁 15，见 runtime 说明「窗口框架」），网页内容被它按 8 px 圆角裁掉，页面不用
+  给根元素写 `border-radius`，也不要自己画阴影。页面只做一件事：让那条 1 px 窗口边线跟着弯，半径 `WINDOW_CORNER_RADIUS`（`utils/windowFrame.ts`，
+  与 Chromium 的值成对）。什么时候有圆角读 `useWindowFrameState().rounded`：窗口的 `outerSize` 比 `innerSize` 大（差出来的是阴影边距）就是有；
+  最大化、全屏、平铺（贴边半屏）、没有混成器时两者相等，窗口是直角。贴着窗口四个角放的东西会被圆角裁掉最多 8 px 的一个小角，不要把要点的东西放在角尖上。
 - 标题栏只依赖 Tauri 窗口 API、全局 i18n 实例（`i18n.global.t`，文案键 `window.*`）与 `useWindowTitle.ts` 的模块级状态，不用 pinia：
   启动页不安装 i18n 也能挂，那时三个只读值都是空的，左边是 logo、中间只有 `Kabegame`。
 

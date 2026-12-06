@@ -20,6 +20,9 @@ vi.mock("@tauri-apps/api/window", () => ({
     isMaximized: async () => false,
     isFullscreen: async () => false,
     isFocused: async () => true,
+    // 没有阴影边距（两者相等）= 没有圆角
+    innerSize: async () => ({ width: 1200, height: 800 }),
+    outerSize: async () => ({ width: 1200, height: 800 }),
     onResized: async () => () => {},
     onFocusChanged: async (listener: (event: { payload: boolean }) => void) => {
       focusListeners.push(listener);

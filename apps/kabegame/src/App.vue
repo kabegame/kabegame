@@ -37,8 +37,9 @@
     <div class="app-body">
       <!-- 非紧凑布局：侧边栏 + 主内容 -->
       <aside v-if="!uiStore.isCompact" class="app-sidebar">
-        <!-- 画了标题栏时 logo 在标题栏左上角，这里不重复；没有标题栏的平台与窗口、窗口全屏时仍在侧栏顶部 -->
-        <div v-if="!showTitleBar" class="flex h-16 flex-none items-center justify-center">
+        <!-- 画了标题栏时 logo 在标题栏左上角，这里不重复；没有标题栏的平台与窗口、窗口全屏时仍在侧栏顶部。
+             窗口按钮在左边的桌面上，标题栏左上角是按钮，logo 也放回这里 -->
+        <div v-if="showSidebarLogo" class="flex h-16 flex-none items-center justify-center">
           <img :src="appLogoUrl" alt="Logo" class="size-9 object-contain" title="Kabegame" draggable="false" />
         </div>
         <nav class="sidebar-nav flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-1">
@@ -318,6 +319,7 @@ useWindowTitleSync(() => (typeof route.meta.title === "string" ? t(route.meta.ti
 // 自绘标题栏：全屏时不画，浮层与布局的让位（--kb-titlebar-h）跟着归零
 const windowFrame = useWindowFrameState();
 const showTitleBar = computed(() => HAS_CUSTOM_TITLEBAR && !windowFrame.fullscreen);
+const showSidebarLogo = computed(() => !showTitleBar.value || windowFrame.controlsLeft > 0);
 watch(
   () => windowFrame.fullscreen,
   (fullscreen) => applyTitlebarVars(fullscreen),

@@ -4,18 +4,29 @@
        pointer-events-auto：Reka 的模态层打开时给 <body> 设 pointer-events: none，层外的元素要自己写 auto 才点得到。
        data-kb-persistent：点它不算「点了层外面」（layer.ts 的 keepOpenOnToast），点窗口按钮、复制按钮时不关对话框 -->
   <!-- 三栏：左右两栏等宽（1fr），中间一栏相对整个窗口居中；左栏至少放得下 logo、右栏至少放得下窗口按钮。
-       container-type：中间一栏的宽度上限按标题栏自身的宽度算（cqw） -->
+       container-type：中间一栏的宽度上限按标题栏自身的宽度算（cqw）。
+       窗口按钮一般是系统画的（CEF 的窗口框架把它叠在这一行上面，见 useWindowFrameState 的 nativeControls）：
+       页面只在两端给它留出位置（controlsLeft / controlsRight），不画自己的；按钮在左边时 logo 让给它、回到侧栏 -->
   <header
+    ref="barEl"
     data-kb-persistent
-    class="window-titlebar app-drag pointer-events-auto relative z-[2000000000] box-border grid grid-cols-[minmax(64px,1fr)_auto_minmax(138px,1fr)] flex-none select-none items-center border-0 border-b border-solid border-kb-line bg-kb-bg-titlebar text-[12.5px] text-kb-fg [container-type:inline-size]"
-    :style="{ height: `${TITLEBAR_HEIGHT}px` }"
+    class="window-titlebar app-drag pointer-events-auto relative z-[2000000000] box-border grid flex-none select-none items-center border-0 border-b border-solid border-kb-line bg-kb-bg-titlebar text-[12.5px] text-kb-fg [container-type:inline-size]"
+    :style="{ height: `${TITLEBAR_HEIGHT}px`, gridTemplateColumns: columns }"
   >
     <!-- 左：logo 占一个与侧栏同宽（64px）的格子并居中；预览打开时右边是图片名，放不下截尾 -->
-    <div class="h-full min-w-0 flex items-center transition-opacity duration-150" :class="dim">
-      <span class="grid w-16 flex-none place-items-center">
+    <div
+      class="h-full min-w-0 flex items-center transition-opacity duration-150"
+      :class="dim"
+      :style="{ paddingLeft: `${frame.controlsLeft}px` }"
+    >
+      <span v-if="showLogo" class="grid w-16 flex-none place-items-center">
         <img :src="appLogoUrl" alt="" class="block size-[22px] object-contain" draggable="false" />
       </span>
-      <span v-if="imageName" class="min-w-0 flex items-center gap-1.5 pr-3 text-[var(--kb-fg-regular)]">
+      <span
+        v-if="imageName"
+        class="min-w-0 flex items-center gap-1.5 pr-3 text-[var(--kb-fg-regular)]"
+        :class="showLogo ? '' : 'pl-3'"
+      >
         <ImageIcon :size="14" :stroke-width="1.6" class="flex-none text-kb-fg-subtle" />
         <span class="truncate">{{ imageName }}</span>
       </span>
@@ -64,8 +75,10 @@
         </button>
       </template>
     </div>
-    <!-- 右：窗口按钮，贴右边 -->
-    <div class="app-no-drag h-full flex flex-none justify-self-end transition-opacity duration-150" :class="dim">
+    <!-- 右：系统画窗口按钮时这一栏是空的，只占住按钮的位置（栏宽见 columns） -->
+    <div v-if="frame.nativeControls" aria-hidden="true" />
+    <!-- 右：没有原生按钮的运行环境里页面自己画，贴右边 -->
+    <div v-else class="app-no-drag h-full flex flex-none justify-self-end transition-opacity duration-150" :class="dim">
       <button
         type="button"
         tabindex="-1"
@@ -106,13 +119,15 @@
       </button>
     </div>
   </header>
-  <!-- 无边框窗口没有系统边框，也没有阴影：未最大化时沿窗口四边画 1px 线（盖在内容之上，不占布局、不收鼠标）。
+  <!-- 无边框窗口没有系统边框：未最大化时沿窗口四边画 1px 线（盖在内容之上，不占布局、不收鼠标）。
+       窗口有圆角时（圆角和阴影由 CEF 的窗口框架给，见 useWindowFrameState 的 rounded）边线跟着弯。
        全屏时标题栏整个不渲染，边线随之没有。挂到 body：放在 header 里会继承拖动区，整个窗口都变成可拖 -->
   <Teleport to="body">
     <div
       v-if="!frame.maximized"
       aria-hidden="true"
       class="window-border pointer-events-none fixed inset-0 z-[2000000000] box-border border border-solid border-kb-line"
+      :style="frame.rounded ? { borderRadius: `${WINDOW_CORNER_RADIUS}px` } : undefined"
     />
   </Teleport>
 </template>
@@ -126,7 +141,7 @@
  * 内容读 `useWindowTitle.ts` 的三个只读值，这里不按页面分支算路径。只依赖 Tauri 窗口 API 与全局 i18n 实例，
  * 不用 pinia，也不要求宿主 app 安装了 vue-i18n：启动页（Init app）与主界面都挂它，启动页上三个值都是空的，中间只有应用名。
  */
-import { computed, nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useResizeObserver } from "@vueuse/core";
 import { Check, Copy, ImageIcon, Minus, Square, X } from "@lucide/vue";
@@ -137,7 +152,7 @@ import { APP_NAME, windowPageName, windowPreviewName, windowViewBody } from "@/c
 import { writeClipboardText } from "@/utils/imageLabels";
 import { logger } from "@/utils/logger";
 import { viewRotationPath } from "@/utils/wallpaperRotationPath";
-import { TITLEBAR_HEIGHT } from "@/utils/windowFrame";
+import { cssColorToHex, TITLEBAR_HEIGHT, WINDOW_CORNER_RADIUS } from "@/utils/windowFrame";
 import { viewPathTokens } from "./viewPathTokens";
 
 const win = getCurrentWindow();
@@ -147,6 +162,54 @@ const t = (key: string) => i18n.global.t(key);
 
 // 窗口失去焦点时内容降到 60%
 const dim = computed(() => (frame.focused ? "" : "opacity-60"));
+
+// 窗口按钮在左边时，左上角归按钮，logo 回侧栏（App.vue 的 showSidebarLogo）
+const showLogo = computed(() => frame.controlsLeft === 0);
+// 左右两栏等宽，中间一栏才相对整个窗口居中；最小宽度要放得下这一栏里固定的东西：
+// 左栏是原生按钮（在左边时）+ logo，右栏是原生按钮，或页面自己画的三个按钮（3 × 46）
+const columns = computed(() => {
+  const left = frame.controlsLeft + (showLogo.value ? 64 : 0);
+  const right = frame.nativeControls ? frame.controlsRight : 138;
+  return `minmax(${left}px,1fr) auto minmax(${right}px,1fr)`;
+});
+
+// 原生窗口按钮的图标取与标题栏底色反差大的颜色（深色底用浅色图标）。它读页面的 theme-color，
+// 所以把这一行实际的底色报上去；颜色主题写在 <html> 的行内样式上，变了就重报。
+const barEl = ref<HTMLElement | null>(null);
+let themeObserver: MutationObserver | undefined;
+let themeRetry: ReturnType<typeof setTimeout> | undefined;
+// 启动时组件可能先于样式表生效挂载，那一刻读到的底色是透明的：读不到就隔一会儿再读，直到读到为止
+// （不重试的话原生按钮会一直按系统的深浅色取图标颜色，深色系统上就是浅色图标配浅色标题栏）
+const THEME_RETRY_MS = 200;
+const THEME_RETRY_LIMIT = 150;
+function syncThemeColor(attempt = 0): void {
+  clearTimeout(themeRetry);
+  const el = barEl.value;
+  if (!el) return;
+  const color = cssColorToHex(getComputedStyle(el).backgroundColor);
+  if (!color) {
+    if (attempt < THEME_RETRY_LIMIT) themeRetry = setTimeout(() => syncThemeColor(attempt + 1), THEME_RETRY_MS);
+    return;
+  }
+  let meta = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.appendChild(meta);
+  }
+  if (meta.content !== color) meta.content = color;
+}
+onMounted(() => {
+  syncThemeColor();
+  // 颜色主题写在 <html> 的行内样式上；样式表是后加进 <head> 的（dev 下逐个注入），加进来后底色也可能变
+  themeObserver = new MutationObserver(() => syncThemeColor());
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+  themeObserver.observe(document.head, { childList: true });
+});
+onUnmounted(() => {
+  themeObserver?.disconnect();
+  clearTimeout(themeRetry);
+});
 
 const imageName = windowPreviewName;
 const pageName = computed(() => windowPageName.value || APP_NAME);

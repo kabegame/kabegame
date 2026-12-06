@@ -1,0 +1,793 @@
+diff --git a/libcef/browser/views/window_impl.cc b/libcef/browser/views/window_impl.cc
+index 008b42056e390d872c464f047f216aca21097a74..4f389debf5021efba80e8bb47e3503a31d5d1f29 100644
+--- a/libcef/browser/views/window_impl.cc
++++ b/libcef/browser/views/window_impl.cc
+@@ -481,6 +481,11 @@ bool CefWindowImpl::IsDrawn() {
+ void CefWindowImpl::SetBackgroundColor(cef_color_t color) {
+   CEF_REQUIRE_VALID_RETURN_VOID();
+   ParentClass::SetBackgroundColor(color);
++  // kabegame: the compositor background of a window with a client frame stays
++  // transparent; it shows through around the rounded corners and the shadow.
++  if (root_view() && root_view()->UsesClientFrame()) {
++    return;
++  }
+   if (widget_ && widget_->GetCompositor()) {
+     widget_->GetCompositor()->SetBackgroundColor(color);
+   }
+diff --git a/libcef/browser/views/window_view.cc b/libcef/browser/views/window_view.cc
+index 96c352839c46014d594a88154967ce83865021ff..317ccd23d5912457f827144c8028a28ef105ab69 100644
+--- a/libcef/browser/views/window_view.cc
++++ b/libcef/browser/views/window_view.cc
+@@ -4,8 +4,10 @@
+ 
+ #include "cef/libcef/browser/views/window_view.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <ranges>
++#include <utility>
+ 
+ #include "base/memory/raw_ptr.h"
+ 
+@@ -34,6 +36,26 @@
+ #include "ui/gfx/x/atom_cache.h"
+ #include "ui/linux/linux_ui_delegate.h"
+ #endif
++// kabegame: client frame (see ClientFrameViewLinux).
++#include "base/numerics/safe_conversions.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "third_party/skia/include/core/SkPath.h"
++#include "third_party/skia/include/core/SkRRect.h"
++#include "ui/aura/window_tree_host_platform.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
++#include "ui/compositor/layer.h"
++#include "ui/gfx/geometry/rounded_corners_f.h"
++#include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/platform_window/platform_window.h"
++#include "ui/views/controls/native/native_view_host.h"
++#include "ui/views/controls/webview/webview.h"
++#include "ui/views/view_utils.h"
++#include "ui/views/window/frame_buttons.h"
++#include "ui/views/window/frame_caption_button.h"
++#include "ui/views/window/frame_view_layout_linux.h"
++#include "ui/views/window/frame_view_linux.h"
+ #endif
+ 
+ #if BUILDFLAG(IS_OZONE)
+@@ -310,6 +332,407 @@ class CaptionlessFrameView : public views::FrameView {
+ BEGIN_METADATA(CaptionlessFrameView)
+ END_METADATA
+ 
++#if BUILDFLAG(IS_LINUX)
++
++// kabegame: frame layout for ClientFrameViewLinux. The title bar is drawn by
++// the client, so the client view covers everything inside the frame border;
++// the caption buttons are laid out on top of it, in a top area as high as the
++// client's title bar.
++class ClientFrameLayoutLinux : public views::FrameViewLayoutLinux {
++ public:
++  explicit ClientFrameLayoutLinux(int titlebar_height)
++      : titlebar_height_(titlebar_height) {}
++
++  ClientFrameLayoutLinux(const ClientFrameLayoutLinux&) = delete;
++  ClientFrameLayoutLinux& operator=(const ClientFrameLayoutLinux&) = delete;
++
++  // The frame border only exists to hold the shadow and the resize band around
++  // the window. Without a client-drawn shadow (no compositing, or a window
++  // manager that doesn't support frame extents) and while tiled there is no
++  // border at all: the window is a plain rectangle that is resized from a band
++  // inside its edges, like CaptionlessFrameView. Chromium keeps an invisible
++  // 10 DIP border in those cases instead. Dropping it gives one invariant,
++  // "non-empty border <=> shadow and rounded corners", which the client can
++  // observe as the difference between CefWindow::GetBounds() and
++  // CefWindow::GetClientAreaBoundsInScreen().
++  gfx::Insets GetRestoredFrameBorderInsets() const override {
++    if (!supports_client_frame_shadow() || tiled()) {
++      return gfx::Insets();
++    }
++    return views::FrameViewLayoutLinux::GetRestoredFrameBorderInsets();
++  }
++
++  // LayoutManager:
++  void Layout(views::View* host) override {
++    if (!ShouldShowTitlebarAndBorder()) {
++      // Fullscreen. The client draws no title bar then, so there are no
++      // caption buttons either; the base class would leave them where they
++      // were.
++      HideButton(views::FrameButton::kMinimize);
++      HideButton(views::FrameButton::kMaximize);
++      HideButton(views::FrameButton::kClose);
++      minimum_titlebar_x_ = 0;
++      maximum_titlebar_x_ = 0;
++    }
++    views::FrameViewLayoutLinux::Layout(host);
++  }
++
++  // The top area is the client's title bar: the caption buttons are centered
++  // in it. The client view starts above it, at the frame border, and renders
++  // behind the buttons.
++  int GetTopAreaHeight() const override {
++    if (!ShouldShowTitlebarAndBorder()) {
++      return 0;
++    }
++    return GetFrameBorderInsets().top() + titlebar_height_;
++  }
++
++  int GetClientTopOffset() const override {
++    return GetFrameBorderInsets().top();
++  }
++
++  // The part of the client's title bar that isn't covered by caption buttons,
++  // in frame view coordinates. Empty when there is no title bar.
++  gfx::Rect GetTitlebarContentBounds() const {
++    if (!ShouldShowTitlebarAndBorder()) {
++      return gfx::Rect();
++    }
++    const gfx::Insets insets = GetFrameBorderInsets();
++    const int left = std::max(minimum_titlebar_x_, insets.left());
++    const int right =
++        std::min(maximum_titlebar_x_, view()->width() - insets.right());
++    return gfx::Rect(left, insets.top(), std::max(0, right - left),
++                     titlebar_height_);
++  }
++
++  // Chromium rounds the top corners only: below its title bar the client view
++  // is a rectangle. Here the client draws the whole window, so mirror the top
++  // radius to the bottom corners.
++  gfx::RoundedCornersF GetCornerRadii() const override {
++    return gfx::RoundedCornersF(
++        views::FrameViewLayoutLinux::GetCornerRadii().upper_left());
++  }
++
++ protected:
++  // A little room between the buttons and the window edge.
++  gfx::Insets GetTopAreaSpacing() const override {
++    return gfx::Insets::VH(0, kCaptionButtonEdgeSpacing);
++  }
++
++  void LayoutTitlebar() override {}
++
++ private:
++  static constexpr int kCaptionButtonEdgeSpacing = 4;
++
++  const int titlebar_height_;
++};
++
++// kabegame: frame for a frameless window whose title bar is drawn by the
++// client (CefWindowDelegate::GetTitlebarHeight() returns true). Derives from
++// Chromium's client-side-decorated frame so that DesktopWindowTreeHostLinux,
++// which only does these things for a FrameViewLinux, provides what a window
++// manager would otherwise: the shadow, a resize band outside of the window,
++// the frame extents / window geometry hint, input and opaque regions, and
++// tiled state handling. Draws no title bar; the caption is the draggable
++// region, like CaptionlessFrameView. The caption buttons are Chromium's own
++// (FrameViewLinux: FrameCaptionButton, ordered by the desktop's button layout
++// setting), on top of the client's title bar, the way an installed web app
++// with Window Controls Overlay gets them: CefWindowView reports the area they
++// leave free to the page through that web API.
++class ClientFrameViewLinux : public views::FrameViewLinux {
++  METADATA_HEADER(ClientFrameViewLinux, views::FrameViewLinux)
++
++ public:
++  ClientFrameViewLinux(views::Widget* widget,
++                       base::WeakPtr<CefWindowView> view,
++                       int titlebar_height)
++      : ClientFrameViewLinux(widget,
++                             std::move(view),
++                             new ClientFrameLayoutLinux(titlebar_height)) {}
++
++  ClientFrameViewLinux(const ClientFrameViewLinux&) = delete;
++  ClientFrameViewLinux& operator=(const ClientFrameViewLinux&) = delete;
++
++  // Corner radii of the window in its current state. Empty when there is no
++  // frame border (maximized, fullscreen, tiled, or no client-drawn shadow).
++  gfx::RoundedCornersF GetWindowCornerRadii() const {
++    return GetFrameBorderInsets().IsEmpty() ? gfx::RoundedCornersF()
++                                            : GetCornerRadii();
++  }
++
++  // See ClientFrameLayoutLinux::GetTitlebarContentBounds().
++  gfx::Rect GetTitlebarContentBounds() const {
++    return client_layout_->GetTitlebarContentBounds();
++  }
++
++  // The visible caption button at |point|, as a hit-test code, or HTNOWHERE.
++  int CaptionButtonHitTest(const gfx::Point& point) {
++    using Type = ui::NavButtonProvider::FrameButtonDisplayType;
++    const std::pair<Type, int> kButtons[] = {
++        {Type::kClose, HTCLOSE},
++        {Type::kRestore, HTMAXBUTTON},
++        {Type::kMaximize, HTMAXBUTTON},
++        {Type::kMinimize, HTMINBUTTON},
++    };
++    for (const auto& [type, code] : kButtons) {
++      views::Button* button = GetButtonFromType(type);
++      if (button && button->GetVisible() &&
++          button->GetMirroredBounds().Contains(point)) {
++        return code;
++      }
++    }
++    return HTNOWHERE;
++  }
++
++  int NonClientHitTest(const gfx::Point& point) override {
++    views::Widget* widget = frame_widget();
++    if (widget->IsFullscreen()) {
++      return HTCLIENT;
++    }
++
++    // Sanity check.
++    if (!bounds().Contains(point)) {
++      return HTNOWHERE;
++    }
++
++    // The visible window. With a frame border the resize band is the border
++    // (the input region limits it to FrameViewLayoutLinux::kResizeBorder
++    // around the window) and the client area reaches the window edges.
++    // Without one the band overlaps the contents, as in CaptionlessFrameView.
++    const gfx::Insets border = GetFrameBorderInsets();
++    gfx::Rect window_rect = GetLocalBounds();
++    window_rect.Inset(border);
++    gfx::Rect client_rect = window_rect;
++    if (border.IsEmpty() && !widget->IsMaximized()) {
++      client_rect.Inset(kResizeBorderThickness);
++    }
++
++    bool in_frame = !client_rect.Contains(point);
++    if (!in_frame && !border.IsEmpty()) {
++      // The area cut off by a rounded corner belongs to the frame.
++      in_frame = !GetRestoredClipRegion().contains(
++          SkRect::MakeXYWH(point.x(), point.y(), 1, 1));
++    }
++
++    if (in_frame) {
++      const bool can_resize = widget->widget_delegate()
++                                  ? widget->widget_delegate()->CanResize()
++                                  : false;
++      if (!can_resize) {
++        return HTBORDER;
++      }
++
++      const bool near_left =
++          point.x() < window_rect.x() + kResizeAreaCornerSize;
++      const bool near_right =
++          point.x() >= window_rect.right() - kResizeAreaCornerSize;
++      const bool near_top = point.y() < window_rect.y() + kResizeAreaCornerSize;
++      const bool near_bottom =
++          point.y() >= window_rect.bottom() - kResizeAreaCornerSize;
++      if (near_top && near_left) {
++        return HTTOPLEFT;
++      }
++      if (near_top && near_right) {
++        return HTTOPRIGHT;
++      }
++      if (near_bottom && near_left) {
++        return HTBOTTOMLEFT;
++      }
++      if (near_bottom && near_right) {
++        return HTBOTTOMRIGHT;
++      }
++      if (point.y() < client_rect.y()) {
++        return HTTOP;
++      }
++      if (point.y() >= client_rect.bottom()) {
++        return HTBOTTOM;
++      }
++      return point.x() < client_rect.x() ? HTLEFT : HTRIGHT;
++    }
++
++    // The caption buttons are on top of the client's title bar.
++    const int button_component = CaptionButtonHitTest(point);
++    if (button_component != HTNOWHERE) {
++      return button_component;
++    }
++
++    // Test for mouse clicks that fall within the draggable region. It is in
++    // window coordinates as CEF defines them (view_util::ConvertPointToWindow),
++    // which are relative to the client area, not to the Widget.
++    SkRegion* draggable_region = view_ ? view_->draggable_region() : nullptr;
++    const gfx::Point client_point =
++        point - GetBoundsForClientView().OffsetFromOrigin();
++    if (draggable_region &&
++        draggable_region->contains(client_point.x(), client_point.y())) {
++      return HTCAPTION;
++    }
++
++    int client_component = widget->client_view()->NonClientHitTest(point);
++    if (client_component != HTNOWHERE) {
++      return client_component;
++    }
++
++    // Caption is a safe default.
++    return HTCAPTION;
++  }
++
++  bool HasWindowTitle() const override { return false; }
++
++  void OnPaint(gfx::Canvas* canvas) override {
++    UpdateButtonColors();
++    // Only the shadow and the outline around the restored window. Everything
++    // inside is covered by the client view.
++    if (!GetFrameBorderInsets().IsEmpty()) {
++      PaintRestoredFrameBorder(canvas);
++    }
++  }
++
++  void Layout(views::View::PassKey) override {
++    LayoutSuperclass<views::FrameViewLinux>(this);
++    // The frame border or the caption buttons may have changed without the
++    // client view being resized.
++    if (view_) {
++      view_->UpdateClientFrame();
++    }
++  }
++
++ protected:
++  void CreateCaptionButtons() override {
++    views::FrameViewLinux::CreateCaptionButtons();
++    // The web contents are composited above everything this view paints. Give
++    // the buttons their own layers; those are stacked above the client view's
++    // (FrameView::GetChildrenInZOrder()).
++    for (views::Button* button :
++         {minimize_button_.get(), maximize_button_.get(), restore_button_.get(),
++          close_button_.get()}) {
++      if (button) {
++        button->SetPaintToLayer();
++        button->layer()->SetFillsBoundsOpaquely(false);
++      }
++    }
++  }
++
++  void PaintTitlebar(gfx::Canvas* canvas) override {}
++
++  // The buttons pick the icon color that contrasts with the color behind them.
++  // That is the client's title bar: use the page's theme color
++  // (<meta name="theme-color">), as an installed web app's frame does, and
++  // only fall back to the native frame color.
++  void UpdateButtonColors() override {
++    const auto* color_provider = GetColorProvider();
++    if (!color_provider) {
++      return;
++    }
++    const bool active = ShouldPaintAsActive();
++    SkColor color = color_provider->GetColor(active ? ui::kColorFrameActive
++                                                    : ui::kColorFrameInactive);
++    if (view_) {
++      if (const auto theme_color = view_->GetClientFrameThemeColor()) {
++        color = SkColorSetA(*theme_color, SK_AlphaOPAQUE);
++      }
++    }
++    for (views::Button* button :
++         {minimize_button_.get(), maximize_button_.get(), restore_button_.get(),
++          close_button_.get()}) {
++      if (button) {
++        auto* caption_button = static_cast<views::FrameCaptionButton*>(button);
++        caption_button->SetBackgroundColor(color);
++        caption_button->SetPaintAsActive(active);
++      }
++    }
++  }
++
++ private:
++  ClientFrameViewLinux(views::Widget* widget,
++                       base::WeakPtr<CefWindowView> view,
++                       ClientFrameLayoutLinux* layout)
++      : views::FrameViewLinux(widget, layout),
++        view_(std::move(view)),
++        client_layout_(layout) {}
++
++  const base::WeakPtr<CefWindowView> view_;
++  // Owned by View, as its layout manager.
++  const raw_ptr<ClientFrameLayoutLinux> client_layout_;
++};
++
++BEGIN_METADATA(ClientFrameViewLinux)
++END_METADATA
++
++// True if the frame can draw its own shadow: the window has an alpha channel
++// and the window manager can be told which part of it is the frame border.
++// Same condition as DesktopWindowTreeHostLinux::CreateFrameView().
++bool SupportsClientFrameShadow(views::Widget* widget) {
++  if (!views::Widget::IsWindowCompositingSupported()) {
++    return false;
++  }
++  aura::Window* window = widget->GetNativeWindow();
++  aura::WindowTreeHost* host = window ? window->GetHost() : nullptr;
++  if (!host) {
++    return false;
++  }
++  // A top-level Widget on Linux is hosted by DesktopWindowTreeHostLinux, which
++  // is an aura::WindowTreeHostPlatform.
++  ui::PlatformWindow* platform_window =
++      static_cast<aura::WindowTreeHostPlatform*>(host)->platform_window();
++  return platform_window && platform_window->CanSetDecorationInsets();
++}
++
++// Rounds the corners of the native views below |view| (web contents; they are
++// composited as their own layers, so clipping the Views painting doesn't reach
++// them) that coincide with a corner of |root|.
++void UpdateNativeViewCornerRadii(views::View* root,
++                                 views::View* view,
++                                 const gfx::RoundedCornersF& radii) {
++  if (auto* host = views::AsViewClass<views::NativeViewHost>(view)) {
++    gfx::RoundedCornersF host_radii;
++    if (!radii.IsEmpty()) {
++      const gfx::Rect root_bounds = root->GetLocalBounds();
++      const gfx::Rect bounds = views::View::ConvertRectToTarget(
++          host, root, host->GetLocalBounds());
++      const bool left = bounds.x() == root_bounds.x();
++      const bool right = bounds.right() == root_bounds.right();
++      const bool top = bounds.y() == root_bounds.y();
++      const bool bottom = bounds.bottom() == root_bounds.bottom();
++      host_radii = gfx::RoundedCornersF(
++          top && left ? radii.upper_left() : 0.0f,
++          top && right ? radii.upper_right() : 0.0f,
++          bottom && right ? radii.lower_right() : 0.0f,
++          bottom && left ? radii.lower_left() : 0.0f);
++    }
++    if (host->GetNativeViewCornerRadii() != host_radii) {
++      host->SetNativeViewCornerRadii(host_radii);
++    }
++    return;
++  }
++
++  for (views::View* child : view->children()) {
++    UpdateNativeViewCornerRadii(root, child, radii);
++  }
++}
++
++// Returns the first web view below |view| that spans the top edge of |root|:
++// the one that draws the title bar.
++views::WebView* FindTitlebarWebView(views::View* root, views::View* view) {
++  if (auto* web_view = views::AsViewClass<views::WebView>(view)) {
++    const gfx::Rect root_bounds = root->GetLocalBounds();
++    const gfx::Rect bounds = views::View::ConvertRectToTarget(
++        web_view, root, web_view->GetLocalBounds());
++    return bounds.y() == root_bounds.y() && bounds.x() == root_bounds.x() &&
++                   bounds.right() == root_bounds.right()
++               ? web_view
++               : nullptr;
++  }
++
++  for (views::View* child : view->children()) {
++    if (auto* web_view = FindTitlebarWebView(root, child)) {
++      return web_view;
++    }
++  }
++  return nullptr;
++}
++
++#endif  // BUILDFLAG(IS_LINUX)
++
+ bool IsWindowBorderHit(int code) {
+ // On Windows HTLEFT = 10 and HTBORDER = 18. Values are not ordered the same
+ // in base/hit_test.h for non-Windows platforms.
+@@ -462,6 +885,12 @@ class CefWindowWidgetDelegate : public views::WidgetDelegate {
+     // min/max size.
+     if (!CanResize()) {
+       *size = window_view_->CalculatePreferredSize({});
++      // kabegame: these are Widget sizes; a client frame adds its border.
++      if (window_view_->UsesClientFrame() && widget_->non_client_view()) {
++        *size = widget_->non_client_view()
++                    ->GetWindowBoundsForClientBounds(gfx::Rect(*size))
++                    .size();
++      }
+       return true;
+     }
+ #endif
+@@ -474,6 +903,12 @@ class CefWindowWidgetDelegate : public views::WidgetDelegate {
+     // min/max size.
+     if (!CanResize()) {
+       *size = window_view_->CalculatePreferredSize({});
++      // kabegame: these are Widget sizes; a client frame adds its border.
++      if (window_view_->UsesClientFrame() && widget_->non_client_view()) {
++        *size = widget_->non_client_view()
++                    ->GetWindowBoundsForClientBounds(gfx::Rect(*size))
++                    .size();
++      }
+       return true;
+     }
+ #endif
+@@ -494,6 +929,40 @@ class CefWindowWidgetDelegate : public views::WidgetDelegate {
+   std::unique_ptr<views::Widget> widget_;
+ };
+ 
++#if BUILDFLAG(IS_LINUX)
++// kabegame: follows the web contents that draws the title bar of a window with
++// a client frame; the caption buttons take their color from its theme color.
++class CefWindowView::ClientFrameContentsObserver
++    : public content::WebContentsObserver {
++ public:
++  explicit ClientFrameContentsObserver(CefWindowView* view) : view_(view) {}
++
++  ClientFrameContentsObserver(const ClientFrameContentsObserver&) = delete;
++  ClientFrameContentsObserver& operator=(const ClientFrameContentsObserver&) =
++      delete;
++
++  void SetWebContents(content::WebContents* web_contents) {
++    if (web_contents != this->web_contents()) {
++      Observe(web_contents);
++      view_->OnClientFrameThemeColorChanged();
++    }
++  }
++
++  // content::WebContentsObserver:
++  void DidChangeThemeColor() override {
++    view_->OnClientFrameThemeColorChanged();
++  }
++
++  void WebContentsDestroyed() override {
++    view_->OnClientFrameThemeColorChanged();
++  }
++
++ private:
++  // Owns |this|.
++  const raw_ptr<CefWindowView> view_;
++};
++#endif  // BUILDFLAG(IS_LINUX)
++
+ CefWindowView::CefWindowView(CefWindowDelegate* cef_delegate,
+                              Delegate* window_delegate)
+     : ParentClass(cef_delegate),
+@@ -562,6 +1031,22 @@ void CefWindowView::CreateWidget(gfx::AcceleratedWidget parent_widget) {
+     } else {
+       is_frameless_ = cef_delegate()->IsFrameless(cef_window);
+ 
++#if BUILDFLAG(IS_LINUX)
++      // kabegame: a frameless window that reports a title bar height draws its
++      // own title bar and is an application window, as opposed to a frameless
++      // utility surface (a desktop wallpaper window, a splash screen). Give it
++      // the client frame; see ClientFrameViewLinux.
++      if (is_frameless_) {
++        float titlebar_height = 0;
++        uses_client_frame_ =
++            cef_delegate()->GetTitlebarHeight(cef_window, &titlebar_height);
++        if (uses_client_frame_) {
++          client_titlebar_height_ =
++              std::max(0, base::ClampRound(titlebar_height));
++        }
++      }
++#endif
++
+       params.native_widget =
+           view_util::CreateNativeWidget(widget, cef_window, cef_delegate());
+ 
+@@ -662,6 +1147,14 @@ void CefWindowView::CreateWidget(gfx::AcceleratedWidget parent_widget) {
+   }
+ #endif
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (uses_client_frame_) {
++    // kabegame: the shadow and the rounded corners need an alpha channel.
++    params.opacity = views::Widget::InitParams::WindowOpacity::kTranslucent;
++  }
++  const gfx::Rect initial_bounds = params.bounds;
++#endif
++
+   widget->Init(std::move(params));
+   widget->AddObserver(this);
+ 
+@@ -691,6 +1184,23 @@ void CefWindowView::CreateWidget(gfx::AcceleratedWidget parent_widget) {
+     widget->set_frame_type(views::Widget::FrameType::kForceCustom);
+     widget->FrameTypeChanged();
+   }
++
++  // kabegame: with a client frame the Widget is larger than the visible window
++  // by the frame border (shadow). GetInitialBounds() describes the visible
++  // window, as it does for every other window on Linux, where the frame is
++  // not part of the Widget. Everything after creation (GetBounds(),
++  // SetBounds(), OnWindowBoundsChanged()) is in Widget bounds; the client
++  // derives the border from GetClientAreaBoundsInScreen(), so lay out now to
++  // make that valid before OnWindowCreated().
++  if (uses_client_frame_ && widget->non_client_view()) {
++    const gfx::Rect window_bounds =
++        widget->non_client_view()->GetWindowBoundsForClientBounds(
++            initial_bounds);
++    if (window_bounds != initial_bounds) {
++      widget->SetBounds(window_bounds);
++    }
++    widget->LayoutRootViewIfNecessary();
++  }
+ #endif
+ 
+ #if BUILDFLAG(IS_LINUX)
+@@ -812,6 +1322,16 @@ views::ClientView* CefWindowView::CreateClientView(views::Widget* widget) {
+ std::unique_ptr<views::FrameView> CefWindowView::CreateFrameView(
+     views::Widget* widget) {
+   if (is_frameless_) {
++#if BUILDFLAG(IS_LINUX)
++    if (uses_client_frame_) {
++      auto frame_view = std::make_unique<ClientFrameViewLinux>(
++          widget, weak_ptr_factory_.GetWeakPtr(), client_titlebar_height_);
++      frame_view->SetSupportsClientFrameShadow(
++          SupportsClientFrameShadow(widget));
++      frame_view->InitViews();
++      return frame_view;
++    }
++#endif
+     // Custom frame type that doesn't render a caption.
+     return std::make_unique<CaptionlessFrameView>(
+         widget, weak_ptr_factory_.GetWeakPtr());
+@@ -839,12 +1359,29 @@ bool CefWindowView::ShouldDescendIntoChildForEventHandling(
+       if (IsWindowBorderHit(result)) {
+         return false;
+       }
++      // kabegame: the caption buttons of a client frame are on top of the web
++      // contents.
++      if (uses_client_frame_ &&
++          (result == HTCLOSE || result == HTMAXBUTTON ||
++           result == HTMINBUTTON)) {
++        return false;
++      }
+     }
+   }
+ 
+   // The window should claim mouse events that fall within the draggable region.
++  gfx::Point region_point = location;
++#if BUILDFLAG(IS_LINUX)
++  // kabegame: |location| is in Widget coordinates and the draggable region is
++  // relative to the client area, which a client frame insets by its border.
++  if (uses_client_frame_) {
++    if (views::FrameView* ncfv = GetFrameView()) {
++      region_point -= ncfv->GetBoundsForClientView().OffsetFromOrigin();
++    }
++  }
++#endif
+   return !draggable_region_.get() ||
+-         !draggable_region_->contains(location.x(), location.y());
++         !draggable_region_->contains(region_point.x(), region_point.y());
+ }
+ 
+ void CefWindowView::ViewHierarchyChanged(
+@@ -859,6 +1396,79 @@ void CefWindowView::ViewHierarchyChanged(
+   ParentClass::ViewHierarchyChanged(details);
+ }
+ 
++void CefWindowView::Layout(PassKey) {
++  LayoutSuperclass<ParentClass>(this);
++  UpdateClientFrame();
++}
++
++void CefWindowView::UpdateClientFrame() {
++#if BUILDFLAG(IS_LINUX)
++  if (!uses_client_frame_) {
++    return;
++  }
++  auto* frame_view = views::AsViewClass<ClientFrameViewLinux>(GetFrameView());
++  if (!frame_view) {
++    return;
++  }
++
++  // |this| fills the client view, which is the visible window.
++  const gfx::RoundedCornersF radii = frame_view->GetWindowCornerRadii();
++
++  // What the Views in the client area paint (the window background).
++  SkPath clip_path;
++  if (!radii.IsEmpty()) {
++    clip_path = SkPath::RRect(
++        gfx::RoundedRectFToSkRRect(gfx::RectF(GetLocalBounds()), radii));
++  }
++  if (clip_path != this->clip_path()) {
++    SetClipPath(clip_path);
++    SchedulePaint();
++  }
++
++  UpdateNativeViewCornerRadii(this, this, radii);
++
++  // Tell the page that draws the title bar which part of it the caption
++  // buttons leave free, the way an installed web app with Window Controls
++  // Overlay is told: navigator.windowControlsOverlay and the
++  // env(titlebar-area-*) CSS variables. The rect is relative to the client
++  // area; it is empty, and the overlay reported as not visible, when there is
++  // no title bar (fullscreen).
++  views::WebView* web_view = FindTitlebarWebView(this, this);
++  content::WebContents* web_contents =
++      web_view ? web_view->GetWebContents() : nullptr;
++  if (!client_frame_contents_observer_) {
++    client_frame_contents_observer_ =
++        std::make_unique<ClientFrameContentsObserver>(this);
++  }
++  client_frame_contents_observer_->SetWebContents(web_contents);
++  if (web_contents) {
++    gfx::Rect titlebar_bounds = frame_view->GetTitlebarContentBounds();
++    if (!titlebar_bounds.IsEmpty()) {
++      titlebar_bounds -=
++          frame_view->GetBoundsForClientView().OffsetFromOrigin();
++    }
++    web_contents->UpdateWindowControlsOverlay(titlebar_bounds);
++  }
++#endif
++}
++
++std::optional<SkColor> CefWindowView::GetClientFrameThemeColor() const {
++#if BUILDFLAG(IS_LINUX)
++  if (client_frame_contents_observer_) {
++    if (auto* web_contents = client_frame_contents_observer_->web_contents()) {
++      return web_contents->GetThemeColor();
++    }
++  }
++#endif
++  return std::nullopt;
++}
++
++void CefWindowView::OnClientFrameThemeColorChanged() {
++  if (views::FrameView* frame_view = GetFrameView()) {
++    frame_view->SchedulePaint();
++  }
++}
++
+ void CefWindowView::OnThemeChanged() {
+   bool initialized = false;
+   if (auto* cef_widget = CefWidget::GetForWidget(GetWidget())) {
+diff --git a/libcef/browser/views/window_view.h b/libcef/browser/views/window_view.h
+index 458ddcd489a622aba7ebbf95ed88345f2b0a22b9..f3b99f60b31aecf207e9b003d2eb653ddb97b151 100644
+--- a/libcef/browser/views/window_view.h
++++ b/libcef/browser/views/window_view.h
+@@ -6,16 +6,19 @@
+ #define CEF_LIBCEF_BROWSER_VIEWS_WINDOW_VIEW_H_
+ #pragma once
+ 
++#include <memory>
+ #include <optional>
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
++#include "build/build_config.h"
+ #include "cef/include/views/cef_window.h"
+ #include "cef/include/views/cef_window_delegate.h"
+ #include "cef/libcef/browser/views/overlay_view_host.h"
+ #include "cef/libcef/browser/views/panel_view.h"
+ #include "cef/libcef/browser/views/widget_destruction_observer.h"
++#include "third_party/skia/include/core/SkColor.h"
+ #include "third_party/skia/include/core/SkRegion.h"
+ #include "ui/display/display.h"
+ #include "ui/views/widget/widget_delegate.h"
+@@ -75,6 +78,7 @@ class CefWindowView : public CefPanelView<views::View, CefWindowDelegate>,
+   void ViewHierarchyChanged(
+       const views::ViewHierarchyChangedDetails& details) override;
+   void OnThemeChanged() override;
++  void Layout(PassKey) override;
+ 
+   // views::WidgetObserver methods:
+   void OnWidgetActivationChanged(views::Widget* widget, bool active) override;
+@@ -131,6 +135,21 @@ class CefWindowView : public CefPanelView<views::View, CefWindowDelegate>,
+   std::optional<float> GetTitlebarHeight(bool required) const;
+   bool IsFrameless() const { return is_frameless_; }
+ 
++  // kabegame: true for a frameless window on Linux that draws its own title bar
++  // and is framed by ClientFrameViewLinux (shadow, rounded corners).
++  bool UsesClientFrame() const { return uses_client_frame_; }
++
++  // kabegame: brings the client area in line with the client frame, if any:
++  // clips it to the frame's rounded corners and tells the page which part of
++  // its title bar the caption buttons leave free. Called when the frame or
++  // this view is laid out.
++  void UpdateClientFrame();
++
++  // kabegame: theme color of the page that draws the title bar; the caption
++  // buttons of a client frame are colored to contrast with it.
++  std::optional<SkColor> GetClientFrameThemeColor() const;
++  void OnClientFrameThemeColorChanged();
++
+   // Called before ThemeChanged() for native or Chrome theme changes.
+   void OnThemeColorsChanged(bool chrome_theme);
+ 
+@@ -163,6 +182,15 @@ class CefWindowView : public CefPanelView<views::View, CefWindowDelegate>,
+   // True if the window is frameless. It might still be resizable and draggable.
+   bool is_frameless_ = false;
+ 
++  // kabegame: see UsesClientFrame(). Always false on other platforms.
++  bool uses_client_frame_ = false;
++  // Height of the title bar that the client draws, in DIP.
++  int client_titlebar_height_ = 0;
++#if BUILDFLAG(IS_LINUX)
++  class ClientFrameContentsObserver;
++  std::unique_ptr<ClientFrameContentsObserver> client_frame_contents_observer_;
++#endif
++
+   std::u16string title_;
+   CefRefPtr<CefImage> window_icon_;
+   CefRefPtr<CefImage> window_app_icon_;

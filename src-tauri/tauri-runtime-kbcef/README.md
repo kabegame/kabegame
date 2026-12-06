@@ -58,14 +58,14 @@ Windows 与 macOS 的主窗口、以及畅游 / 爬虫 / 壁纸窗口仍是系�
 
 - **登记**：`tauri_runtime_kbcef::custom_titlebar(label, height_dip)`（`titlebar.rs`，label → 高度的进程内表），必须在建窗前调，
   写法同 `allow_app_local_resources` / `disable_wheel_zoom`。key 是 webview 的 label；主窗口的 window 与 webview 同名 `main`。
-  无边框本身照常用 Tauri 的 `decorations(false)`，`is_decorated()` 照实返回 false。`height_dip` 目前只登记、没有消费方
-  （留给 macOS 的红绿灯定位，尚未实现）。
+  无边框本身照常用 Tauri 的 `decorations(false)`，`is_decorated()` 照实返回 false。`height_dip` 在 Linux 上经窗口 delegate 的
+  `titlebar_height` 报给 CEF，作为「这个无边框窗口是自己画标题栏的应用窗口」的标志（见下「窗口框架」）；macOS 的红绿灯定位尚未实现，
+  那个回调在 macOS 上另有含义，所以只在 Linux 上报。
 - **拖动区转发**：页面里计算样式 `app-region` 为 `drag` / `no-drag` 的盒子由 Blink 汇总成列表报给浏览器进程
   （`CefDragHandler::OnDraggableRegionsChanged`）。CEF 不会自己把它交给 Views 窗口，`TauriCefDragHandler::on_draggable_regions_changed`
   对登记过的 label 把每个区域从 BrowserView 坐标换成窗口坐标（`convert_point_to_window`；主窗口的 BrowserView 铺满客户区，换算是恒等的），
   再调 `CefWindow::SetDraggableRegions`。runtime 不存状态：布局变了 Blink 重报整份列表，原样转发。
-  CEF 的无边框框架视图（`CaptionlessFrameView`）在命中测试里先答缩放边（边缘 4 px、角上 16 px，最大化 / 全屏时没有），
-  再把拖动区答成 `HTCAPTION`，之后的移动、缩放、双击最大化、右键窗口菜单都由系统处理。
+  CEF 的框架视图在命中测试里先答缩放边，再把拖动区答成 `HTCAPTION`，之后的移动、缩放、双击最大化、右键窗口菜单都由系统处理。
 - **只转发登记过的 webview**：有边框窗口的框架视图同样认拖动区。畅游、爬虫窗口里的外部网页可以写 `app-region: drag`，
   不能让它们决定窗口哪里可拖，所以按 label 登记而不是全局转发。
 - **handler 的挂载**：`TauriCefDragHandler` 在「开了文件拖放」或「登记了标题栏」时创建（`drop_enabled` / `forward_drag_regions`）；
@@ -75,7 +75,25 @@ Windows 与 macOS 的主窗口、以及畅游 / 爬虫 / 壁纸窗口仍是系�
 - **Linux 依赖 CEF 补丁 13**：CEF 只在 Windows 上给无边框窗口设 `remove_standard_frame`，Chromium 在 Linux 上仍按原生帧初始化窗口，
   Wayland 上会向混成器请求服务端装饰，KWin 在无边框窗口外面再画一层标题栏。补丁 13 把无边框顶层窗口的帧类型改成自定义
   （见 `third-patches/cef/README.md`）。没带这个补丁的 libcef 上，窗口会同时有 KWin 的标题栏和应用自己画的标题栏。
-  改成客户端装饰后混成器不再给窗口阴影，应用页自己沿窗口四边画 1 px 边线。
+  改成客户端装饰后混成器不再给窗口阴影，阴影和圆角由补丁 15 的窗口框架给（下一条）。
+- **窗口框架：阴影、圆角、窗口外的缩放带（CEF 补丁 15）**：登记了标题栏的无边框窗口不用 CEF 的 `CaptionlessFrameView`，
+  而是 Chromium 客户端装饰框架 `FrameViewLinux` 的子类（没有标题栏、没有按钮，客户区铺满）。Chromium 在 Linux 上给自绘窗口的东西
+  全认这个类，于是一并生效：
+  - 阴影（激活与非激活两档）和四个 8 DIP 的圆角；窗口是带 alpha 通道的，网页内容与窗口背景各自按圆角裁；
+  - 缩放带在窗口外面的 10 DIP 阴影区里，不占页面（角上是离窗口角 16 DIP 以内）；阴影的其余部分不拦鼠标；
+  - 向窗口管理器报真实的窗口范围（X11 `_GTK_FRAME_EXTENTS`，Wayland window geometry），贴边、最大化都按看得见的矩形算；
+  - 窗口按钮（最小化 / 最大化 / 关闭）是 Chromium 自己的 `FrameCaptionButton`，叠在页面标题栏上面，顺序与数量跟桌面的按钮布局
+    设置（`gtk-decoration-layout`，可以在左边、可以只有关闭）；全屏时没有。按钮没占的那一段经 Window Controls Overlay
+    （`navigator.windowControlsOverlay`、CSS `env(titlebar-area-*)`）告诉页面，runtime 不经手；图标颜色取页面
+    `<meta name="theme-color">` 的反差色。
+
+  **没有阴影就没有圆角，也没有边距**：最大化、全屏、平铺（贴边半屏）、没有混成器或窗口管理器不认 `_GTK_FRAME_EXTENTS` 时，
+  窗口是直角矩形，缩放带退回页面边缘里的 4 DIP（同补丁 15 之前）。没登记标题栏的无边框窗口（壁纸窗口）不变。
+- **窗口尺寸的换算（`FrameInsets`，只 Linux）**：有阴影时 CEF 的窗口 bounds 比看得见的窗口每边大出一圈（阴影边距），客户区才是
+  看得见的窗口。runtime 用 `bounds` 与 `client_area_bounds_in_screen` 的差得到边距：`inner_size` / `inner_position` / `Resized`
+  给客户区，`outer_size` / `outer_position` 给 bounds，`set_size` 设的是客户区（加上边距再交给 CEF）；建窗时的初始尺寸由 CEF 当作
+  看得见的窗口。边距不为 0 就表示此刻有阴影和圆角，前端据此（`outerSize` 比 `innerSize` 大）让自己画的 1 px 窗口边线跟着弯。
+  其它窗口边距恒为 0，这几个值和以前一样；Windows / macOS 不换算。
 - **几条实测到的行为**（KDE Plasma Wayland，缩放 1.45）：
   - 子 frame 里的 `app-region` 不上报，只有主文档的盒子上报。
   - 拖动区只看布局，不看遮挡、`z-index` 与 `pointer-events`；列表没变时 Blink 不回调（开关一层遮罩不产生报告）。

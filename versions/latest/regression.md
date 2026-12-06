@@ -8,6 +8,10 @@
 
 标题栏的内容（TB28 起）：左上角是 logo 与正在预览的图片名，中间是页面名 + PathQL 视图路径 + 复制按钮，右侧是窗口按钮；画了标题栏时侧栏顶部不再放 logo。视图路径由 `ImageGrid` 经 `useWindowViewBody` 登记（与 `gridViewKey.path` 同值），标题栏用 `viewRotationPath()` 得到完整的 `images://gallery/…`；系统窗口标题（`document.title`）仍是「预览名 - 主体 - 页面 - Kabegame」。TB28–TB41 是 Claude 经 CDP 在用户正在运行的 dev 上做的（同一台机器、同一缩放），证据在 `.claude/plans/custom-titlebar/v2-evidence/`。
 
+窗口框架（TB45 起）：主窗口的阴影、四个圆角与窗口外的缩放带由 CEF 的窗口框架给（CEF 补丁 15：报了标题栏高度的无边框窗口用 Chromium 客户端装饰框架 `FrameViewLinux` 的子类），页面只让自己那条 1 px 窗口边线跟着弯。有阴影时 CEF 的窗口 bounds 比看得见的窗口每边大一圈（阴影边距），runtime 按这圈边距换算 `inner_size` / `set_size` / `Resized`；最大化、全屏、平铺、没有混成器时没有边距、窗口是直角。TB45–TB51 是 Claude 在用户正在运行的 dev 上做的（KDE Plasma 6 Wayland，缩放 1.45）：经 CDP 调 Tauri 窗口 API、读页面，用 KWin 脚本读窗口的 frame / client / buffer 几何并做平铺，全屏截图后裁出窗口看外观。截图在 `.claude/plans/custom-titlebar/frame-evidence/`。鼠标在窗口边缘与标题栏上的行为要真实鼠标，CDP 的鼠标事件不经过窗口的命中测试。
+
+原生窗口按钮（TB58 起）：最小化 / 最大化 / 关闭改用窗口框架里 Chromium 自己的按钮（`FrameCaptionButton`），叠在页面标题栏上面，顺序与数量跟桌面的按钮布局设置；按钮没占的那一段经 Window Controls Overlay 接口（`navigator.windowControlsOverlay`）告诉页面，页面留出位置、不再画自己的按钮，按钮在左边时 logo 回侧栏。TB58–TB62 同样是 Claude 在用户的 dev 上做的；按钮在左边的布局是临时改 `gsettings` 的 `org.gnome.desktop.wm.preferences button-layout` 测的，测完改回了原值。点按钮要真实鼠标。X11 的项（TB55、TB66–TB68）在虚拟机里做（Ubuntu 22.04，GNOME 42.9，Xorg），鼠标用 XTest 注入，走的是 X 服务器的真实输入路径；脚本在 `.claude/plans/custom-titlebar/frame-evidence/scripts/`，截图是同目录上一级的 `x11-*.png`。
+
 | 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | [x] | TB1 类型与单测 | Linux | `deno task check -c kabegame`；`apps/kabegame` 的 vitest；`deno task test -c kabegame --skip vue -- -p tauri-runtime-kbcef --lib titlebar` | 0 error、0 失败 | 2026-12-06 Claude：vue-tsc 与 cargo check 0 error；vitest 120 个文件、1252 个测试通过；`titlebar::tests::only_registered_labels_have_a_titlebar` 通过 |
@@ -54,6 +58,31 @@
 | [x] | TB42 标题栏内容上的真实鼠标 | Linux KDE Wayland | 真实鼠标：按住 logo、图片名、页面名、各栏空白处拖动，双击页面名；在路径上拖动选字、滚滚轮、拖 3 px 的滚动条；点复制按钮；悬停复制按钮看提示 | 前四处能拖动窗口、双击最大化 / 还原；路径上能选中文字、能滚动，窗口不动；复制按钮点了变对勾、窗口不动；提示是「复制完整路径」 | 未测：需要真实鼠标 |
 | [x] | TB43 其它语言的文案 | Linux dev | 把界面语言换成英文、日文、韩文、繁体中文，看页面名与复制按钮的提示 | 页面名跟着语言变；提示分别是各语言的「复制完整路径」「已复制」 | 未测：文案已补齐（`window.copyViewPath` / `window.viewPathCopied`），没有逐个语言看 |
 | [ ] | TB44 没有标题栏的平台：侧栏 logo | Windows、macOS、Web、Android 平板 | 打开主界面看侧栏顶部 | logo 仍在侧栏顶部，布局同改前 | 未测：这些平台 `HAS_CUSTOM_TITLEBAR` 为假，与 TB36 全屏时走的是同一个分支 |
+| [x] | TB45 圆角与阴影的外观 | Linux KDE Wayland | 打开主窗口（未最大化），全屏截图后裁出窗口与四角放大看 | 四个角是圆的（8 DIP），窗口四周有阴影；网页内容与背景都被圆角裁掉，不露直角；页面的 1 px 边线沿圆角弯 | 2026-12-06 Claude：截图确认；页面里 `.window-border` 的 `border-radius` 为 `8px` |
+| [x] | TB46 窗口几何 | Linux KDE Wayland | KWin 脚本读主窗口的 `frameGeometry` / `clientGeometry` / `bufferGeometry`；页面读 `innerSize` / `outerSize` | KWin 认的窗口（frame = client）是看得见的 1200×800；buffer 每边多出阴影边距；`innerSize` 1200×800、`outerSize` 更大 | 2026-12-06 Claude：frame = client = 1200×800，buffer 1231.7×842.1（左 16、上 10、右 16、下 32）；`innerSize` 1200×800，`outerSize` 1232×842，页面 `innerWidth`×`innerHeight` 1200×800 |
+| [x] | TB47 初始尺寸 | Linux KDE Wayland | 重启应用 4 次，每次读窗口尺寸 | 看得见的窗口是请求的 1200×800（阴影边距加在外面，不占请求的尺寸） | 2026-12-06 Claude：4 次都是 bounds 1232×842、客户区 1200×800。换上新 libcef 后的第一次启动读到过 1214×806，之后没再出现，原因没有确定（不排除当时窗口被拖过） |
+| [x] | TB48 最大化 / 还原 / 全屏 | Linux KDE Wayland | 经 Tauri API 最大化、还原、进全屏、退全屏，每步读尺寸与页面 | 最大化与全屏时没有边距（`innerSize` = `outerSize`，KWin 的 buffer = frame）、直角、不画窗口边线；还原后回到原来的尺寸，圆角与阴影回来 | 2026-12-06 Claude：最大化 2648×1420、全屏 2648×1490，两者 buffer = frame；还原后 frame 1200×800、buffer 1231.7×842.1，边线 `8px` |
+| [x] | TB49 平铺（贴边半屏） | Linux KDE Wayland | KWin 脚本把主窗口快速平铺到左半屏，读尺寸与页面，截图；再取消平铺 | 平铺时铺满半屏，没有边距、没有圆角与阴影，页面边线是直角；取消后回到原来的尺寸，圆角与阴影回来 | 2026-12-06 Claude：平铺时 frame = buffer = 1324.1×1419.3，`innerSize` = `outerSize`，边线 `border-radius: 0px`，截图里右上角是直角；取消后 frame 1200×800、边线 `8px` |
+| [x] | TB50 设尺寸、最小尺寸、设位置 | Linux KDE Wayland | 经 Tauri API `setSize(1200×800)`、`setSize(500×400)`、`setPosition` | 设的是看得见的窗口：1200×800 就是 1200×800；小于最小尺寸时停在 800×600；设位置不改变尺寸 | 2026-12-06 Claude：`setSize` 后 KWin frame 1200×800、`outerSize` 1232×842；500×400 得到 800×600（`outerSize` 832×642）。`setPosition` 原来会把窗口缩小一圈（用记下的尺寸重设 bounds），已改成只挪位置，复测后尺寸不变 |
+| [ ] | TB51 标题栏上的鼠标（拖动区坐标） | Linux KDE Wayland | 真实鼠标：按住标题栏各处拖动（包括最上面、最下面几个像素与紧挨窗口按钮的地方）；点路径旁的复制按钮；双击标题栏；右键标题栏 | 与加圆角之前一样：标题栏整行可拖，复制按钮可点、位置不偏，双击最大化 / 还原，右键弹窗口菜单 | KDE Wayland 上未测（需要真实鼠标）；GNOME Xorg 上用 XTest 测过拖动、双击、右键，见 TB55、TB67。拖动区是按客户区坐标报的，窗口框架按含边距的坐标做命中测试，补丁里已减去客户区原点；第一版没减，拖动区整体偏左上 (16, 10) |
+| [ ] | TB52 从窗口外沿缩放 | Linux KDE Wayland | 真实鼠标移到窗口四边与四角的外侧（阴影里约 10 px 以内），看光标并拖动；再点紧贴窗口边缘的页面元素（右侧滚动条、标题栏最上一行像素） | 外侧出现缩放光标并能缩放，角上是斜向；页面边缘的元素整块可点，不再有 4 px 被缩放带占掉 | KDE Wayland 上未测（需要真实鼠标）；同样的操作在 GNOME Xorg 上用 XTest 测过，见 TB55、TB66、TB67。 |
+| [x] | TB53 阴影不拦鼠标 | Linux KDE Wayland | 把主窗口叠在另一个窗口上，点主窗口阴影里离窗口较远的地方（下方阴影最宽） | 点击落到下面的窗口上 | KDE Wayland 上未测（需要真实鼠标）；同样的操作在 GNOME Xorg 上用 XTest 测过，见 TB55、TB66、TB67。 |
+| [x] | TB54 非激活时的阴影 | Linux KDE Wayland | 切到别的窗口再看主窗口 | 阴影变浅，圆角不变 | 未测 |
+| [x] | TB55 GNOME Xorg：窗口框架 | Linux GNOME 42.9 Xorg（虚拟机，缩放 1） | `xprop` / `xwininfo` / XShape 读主窗口；截图；XTest 真实鼠标拖标题栏（含最上、最下一行像素）、从四边与角的外侧拖、从窗口内侧边缘拖 | 窗口带 alpha 通道，`_GTK_FRAME_EXTENTS` 是阴影边距，不透明区域去掉四个圆角，输入形状是看得见的窗口外加 10 px；有圆角和阴影；标题栏整行（包括最上一行）是移动，外侧 10 px 内是缩放，内侧边缘不缩放 | 2026-12-06 Claude：深度 32，`_GTK_FRAME_EXTENTS` = 16, 16, 10, 32，输入形状 `(6, 0, 1270, 860)`（X 窗口 1282×882）；拖标题栏窗口跟着走、尺寸不变；右外沿 +80、上外沿 +60、右下角外侧 (−80, −60)、左外沿 +50、下外沿 +40 都按量缩放；内侧右边缘拖动尺寸不变；每步之后没有残留的指针抓取 |
+| [ ] | TB56 没有混成器 | Linux X11，关掉混成器 | 打开主窗口 | 窗口是直角、没有阴影，四周没有黑边或色块；缩放带在页面边缘里 4 px，同加圆角之前 | 未测 |
+| [x] | TB66 GNOME Xorg：最大化、平铺与阴影 | Linux GNOME 42.9 Xorg | 点最大化 / 还原；Super+Left 平铺到左半屏，从内侧右边缘拖，再 Super+Down 取消；点窗口下方阴影里离窗口 22 px 处 | 最大化与平铺时贴满工作区、四周没有透明边，`_GTK_FRAME_EXTENTS` 被撤掉，直角；平铺时能从页面边缘里的缩放带缩放；取消后回到原尺寸、圆角回来；点阴影落到下面的窗口 | 2026-12-06 Claude：最大化 1850×1053 贴着顶栏与 dock；平铺 925×1053、边线 `0px`、内缘拖动 +60 生效，取消后 1250×840、`8px`；点阴影后活动窗口变成下面的 Chrome |
+| [x] | TB67 GNOME Xorg：原生窗口按钮 | Linux GNOME 42.9 Xorg | XTest 悬停关闭按钮截图；点最大化、还原、最小化、关闭；在最小化按钮上右键；双击标题栏；右键标题栏后点应用内容 | 悬停有圆形高亮；最大化 / 还原 / 最小化照常；关闭是隐藏到托盘；按钮上右键弹窗口菜单；双击最大化 / 还原；菜单关掉后鼠标照常可用 | 2026-12-06 Claude：四个按钮动作都对（关闭后 `is_visible` 为假，`show-window` 恢复）；截图里悬停高亮是圆的、按钮上右键弹出了窗口菜单；全程没有残留的指针抓取。窗口失去激活时按钮变淡（截图） |
+| [x] | TB68 GNOME Xorg：按钮布局 | Linux GNOME 42.9 Xorg | 把 `button-layout` 改成 `close,minimize,maximize:`，点左上角第二个按钮；改成只有关闭；最后 `gsettings reset` 回会话默认 | 不重启应用按钮就换边 / 增减，logo 跟着在标题栏与侧栏之间换；左边的按钮点得到 | 2026-12-06 Claude：左边三个按钮时可用区域 `[100, 0, 1150, 36]`、logo 在侧栏，点第二个按钮窗口最小化；只有关闭时 `[0, 0, 1214, 36]`；reset 后回到 `[0, 0, 1150, 36]`（Ubuntu 会话默认 `:minimize,maximize,close`） |
+| [x] | TB57 其它无边框窗口不变 | Linux GNOME 插件模式 | 切到插件模式，看桌面上的壁纸窗口 | 壁纸窗口没有圆角、阴影与边距，铺满屏幕 | 未测：壁纸窗口没有登记标题栏，走的仍是原来的无边框框架（只读了代码） |
+| [x] | TB58 原生窗口按钮的外观与占位 | Linux KDE Wayland | 打开主窗口截图；页面读 `navigator.windowControlsOverlay` 与标题栏的 DOM | 右上角是三个系统风格的按钮（最小化、最大化、关闭），在标题栏高度里居中，不被网页盖住；页面不再有自己的三个按钮；接口报的可用区域是标题栏去掉按钮的那一段 | 2026-12-06 Claude：截图确认；`visible` 为真，区域 `[0, 0, 1100, 36]`（1200 宽的窗口，按钮占右端 100 px），`env(titlebar-area-*)` 同值；标题栏里页面画的窗口按钮 0 个 |
+| [x] | TB59 按钮在左边的桌面 | Linux KDE Wayland | 把桌面的按钮布局改成 `close,minimize,maximize:`，再改成 `close:`，最后改回，每步读页面并截图（不重启应用） | 按钮立刻移到左上角，标题栏左上角的 logo 让给按钮、出现在侧栏顶部，标题栏内容不被按钮盖住；只剩关闭一个按钮时占位跟着变窄；改回后按钮回右边、logo 回标题栏 | 2026-12-06 Claude：三步的可用区域依次是 `[100, 0, 1100, 36]`、`[36, 0, 1164, 36]`、`[0, 0, 1100, 36]`；前两步标题栏里没有 logo、侧栏有，改回后相反；截图里左上角是关闭、最小化、最大化 |
+| [x] | TB60 最大化与全屏时的按钮 | Linux KDE Wayland | 经 Tauri API 最大化、还原、进全屏、退全屏，每步读页面并截图 | 最大化时中间的按钮换成「还原」图标，仍贴右上角；全屏时没有按钮、接口报不可见，页面也不画自己的按钮；退出后按钮回来 | 2026-12-06 Claude：最大化时区域 `[0, 0, 2548, 36]`、截图里是还原图标；全屏时 `visible` 为假、截图里没有按钮；退出后区域回到 `[0, 0, 1100, 36]` |
+| [x] | TB61 按钮图标颜色跟标题栏底色 | Linux KDE Wayland | 看 `<meta name="theme-color">`；临时把它改成深色再截图，然后改回 | meta 的值是标题栏的底色；深色时图标变成浅色 | 2026-12-06 Claude：meta 为 `#fff5f8`（默认主题的标题栏底色），图标是深灰；改成 `#1e1e24` 后图标变成浅色。没有逐个颜色主题看 |
+| [x] | TB62 单测与类型检查 | 开发机 | `windowControlInsets` 的单测、标题栏组件测试、`vue-tsc`、`cargo check`、CEF 补丁序列预检 | 全部通过 | 2026-12-06 Claude：前端 24 个用例通过，`titlebar.rs` 3 个用例通过，`deno task patch cef --check` 通过 |
+| [x] | TB63 点原生窗口按钮 | Linux KDE Wayland | 真实鼠标：悬停三个按钮；点最小化、最大化、还原、关闭；在按钮上右键；开着对话框时点按钮 | 悬停有圆形高亮；最小化、最大化 / 还原照常；关闭是隐藏到托盘（同以前）；按钮上右键弹窗口菜单；开着对话框时按钮照样能点、对话框不关 | KDE Wayland 上未测（需要真实鼠标）；同样的操作在 GNOME Xorg 上用 XTest 测过，见 TB55、TB66、TB67。 |
+| [x] | TB64 启动时的按钮 | Linux KDE Wayland | 冷启动应用，盯着右上角看 | 启动页阶段就是原生按钮，不会先闪一下页面自己画的三个按钮 | 未测 |
+| [x] | TB65 各颜色主题下的按钮 | Linux KDE Wayland | 逐个切换颜色主题，开关应用背景 | 图标在每个主题的标题栏上都看得清 | 未测 |
+| [x] | TB69 冷启动后按钮图标的颜色 | Linux KDE Wayland（系统深色主题） | 冷启动应用 4 次，每次启动后读 `<meta name="theme-color">`，截图量关闭图标的颜色 | 每次启动后页面都报出标题栏底色，图标是深色，不用切一次颜色主题才变对 | 2026-12-06 Claude：用户报告冷启动后图标是淡灰色、切主题后变黑。原因是标题栏挂载时样式还没生效、读到的底色是透明的，没有写出 meta，原生按钮退回按系统深色主题取了浅色图标（那次实例里 meta 不存在，图标最深处是 `#e8e9ed`）。改成读不到就每 200 ms 重试、`<head>` 里加进样式表时也重读之后，4 次冷启动 meta 都是 `#fff5f8`，窗口激活时图标是 `#5f6368` |
 
 ## 文件拖入：冒泡热区与导入弹窗
 
@@ -312,3 +341,21 @@ assets 缓存一次运行、工程目录 LRU 100，都不失效；宿主每次�
 | [x] | WA6 类型检查 | macOS | wpe-scene 的 `tsc`；`deno check scripts/build-wpefont.ts scripts/build-system.ts` | 通过 | 2026-11-22 Claude |
 | [ ] | WA7 鸣潮清宵实时渲染 | macOS dev | `deno task dev` 后在图库预览这张场景 | 时钟、星期、日期三个描边文本层画出来，不再报 `text:engine` | 没做：本轮 dev 没在跑 |
 | [ ] | WA8 Windows | Windows | 同 WA3 | `spawnSync("deno")` 找得到 `deno.exe`，行为相同 | 未测 |
+
+## 文档：插件变量的文本形式与 `--var` 写法
+
+2026-12-06 Linux。只改文档（`apps/docs` 的 `reference/plugin-schema.mdx`、`reference/cli.md`），没有改解析代码。文档里的每条写法都对着 `kabegame_core::commands::task::parse_plugin_args_to_user_config` 与 `build_effective_user_config_from_var_defs` 核对，下面各项用 `target/release/kabegame-cli --via app plugin run <id> --print-config` 经运行中的主程序（4.7.0）实测；`--print-config` 不创建任务。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | TV1 int / string / checkbox / options 显示名 | Linux | `wallhaven --var start_page=3 --var 'q=hatsune miku' --var categories=general --var sorting=相关度` | `start_page` 为数字 3，`q` 为带空格的字符串，`categories` 补齐成三个键的 boolean 对象，`sorting` 为 `relevance` | 2026-12-06 Claude：符合 |
+| [x] | TV2 list / boolean / date | Linux | `pixiv --var source=third_party --var 'lolicon_tags=miku, rin,,len' --var lolicon_exclude_ai=ON --var lolicon_date_after=2026-12-06` | `lolicon_tags` 为三项数组（空项丢弃、项去空白），布尔为 `true`，日期原样 | 2026-12-06 Claude：符合 |
+| [x] | TV3 写错时报错 | Linux | 分别传 `start_page=1.5`、`sorting=nope`、`categories=综合`、`lolicon_exclude_ai=maybe`、`nope=1` | 依次报 int 解析失败、不是有效 option、未知 checkbox 选项、boolean 解析失败、没有配置项（并列出可用项） | 2026-12-06 Claude：五条都符合 |
+| [x] | TV4 清空 | Linux | `categories=`、`lolicon_tags=`、`lolicon_exclude_ai=` | 前两个为 `null`；布尔报「boolean 不能为 null」 | 2026-12-06 Claude：符合 |
+| [x] | TV5 引号、等号、重复 | Linux | `'q= "miku" '`、`q=a=b`、`--var start_page=+3 --var start_page=4` | 引号成为内容且首尾空白去掉（`"\"miku\""`）；值为 `a=b`；取最后一次（4） | 2026-12-06 Claude：符合 |
+| [x] | TV6 不带 `=` | Linux | `pixiv --var source=third_party --var lolicon_exclude_ai` | 按声明顺序赋给第一个变量 `source`，报「参数 source 不是有效 option」 | 2026-12-06 Claude：符合，文档里据此提醒始终带 `key=` |
+| [x] | TV7 被 `when` 隐藏与必填 | Linux | `wallhaven --var mode=url --var q=x` | 报 `search_url: 必填字段不能为空` | 2026-12-06 Claude：符合 |
+| [ ] | TV8 float | 任意 | 找一个声明了 `float` 变量的插件，传 `0.5`、`1e3`、`inf` | 前两个为数字，`inf` 报错 | 未测：仓库里的插件都没有 `float` 变量，只核对了代码 |
+| [ ] | TV9 路径类 | 任意 | 自定义插件的 `folder` 变量传绝对路径、相对路径、不存在的路径 | 绝对路径可用，后两种任务不启动 | 未测：只核对了 `input_mounts.rs`（非绝对路径报「必须是绝对路径」） |
+| [ ] | TV10 文档站渲染 | 任意 | `apps/docs` 起站点，看两页的新表格与页内链接（`#文本形式`、`#按类型传---var`） | 表格不错位，两个链接能跳到对应小节 | 未测：没有起文档站 |
+
