@@ -84,6 +84,7 @@ mod v050_task_retry;
 mod v051_wpe_dir_hash;
 mod v052_image_palette;
 mod v053_video_thumbnail_frame;
+mod v054_drop_legacy_album_name_index;
 
 use backfill::{Backfill, BackfillCtx};
 use rusqlite::Connection;
@@ -470,13 +471,20 @@ const MIGRATIONS: &[Migration] = &[
         up: v053_video_thumbnail_frame::up,
         min_backfill_version: None,
     },
+    // 清理 v029 之前残留的全局画册名唯一索引（v029 自身也已加固）
+    Migration {
+        version: 54,
+        name: "drop_legacy_album_name_index",
+        up: v054_drop_legacy_album_name_index::up,
+        min_backfill_version: None,
+    },
 ];
 
 /// 当前支持的最新 schema 版本。
 ///
 /// v4.0 将 v001–v007 的历史迁移整合进 [`init::create_all_tables`]，
 /// 因此基准版本为 7，后续每新增一个迁移文件递增一次。
-pub const LATEST_VERSION: u32 = 53;
+pub const LATEST_VERSION: u32 = 54;
 
 pub(crate) fn current_version(conn: &Connection) -> u32 {
     conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))

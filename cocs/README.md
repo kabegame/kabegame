@@ -581,6 +581,7 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - v051 是空迁移，登记发布态第一个回填作业 `wpe_dir_hash`：把存量 WPE 壁纸行的 `hash` / `size` 从入口文件重算为目录哈希与目录总字节数（每批 4 行、不持锁读盘、目录缺失跳过；跑完之前存量行按目录哈希查不到）。
   - v052 加 `images.palette`、色桶表与关系表，同步给存量图 × 每个色桶铺一行 65536（铺完再建排序索引），并登记回填作业 `image_palette`：每批 32 行给 `palette IS NULL` 的图算色盘、改写距离、发 `palette` 补丁，算不出的不重试。表的含义见 [gallery/COLOR_PALETTE.md](gallery/COLOR_PALETTE.md)。
   - v053 是空迁移，登记回填作业 `video_thumbnail_frame`：把桌面存量视频（含 `x-wpe/video`）的缩略图换成首帧 JPEG（Android 仍是 GIF，空跑）（每批 8 行、写回带旧值做条件），提交后删掉 `thumbnails_dir` 里的旧短片 / 动图，作者的 `preview.*` 不删；解不出首帧的保留旧缩略图、不重试。
+  - v054 删除 v006 之前的全局画册名唯一索引 `idx_albums_name_ci` 的残留（个别升级路径没真正走过 v006 的删除，留着会让跨层级同名画册撞 UNIQUE constraint）；v029 自身也已加固：剥除历史名称前缀之前先删旧索引并确保 scoped 索引存在。
   - 主程序每次启动在 schema 迁移之后、读连接打开之前跑一次完整 `ANALYZE`（`Storage::init_global_for_app`，启动页 `analyze` 阶段，失败只告警；CLI 不跑）。
   - 适用场景：新增需要补算数据的迁移或回填作业；排查启动统计刷新耗时或执行计划随统计变化；某个迁移要改动回填读写的列；排查启动卡在启动页、启动页报错、回填不前进 / 重复处理 / 失败重试、忙碌卡片不消失；调整桌面 / Android 启动顺序或主线程要求；排查全新数据目录首次打开时报 `table tasks already exists` 或补收藏画册时撞唯一约束（新库建表事务、种子行的 `ON CONFLICT`）。
 

@@ -14,6 +14,7 @@
 - 场景壁纸里用了「滚动」效果、往左滚的图层（如「流萤 萤火微光」中下部横穿的音频波形）在 Linux 上不再看不见或被拉成一条粗细均匀的带子；以前用 NVIDIA 显卡时这类图层整层只取到最左边一列，Mac 与 Windows 上正常。
 - 场景壁纸里的视频（如「流萤 萤火微光」右侧用视频做的人物）在 Linux 的 NVIDIA 显卡上不再在几张旧画面之间来回闪；带「Video texture controls」脚本的视频每次循环到结尾也不再定格一下。
 - 场景壁纸的脚本复制出来的图层，用到 Wallpaper Engine 自带资源或壁纸自己的资源时，不再被错改成创意工坊里的路径：以前会报不支持的特性（如 `model:missing:models/workshop/<编号>/util/solidlayer.json`，看板娘提示一次），复制出来的图层不显示。现在和 Wallpaper Engine 一样，资源在壁纸里、壁纸包里或 Wallpaper Engine 安装目录里都算存在。
+- 很老的数据库升级上来时不再可能卡在「本地文件夹画册重整」迁移上（启动页报 UNIQUE constraint 升级失败）：早期版本的「画册名全局唯一」索引在个别升级路径上会残留到现在，剥除历史名称前缀出现跨层级同名时就会撞上它。现在该迁移会先删掉残留的旧索引；已经升级过去但仍带着旧索引的库也会被清理，之后在不同层级建同名画册不再无故报错。
 
 ## 开发侧
 
@@ -28,6 +29,7 @@
 - 场景宿主（`apps/wpe-scene`）的 vite build 与 vitest 开始前自动重建两个 wasm 依赖并拷进 `src/`（`apps/wpe-scene/wasmDeps.ts`，dev / build、dev 工具的 `buildSceneHost.ts`、手动构建与测试都经过它）：wpesl2wgsl 直接跑 cargo（增量，最新时约 0.5 s），wpefont 用新增的 `build:wpefont --if-stale`（输入指纹记在 `wpefont.wasm.inputs.json`：构建脚本、`src-tauri/wpefont/` 的源文件、三个子模块的提交与本地改动，没变就跳过、不碰工具链）；构建失败只告警、沿用旧产物。原来的 `WpefontPlugin` / `Wpesl2wgslPlugin` 只拷贝、不判断新旧，胶水或翻译器改了以后宿主会一直用旧 wasm（例如缺 P6f 的 `wpefont_msdf` 时带描边的文本层报 `text:engine`、整张退回预览图），已删除。
 
 ### Fixed
+- v029 `local_folder_rechain` 在剥除历史名称前缀之前先 `DROP INDEX IF EXISTS idx_albums_name_ci` 并确保 scoped 索引存在：个别升级路径（真实案例是一台 2026-08 升级的机器，v28 的库上两个索引并存）会把 v006 之前的全局画册名唯一索引带到 v029 门口，剥前缀产生合法的跨层级同名时整个迁移回滚、应用起不来。新增 v054 `drop_legacy_album_name_index` 给已越过 v029 但仍带旧索引的库兜底（残留索引会让运行期跨层级建同名画册报 UNIQUE constraint），`LATEST_VERSION` 提到 54。
 - `wpesl2wgsl` 的 `kb_pow` 照 fxc 处理负底数、整数指数（`src/rewrite.rs` 的 `broadcast_helpers`）：fxc 把常数整数指数展开成乘法，负底数得数学值；WGSL 的 `pow` 底数为负时结果不确定，Vulkan（NVIDIA）上是 NaN，而指数经辅助函数的形参传入后驱动也不能再按常数展开。改为底数为负且指数为整数时按 `|a|^b` 算、奇数次幂补回负号（两层 `mix(x, y, bvec)`，即 WGSL 的 `select`），其余仍是内建 `pow`：底数非负时结果不变，负底数配非整数指数仍是 NaN。起因是 WPE 自带 `effects/scroll` 的 `sign(s) * pow(s, 2.0)`。所有用到 `pow` 的着色器输出的 WGSL 文本都会变（多一次 `pow(abs(a), b)` 与选择）。
 - 场景视频播放器（`apps/wpe-scene/src/video/codecPlayer.ts`）的完整跳转改为关掉旧解码器、建新的再 `configure`，不再 `reset()` 复用：N 卡经 `nvidia-vaapi-driver` 硬解时，同一个 `VideoDecoder` reset + configure 之后吐出的帧内容是旧的（输出缓冲复用后画面不再更新）。目标帧已经喂进解码器时（`skipToFed`）不动解码器、只挪时钟，循环结尾脚本 `setCurrentTime(0)` 因此无缝；卡住重置仍走完整跳转。测试替身 `FakeEnv.nextConfigureError` 让下一个建出的解码器 configure 抛错。
 - `apps/wpe-scene` 单测的既有失败清零：不设 `KABEGAME_WPE_ROOT` 时的 11 个（手写 bundle / `takeDirty` 期望缺 P11e 的 `textures` / `textureVariants`、按 LWE 手造的 `TEXB0004` 字节、BC7 还在「格式表外照抛」列表里），设了之后才跑的 11 个（文本用例写死 `C:\Windows\Fonts`；3304642534 与 `dino_run` 的过时断言；语料用例的读取上限从固定的 80 MiB / 600 次改成按 pkg 大小与条目数给）。新增 `text/testFonts.ts`：Windows 上仍用 `%WINDIR%\Fonts`，别的平台用一个只有 `arial.ttf`（内容是 WPE `assets/fonts/NotoSans-Regular.ttf`）的临时目录。不设 root、应用管理的 WPE 目录、Steam 库的 WPE 目录三种配置下都是 0 失败。

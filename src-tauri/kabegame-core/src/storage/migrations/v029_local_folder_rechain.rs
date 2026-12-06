@@ -17,6 +17,7 @@ pub fn up(conn: &Connection) -> Result<(), String> {
     })?;
 
     let result = (|| -> Result<(usize, usize, usize, usize), String> {
+        drop_legacy_global_name_index(conn)?;
         let lifted = lift_normal_albums_from_local_folders(conn)?;
         let rechained = rechain_local_folder_albums(conn)?;
         let stripped = strip_legacy_name_prefixes(conn)?;
@@ -39,6 +40,21 @@ pub fn up(conn: &Connection) -> Result<(), String> {
             Err(error)
         }
     }
+}
+
+/// 子画册上线前名称是全局唯一；现在只要求同一父级内唯一。
+///
+/// 旧数据库可能同时保留 `idx_albums_name_ci` 与新的 scoped 索引。若不先删除旧索引，
+/// 合法的跨层级同名会在下面剥除历史名称前缀时触发 UNIQUE constraint。
+fn drop_legacy_global_name_index(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        r#"
+DROP INDEX IF EXISTS idx_albums_name_ci;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_albums_name_scoped
+    ON albums(COALESCE(parent_id, ''), LOWER(name));
+"#,
+    )
+    .map_err(|e| format!("v029 replace legacy global album name index: {e}"))
 }
 
 /// 普通画册不能挂在本地文件夹画册下；只提起直接违规节点，其普通子树随之保留。
@@ -418,6 +434,50 @@ CREATE UNIQUE INDEX idx_albums_sync_folder
 
         assert_eq!(album_state(&conn, "b").0, "A-B");
         assert_eq!(album_state(&conn, "c").0, "C");
+    }
+
+    #[test]
+    fn drops_legacy_global_name_index_before_creating_cross_level_names() {
+        let conn = test_connection();
+        insert_album(
+            &conn,
+            "pictures",
+            "Pictures",
+            None,
+            "local_folder",
+            Some("/Pictures"),
+        );
+        insert_album(
+            &conn,
+            "collection",
+            "Pictures-Collection",
+            Some("pictures"),
+            "local_folder",
+            Some("/Pictures/Collection"),
+        );
+        insert_album(
+            &conn,
+            "nested",
+            "Pictures-Collection-Collection",
+            Some("collection"),
+            "local_folder",
+            Some("/Pictures/Collection/Collection"),
+        );
+        conn.execute_batch("CREATE UNIQUE INDEX idx_albums_name_ci ON albums(LOWER(name));")
+            .unwrap();
+
+        up(&conn).unwrap();
+
+        assert_eq!(album_state(&conn, "collection").0, "Collection");
+        assert_eq!(album_state(&conn, "nested").0, "Collection");
+        let legacy_index_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_albums_name_ci'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy_index_count, 0);
     }
 
     #[test]
