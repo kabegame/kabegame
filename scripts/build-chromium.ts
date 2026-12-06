@@ -650,12 +650,64 @@ function setupEnv(ctx: BuildContext): void {
     .filter(Boolean)
     .join(path.delimiter);
   ctx.env.CEF_USE_GN = "1";
-  // 默认让 depot_tools 自更新，但保留逃生阀：增量构建（--no-chromium-update + CEF 走本地
-  // 路径）本身不需要联网，depot_tools 的自更新却是硬网络依赖，网络不通时会直接 exit 128
-  // 卡死整个构建。外部显式传 DEPOT_TOOLS_UPDATE=0 即可跳过（update_depot_tools 自己认这个
-  // 约定）。注意不能写成无条件赋值，否则调用方无法覆盖。
-  ctx.env.DEPOT_TOOLS_UPDATE ||= "1";
+  // DEPOT_TOOLS_UPDATE 的缺省值在 bootstrap 里定（要等 depot_tools 就位才能判断），见
+  // configureDepotToolsUpdate。
   ctx.env.NINJA_CORE_LIMIT = ctx.ninjaJobs;
+}
+
+/** 当前 CEF 钉住的 depot_tools 提交（`CHROMIUM_BUILD_COMPATIBILITY.txt` 的 `depot_tools_checkout`）。 */
+function pinnedDepotToolsCommit(ctx: BuildContext): string | null {
+  try {
+    const text = fs.readFileSync(
+      path.join(ctx.cefSource, "CHROMIUM_BUILD_COMPATIBILITY.txt"),
+      "utf8",
+    );
+    return /'depot_tools_checkout'\s*:\s*'([0-9a-f]{40})'/.exec(text)?.[1] ??
+      null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 定 `DEPOT_TOOLS_UPDATE` 的缺省值（调用方显式设了就以调用方为准）。
+ *
+ * automate-git.py 每次运行先跑 `update_depot_tools`：把 depot_tools 切到 origin/main，再按
+ * 最新的 cipd 清单联网下载一遍工具；随后又把它切回 CEF 钉住的 `depot_tools_checkout`，
+ * 钉住的版本用到工具时再按自己的清单下载一遍。depot_tools 已经停在钉住的提交上时，这一来一回
+ * 没有任何效果，只是每次构建都联网两趟，网络不好时卡在 `cipd ensure` 上不动。
+ *
+ * 所以：钉住的提交本地已经有、且 cipd 工具引导过（`.cipd_bin` 在）就缺省跳过；首次、
+ * 升级 CEF 后钉住的提交本地还没有、或读不出钉住的提交时，才缺省更新。跳过时 automate-git 仍会
+ * `git checkout <钉住的提交>`：已经在上面是空操作，不在上面（比如上一次构建卡在自更新时被中断，
+ * depot_tools 留在了 origin/main）也只是一次本地切换。
+ */
+function configureDepotToolsUpdate(ctx: BuildContext): void {
+  if (ctx.env.DEPOT_TOOLS_UPDATE) {
+    log(`depot_tools 自更新: DEPOT_TOOLS_UPDATE=${ctx.env.DEPOT_TOOLS_UPDATE}（调用方指定）`);
+    return;
+  }
+  const depotToolsDir = path.join(ctx.cefBuild, "depot_tools");
+  const pinned = pinnedDepotToolsCommit(ctx);
+  const hasPinned = pinned !== null && commandSucceeds(
+    "git",
+    ["-C", depotToolsDir, "cat-file", "-e", `${pinned}^{commit}`],
+    { env: ctx.env },
+  );
+  const bootstrapped = fs.existsSync(path.join(depotToolsDir, ".cipd_bin"));
+  if (hasPinned && bootstrapped) {
+    ctx.env.DEPOT_TOOLS_UPDATE = "0";
+    log(
+      `depot_tools 本地已有钉住的提交 ${pinned.slice(0, 9)}，跳过自更新（要强制更新设 DEPOT_TOOLS_UPDATE=1）`,
+    );
+    return;
+  }
+  ctx.env.DEPOT_TOOLS_UPDATE = "1";
+  log(
+    `depot_tools 需要更新（钉住的提交 ${pinned?.slice(0, 9) ?? "读不出"}${
+      pinned && !hasPinned ? " 本地没有" : ""
+    }${bootstrapped ? "" : "，cipd 工具未引导"}）`,
+  );
 }
 
 function isExecutable(pathname: string): boolean {
@@ -693,6 +745,7 @@ function bootstrap(ctx: BuildContext): void {
       env: ctx.env,
     });
   }
+  configureDepotToolsUpdate(ctx);
 
   const automatePy = path.join(ctx.cefBuild, "automate", "automate-git.py");
   if (!fs.existsSync(automatePy)) {

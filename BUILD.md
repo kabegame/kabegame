@@ -96,7 +96,7 @@ CEFBUILD=~/kabegame-cefbuild deno task build:chromium
 
 编好的 CEF 运行时导出到 `bin/<平台>/<架构>/cef-build/`，之后 dev、check、打包都自动从这里找，不用设环境变量。
 
-以后改了 CEF 补丁，再跑同一条命令就是增量编译。网络不好时加 `DEPOT_TOOLS_UPDATE=0`，跳过 depot_tools 的自更新（增量编译不需要联网，不加的话可能一直卡在更新上）。加 `--clean` 是从头编。
+以后改了 CEF 补丁，再跑同一条命令就是增量编译。增量编译不需要联网：depot_tools 已经停在 CEF 钉住的版本上时，脚本自动跳过它的自更新（首次与升级 CEF 之后才更新一次；要强制更新加 `DEPOT_TOOLS_UPDATE=1`，要强制跳过加 `DEPOT_TOOLS_UPDATE=0`）。加 `--clean` 是从头编。
 
 平台前提：macOS 要完整的 Xcode（Xcode 27 起自带的 SDK 比 Chromium 支持的新，脚本会自动退到机器上的 26.x SDK，也可以用 `MAC_SDK_PATH` 指定）；Windows 要在 MSYS2 里跑，从 VS x64 Native Tools 环境启动，构建根放在 NTFS 盘。更多见 [tauri-runtime-kbcef 的 README](./src-tauri/tauri-runtime-kbcef/README.md)。
 
