@@ -26,7 +26,7 @@ dev/prod 并存隔离），而 Java 包/源码树固定 `app.kabegame`。stock C
 identifier 派生源码目录（不存在则 `exit(1)`）、生成包名，且 auto-launch 传相对形式
 `.MainActivity`（被 `am` 按 applicationId 展开 → 类不存在）。
 
-## fork 相对上游的 patch（tauri-cli 共 7 个：01–05、08、09）
+## fork 相对上游的 patch（tauri-cli 共 8 个：01–05、08、09、22）
 
 1. **`TAURI_ANDROID_PACKAGE` 解耦**（`src/mobile/{mod,android/{mod,dev,run}}.rs`）
    - `get_config`：包/目录改按 `android_package`（env 覆盖，未设或空回退 identifier =
@@ -37,7 +37,7 @@ identifier 派生源码目录（不存在则 `exit(1)`）、生成包名，且 a
      identifier，第二段是 namespace 派生的真实类（与 AGP `applicationIdSuffix` 同原理）。
    - `ensure_init`（`src/mobile/mod.rs`）:「项目过期」检查用来判断 java 源码目录是否存在的
      路径也改按 `android::android_package(app)` 推导。否则 identifier 按 mode 变
-     （`app.kabegame.dev`）时，该检查会误判「你修改了 identifier」并要求删 `gen/android` 重
+     （`app.kabegame.dev`）时，该检查会误判「你修改了 identifier」并要求删 `gen/android`（本仓库在 `packages/kabegame-android`，见第 8 条）重
      `tauri android init`（真机报 “project directory is outdated because you have modified your identifier”）。
 2. **`TAURI_NO_WEBKIT_DEPS` 跳过 webkit 打包依赖**（`src/interface/rust.rs`）
    - 设 `1`/`true` 时不注入 deb `libwebkit2gtk-4.1-0` / rpm `libwebkit2gtk-4.1.so.0`
@@ -54,7 +54,7 @@ identifier 派生源码目录（不存在则 `exit(1)`）、生成包名，且 a
    - 用法：`third/tauri-cli/target/release/cargo-tauri icon <方形源.png> -o <输出目录>`。
      dev 图标由 `icons/dev/icon.png` 生成（`icon.icns/ico/32/64/128/128@2x`，`icon.png` 保留
      为 1254px 母版）；`tauri.conf.json.handlebars` 按 `isDev` 选 `icons/dev/` 或 `icons/`；
-     安卓 dev 启动器图标另复制生成的 mipmap 到 `gen/android/app/src/debug/res/mipmap-*`
+     安卓 dev 启动器图标另复制生成的 mipmap 到 `packages/kabegame-android/app/src/debug/res/mipmap-*`
      （debug 变体覆盖 `src/main/res`，与 `app.kabegame.dev` / “Kabegame Dev” 标签配套）。
 4. **`tauri android check` 子命令**（`src/mobile/android/{mod,check}.rs`）
    - 新增 `Commands::Check(check::Options)` + `src/mobile/android/check.rs`：对 Android target
@@ -125,6 +125,23 @@ identifier 派生源码目录（不存在则 `exit(1)`）、生成包名，且 a
      `"bins": ["kabegame", "kabegame-cef-helper"]`;ComponentPlugin 仅在 **dev** 预构建
      helper(`cargo run` 无法同调用多编一个 bin)。
 
+8. **`TAURI_ANDROID_PROJECT_DIR`：Android 工程目录可以不在 `gen/android`**（`src/mobile/{mod,android/mod}.rs`、`src/icon.rs`，patch **22**）
+   - 上游把 Android Studio 工程写死在 `<tauri 目录>/gen/android`：`get_config` 组 cargo-mobile2 的配置时不填
+     `project_dir`，落到它的默认值；另有两处自己拼路径（CLI 与 Gradle 之间传参的 `…/.tauri/cli-options-server.json`、
+     `tauri icon` 的安卓图标输出目录）。
+   - 补丁让这三处都认环境变量 `TAURI_ANDROID_PROJECT_DIR`（相对 tauri 目录；要在 tauri 目录之内、不含空格，由
+     cargo-mobile2 校验）。未设或为空就是上游行为。
+   - 本仓库的工程在 `src-tauri/kabegame/packages/kabegame-android`，`scripts/paths.ts` 的 `ANDROID_PROJECT_DIR_REL`
+     是唯一来源，`mode-plugin.ts` 在安卓模式下把它设进环境。
+   - 其余环节不用改：tauri-build、tauri、wry 与各插件的构建脚本读的是 CLI 按配置算出来的
+     `TAURI_ANDROID_PROJECT_PATH` / `WRY_ANDROID_KOTLIN_FILES_OUT_DIR`；`app/build.gradle.kts` 里回到 tauri 目录的
+     `../../../` 因为新旧位置深度相同而原样可用。
+   - **dev 的文件监听要自己忽略新目录**：tauri-cli 内置忽略 `gen/`，搬出来后 Gradle 的构建产物会被监听到，
+     所以 `src-tauri/kabegame/.taurignore` 里有 `./packages/kabegame-android/`。
+   - 2026-12-07 验证：`deno task check -c kabegame --mode android` 通过，`gen/` 下没有重新长出 `android`；不带这个变量
+     直接跑 fork 的 `cargo tauri android check` 报「Android Studio project directory …/gen/android doesn't exist」（对照）。
+     真机 dev 与出包未测。
+
 ## 库 crate patch（经 root `[patch.crates-io]` 生效,非 CLI）
 
 - **06 `tauri-runtime` optional webkit**（`crates/tauri-runtime/{Cargo.toml,src/webview.rs}`）
@@ -181,7 +198,7 @@ identifier 派生源码目录（不存在则 `exit(1)`）、生成包名，且 a
 - `scripts/plugins/mode-plugin.ts`：android mode `prepareEnv` 设
   `TAURI_ANDROID_PACKAGE=app.kabegame`（固定）；注入 FFmpeg/rusty_v8/bindgen/`PKG_CONFIG_ALLOW_CROSS`
   等交叉 env，但**不**手写 target linker/CC/CXX/AR（由 `tauri android {build,check}` 经 cargo-mobile2 提供）。
-- `gen/android/app/build.gradle.kts`：`namespace = "app.kabegame"`（固定字面量）；
+- `packages/kabegame-android/app/build.gradle.kts`：`namespace = "app.kabegame"`（固定字面量）；
   `applicationId = tauriIdentifier`（JsonSlurper 读渲染后的 tauri.conf.json，按 mode）。
 - 手写 Kotlin（`MainActivity.kt`/`KgpgDocImage.kt`）固定 `package app.kabegame`，正常
   git 跟踪；`src/debug/res/values/strings.xml` 覆盖 debug 安装的应用名为 “Kabegame Dev”。
@@ -244,8 +261,11 @@ identifier 派生源码目录（不存在则 `exit(1)`）、生成包名，且 a
 
 ## 已知边界
 
-- `tauri android init`（重建 gen/android）未适配 `TAURI_ANDROID_PACKAGE`——仓库的
-  gen/android 是手工维护 + git 跟踪的，不应 re-init。
+- `tauri android init`（重建 Android 工程）未适配 `TAURI_ANDROID_PACKAGE`——仓库的
+  `packages/kabegame-android` 是手工维护 + git 跟踪的，不应 re-init。
+- 不经 `deno task` 直接跑 fork 的 `cargo tauri android …`（或从 Android Studio 里直接 Gradle sync / 构建，Gradle 任务会回调
+  CLI）时，环境里要带 `TAURI_ANDROID_PROJECT_DIR=packages/kabegame-android`（以及 `TAURI_ANDROID_PACKAGE`），否则 CLI 回退
+  `gen/android` 并报「Project directory … does not exist」。
 - stock CLI（未设自定义 env 时）的相关路径与上游 2.12.4 一致：`TAURI_ANDROID_PACKAGE`/webkit patch 仅在
   设置 env 的 kabegame 构建流程生效；`android check` 是纯新增子命令，不改动既有命令；`tauri icon`
   的 icns inset 仅影响 `.icns` 输出。桌面三平台构建不受影响。

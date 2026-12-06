@@ -1,5 +1,6 @@
 import { BasePlugin } from "./base-plugin.ts";
 import {
+  ANDROID_PROJECT_DIR_REL,
   CRAWLER_PLUGINS_DIR,
   FFMPEG_INSTALL_DIR,
   RELEASE_PLUGINS_DIR,
@@ -91,7 +92,7 @@ export class ModePlugin extends BasePlugin {
       bs.context.mode = modeObj;
       this.mode = modeObj;
       OSPlugin.isAndroid = modeObj.isAndroid;
-      // Android build 默认只出 aarch64:gen/android 的 RustPlugin.kt(ABI 收敛补丁)只创建
+      // Android build 默认只出 aarch64:packages/kabegame-android 的 RustPlugin.kt(ABI 收敛补丁)只创建
       // universal/arm64 两个 flavor,不带 --target 时 tauri CLI 按 Target::all() 全 4 ABI
       // 传 -ParchList=arm64,arm,...,gradle 配置期查 mergeArmDebugJniLibFolders 直接失败;
       // 其它 ABI 也没有自建 rusty_v8/FFmpeg 产物。显式传过 --target/-t 时不注入。
@@ -134,6 +135,9 @@ export class ModePlugin extends BasePlugin {
         // 解耦。由 fork 的 cargo-tauri(third/tauri/crates/tauri-cli)消费,stock CLI 会忽略此变量。
         // 见 cocs/tauri/TAURI_CLI_FORK.md。
         this.setEnv("TAURI_ANDROID_PACKAGE", "app.kabegame");
+        // Android Studio 工程不在 stock 的 gen/android，在 packages/kabegame-android（相对 tauri 目录）。
+        // 同样由 fork 的 cargo-tauri 消费（tauri 补丁 22）；不设时它会去找 gen/android 而报工程目录不存在。
+        this.setEnv("TAURI_ANDROID_PROJECT_DIR", ANDROID_PROJECT_DIR_REL);
         // rusty_v8 官方自 v0.102.0 起不再发布 aarch64-linux-android 预编译产物,
         // Android 交叉编译依赖自建产物(librusty_v8 静态库 + src_binding.rs),
         // 存放在 bin/android/arm64/rusty_v8-build/(gitignore、不入库,由

@@ -1,0 +1,78 @@
+diff --git a/crates/tauri-cli/src/icon.rs b/crates/tauri-cli/src/icon.rs
+index 7ce4294fb9114c86f904ae13b2dad12487687a5e..56e753f3e1f45ad9388452ba3df8a4f6e85c5b79 100644
+--- a/crates/tauri-cli/src/icon.rs
++++ b/crates/tauri-cli/src/icon.rs
+@@ -641,7 +641,9 @@ fn android(
+   let android_out = out_dir
+     .parent()
+     .unwrap()
+-    .join("gen/android/app/src/main/res/");
++    // kabegame fork: Android 工程目录可由 TAURI_ANDROID_PROJECT_DIR 覆盖
++    .join(crate::mobile::android::android_project_dir_rel())
++    .join("app/src/main/res/");
+   let out = if android_out.exists() {
+     android_out
+   } else {
+diff --git a/crates/tauri-cli/src/mobile/android/mod.rs b/crates/tauri-cli/src/mobile/android/mod.rs
+index 1cdbd3f169659adb52adc6df9448ccbc20cf2bcd..d206dfc5d466ca662e210656ac0f948b9d7bae2a 100644
+--- a/crates/tauri-cli/src/mobile/android/mod.rs
++++ b/crates/tauri-cli/src/mobile/android/mod.rs
+@@ -140,6 +140,23 @@ pub fn android_package(app: &App) -> String {
+     .unwrap_or_else(|| app.identifier().to_string())
+ }
+ 
++/// kabegame fork: Android 工程目录(Android Studio 工程,相对 tauri 目录)。stock 写死 `gen/android`;
++/// `TAURI_ANDROID_PROJECT_DIR` 可把它换到 tauri 目录内的别处(如 `packages/kabegame-android`)。
++/// 未设置或为空时回退 `gen/android`,即 stock 行为。合法性(在 tauri 目录之内、不含空格)由
++/// cargo-mobile2 的 `Config::from_raw` 校验。
++pub fn android_project_dir_override() -> Option<String> {
++  std::env::var("TAURI_ANDROID_PROJECT_DIR")
++    .ok()
++    .map(|dir| dir.trim().trim_end_matches('/').to_string())
++    .filter(|dir| !dir.is_empty())
++}
++
++/// kabegame fork: [`android_project_dir_override`] 或 stock 的 `gen/android`,给不经 cargo-mobile2
++/// 配置、自己拼路径的地方用(CLI 与 Gradle 之间的 options server 文件、`tauri icon` 的输出目录)。
++pub fn android_project_dir_rel() -> String {
++  android_project_dir_override().unwrap_or_else(|| "gen/android".to_string())
++}
++
+ /// kabegame fork: 与 cargo-mobile2 `App::android_identifier_escape_kotlin_keyword`
+ /// 相同的转义逻辑,但作用于任意包名字符串(而非固定 identifier)。
+ fn escape_kotlin_keywords(package: &str) -> String {
+@@ -180,9 +197,12 @@ pub fn get_config(
+       ),
+     ],
+     min_sdk_version: Some(config.bundle.android.min_sdk_version),
++    // kabegame fork: 工程目录可由 TAURI_ANDROID_PROJECT_DIR 覆盖(None 即 stock 的 gen/android)
++    project_dir: android_project_dir_override(),
+     ..Default::default()
+   };
+-  let config = AndroidConfig::from_raw(app.clone(), Some(raw)).unwrap();
++  let config = AndroidConfig::from_raw(app.clone(), Some(raw))
++    .expect("invalid Android project config (check TAURI_ANDROID_PROJECT_DIR)");
+ 
+   let metadata = AndroidMetadata {
+     supported: true,
+diff --git a/crates/tauri-cli/src/mobile/mod.rs b/crates/tauri-cli/src/mobile/mod.rs
+index c1cd49175740d34790aa4bceac726cff63b00ef4..82d61bb0a3b51b14be70c1db4f99bfaa3f04969f 100644
+--- a/crates/tauri-cli/src/mobile/mod.rs
++++ b/crates/tauri-cli/src/mobile/mod.rs
+@@ -386,13 +386,13 @@ struct OptionsServerInfo {
+ /// Path of the file the `dev` and `build` commands use to share the options server details
+ /// with the Xcode and Android Studio build scripts.
+ fn options_server_file(target: Target, tauri_dir: &Path) -> PathBuf {
++  // kabegame fork: Android 工程目录可由 TAURI_ANDROID_PROJECT_DIR 覆盖,这个文件跟着工程走
+   let project_dir = match target {
+-    Target::Android => "android",
++    Target::Android => PathBuf::from(android::android_project_dir_rel()),
+     #[cfg(target_os = "macos")]
+-    Target::Ios => "apple",
++    Target::Ios => PathBuf::from("gen").join("apple"),
+   };
+   tauri_dir
+-    .join("gen")
+     .join(project_dir)
+     .join(".tauri")
+     .join("cli-options-server.json")

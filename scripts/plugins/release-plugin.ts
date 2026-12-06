@@ -7,7 +7,7 @@ import { BuildSystem } from "../build-system.ts";
 import { Component } from "./component-plugin.ts";
 import { OSPlugin } from "./os-plugin.ts";
 import { ensureDir, platformExeExt, readCargoTomlVersion, run } from "../utils.ts";
-import { ARTIFACT_DIR, RELEASE_DIR, ROOT } from "../utils.ts";
+import { ANDROID_PROJECT_DIR, ARTIFACT_DIR, RELEASE_DIR, ROOT } from "../utils.ts";
 
 function walkFiles(dir: string): string[] {
   return glob.sync("**/*", {
@@ -99,7 +99,7 @@ function cliReleaseAssetFileName(params: {
 // 安装包所在的目录。Linux 一次构建出 deb 与 rpm 两种，各在自己的目录里；只返回存在的。
 function findBundleDirs(root: string): string[] {
   const bundle = path.join(ARTIFACT_DIR, "release", "bundle");
-  const candidates = OSPlugin.isAndroid ? [path.join(root, "src-tauri", "kabegame", "gen", "android", "app", "build", "outputs", "apk", "universal", "release")]
+  const candidates = OSPlugin.isAndroid ? [path.join(ANDROID_PROJECT_DIR, "app", "build", "outputs", "apk", "universal", "release")]
     : OSPlugin.isMacOS ? [path.join(bundle, "dmg")]
     : OSPlugin.isWindows ? [path.join(bundle, "nsis")]
     : OSPlugin.isLinux ? [path.join(bundle, "deb"), path.join(bundle, "rpm")]

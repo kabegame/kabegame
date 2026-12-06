@@ -586,3 +586,17 @@ assets 缓存一次运行、工程目录 LRU 100，都不失效；宿主每次�
 | [ ] | KA3 应用已在运行时双击 | 同上 | Kabegame 开着，双击另一个 `.kgpg` | 不起第二个实例，已有的窗口打开导入列表 | 未测 |
 | [ ] | KA4 从应用菜单启动 | 同上 | 从应用菜单点 Kabegame | 照常启动，不弹导入列表（`%f` 为空） | 未测 |
 | [ ] | KA5 rpm | Fedora | 装新出的 rpm，双击一个 `.kgpg` | 同 KA2（没有安装后脚本，关联由系统的文件触发器刷新） | 未测 |
+
+## Android 工程搬到 `packages/kabegame-android`
+
+2026-12-07。Android Studio 工程从 `src-tauri/kabegame/gen/android` 搬到 `src-tauri/kabegame/packages/kabegame-android`（同时搬的还有 GNOME Shell 扩展、Plasma 壁纸插件与各平台的打包素材，见 changelog）。上游 tauri-cli 把工程位置写死，新增 tauri 补丁 22 让它认 `TAURI_ANDROID_PROJECT_DIR`；`mode-plugin.ts` 在安卓模式下设置。Gradle 里回到 tauri 目录的 `../../../` 因为新旧位置深度相同不用改。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | AP1 补丁序列 | host | `deno task patch tauri --check` | 22 个补丁链式预检通过 | 2026-12-07 Claude：OK |
+| [x] | AP2 安卓 check | host | `deno task check -c kabegame --mode android --skip vue` | cargo-tauri 按新源码重编；`cargo tauri android check` 通过；`src-tauri/kabegame/gen/` 下没有重新长出 `android` | 2026-12-07 Claude：通过（2 分 13 秒），`gen/` 下只有 `schemas` |
+| [x] | AP3 对照：不带环境变量 | host | 在 `src-tauri/kabegame/` 里不设 `TAURI_ANDROID_PROJECT_DIR` 直接跑 fork 的 `cargo tauri android check --features android` | 去找老位置并报错 | 2026-12-07 Claude：`Android Studio project directory …/gen/android doesn't exist`，说明生效的是这个变量 |
+| [ ] | AP4 真机 dev | Android 真机 | `deno task dev -c kabegame --mode android` | 构建、安装、启动正常，页面热更新可用；改前端文件不会因为 Gradle 产物反复触发 Rust 重编（`.taurignore`） | 未测 |
+| [ ] | AP5 出包 | 安卓构建环境 | `deno task b -c kabegame --android --release` | 出 apk，并被复制到 `.kabegame/release/`（发布脚本按新路径找） | 未测 |
+| [ ] | AP6 Android Studio 直接打开 | Android Studio | 打开 `packages/kabegame-android` 做 Gradle sync | 环境里没有 `TAURI_ANDROID_PROJECT_DIR` 时 Gradle 回调 CLI 会报工程目录不存在；带上后正常 | 未测；已写进 CLI fork 文档「已知边界」 |
+| [ ] | AP7 `tauri icon` | host | 带 `TAURI_ANDROID_PROJECT_DIR` 跑 fork 的 `cargo tauri icon` | 安卓图标写进新工程的 `app/src/main/res` | 未测 |

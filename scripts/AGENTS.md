@@ -29,7 +29,7 @@ deno task b -c kabegame --skip cargo       # 仅构建 Vue
 deno task b -c kabegame --skip vue         # 仅构建 Cargo
 deno task b --release                  # 将产物复制到 release/
 deno task b -c kabegame --mode android     # 构建 Android APK/AAB（除非传入 --target/-t，
-                                       # 否则 mode-plugin 会注入 --target aarch64；gen/android RustPlugin.kt 仅有 arm64 flavor）
+                                       # 否则 mode-plugin 会注入 --target aarch64；packages/kabegame-android 的 RustPlugin.kt 仅有 arm64 flavor）
 deno task build:web                    # Web 发布版（demo.kabegame.com）：宿主机负责构建全部 JS（Vite 的 dist-kabegame-web
                                        # + 插件 .kgpg），docker（linux/amd64）通过 --skip vue 仅构建 Rust。
                                        # 前端输出目录按模式区分，必须保持独立：web →

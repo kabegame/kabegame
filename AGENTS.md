@@ -34,6 +34,7 @@ Kabegame 是一款跨平台动漫壁纸爬取与管理工具，使用 **Tauri 2*
 - `src-crawler-plugins/` — JS/TS 爬虫插件子仓库，一个单独的 pnpm workspace 根
 - `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/` — Linux 插件模式的 Plasma 6 壁纸插件（C++ QML 模块 + KPackage）：找 Kabegame 的 PipeWire 壁纸节点铺满显示、把桌面上的鼠标发回；`deno task build:plasma-plugin` 构建，随应用 resources 分发，切到插件模式时由应用按修订号装进用户目录，deb 卸载时删掉；见其 README
 - `src-tauri/kabegame/packages/kabegame-gnome-shell-extension/` — Linux 插件模式的 GNOME Shell 扩展（GNOME 42–51）：把 Kabegame 的壁纸窗口放到桌面、经 D-Bus 报窗口位置；`core.js` 加 45 之前（`legacy.js`）或之后（`esm.js`）的包装，由应用 `include_str!` 编进程序，切到插件模式时按 Shell 版本拼好装进用户目录；见其 README
+- `src-tauri/kabegame/packages/kabegame-android/` — Android Studio 工程（手工维护、git 跟踪，不要 `tauri android init` 重建）。Tauri 约定的位置是 `gen/android`，靠 tauri 补丁 22 的 `TAURI_ANDROID_PROJECT_DIR` 搬到这里（安卓模式下由 `mode-plugin.ts` 设置，路径的唯一来源是 `scripts/paths.ts` 的 `ANDROID_PROJECT_DIR_REL`）；见 [CLI fork 文档](cocs/tauri/TAURI_CLI_FORK.md)
 - `src-tauri/kabegame/packaging/` — 各平台安装包的打包素材，路径由 `tauri.conf.json.handlebars` 与 `build.rs` 引用：`linux/`（`common/` 是 deb 与 rpm 共用的：desktop 条目、`.kgpg` 的 MIME 定义、卸载后脚本 `postrm.sh`；`deb/` 只有 deb 的安装后脚本；`aur/` 是 AUR 的 `kabegame-bin`，由 `.github/workflows/aur-publish.yml` 发布）、`macos/`（打包时合并的 `Info.plist`、裸可执行文件与 helper 内嵌的 plist，`dmg/` 是安装镜像的背景图）、`windows/`（内嵌的 app manifest，`nsis/` 是安装钩子）
 - `third-patches/` — 带编号的补丁序列，用于保持 `third/` 子模块gitlink指向上游，但运行时附带仓库的补丁
 
