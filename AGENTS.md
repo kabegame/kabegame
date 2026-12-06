@@ -177,6 +177,15 @@ struct Foo {
 
 **观测运行时调用（IPC、事件、加载次数）一律用 debug ingest 插桩**（[cocs/debug/DEBUG_INGEST.md](cocs/debug/DEBUG_INGEST.md)：前端 `sendDebugEvent`、Rust `kabegame_core::kb_debug!`——两者都只是 trace 日志，由 debug 构建的订阅层转发到 dev server——固定 `session_id`，读 `.kabegame/debug/debug-<session_id>.ndjson`）。**不要**经 CDP 去包装 `window.__TAURI_INTERNALS__.invoke` 来计数——它是不可写、不可配置的属性，赋值在非严格模式下静默失败，计数永远为空，会被误读成「没有发生调用」；CEF 下普通 invoke 也不走 `fetch`，抓网络请求同样看不全。上报是异步的，日志行的到达顺序不等于调用顺序，排先后要看事件自带的 `ts`。临时插桩统一带 `// DEBUG-<主题>` 注释，验证完删除。
 
+## 分支命名
+
+分支按版本归组：
+
+- 版本分支：`v<版本号>/main`，当前是 `v4.7.1/main`。
+- 项目分支：`v<版本号>/feat/<项目名>`，例如 `v4.7.1/feat/custom-titlebar`。
+
+新开项目分支照这个命名，不要再用不带版本号的 `feat/<项目名>`。
+
 ## 语言规范
 所有与用户的交流均使用简体中文。
 任务计划、进度说明、问题分析、调试结论和最终回答均使用中文。
