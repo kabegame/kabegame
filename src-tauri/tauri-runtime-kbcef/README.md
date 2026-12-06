@@ -385,6 +385,12 @@ CEFBUILD=~/kabegame-cefbuild deno task build:chromium
 ## 当前限制
 
 - CEF Views 对部分 Tauri window API 没有等价能力；运行时对这些 API 返回保守值或 no-op。
+  窗口图标是实现了的：建窗时的 `icon` 与运行中的 `Window::set_icon` 走同一个 `apply_window_icon`
+  （`CefWindow::SetWindowIcon` + `SetWindowAppIcon`，RGBA 原样交给 CEF）。Linux 上 X11 写 `_NET_WM_ICON`，
+  Wayland 要混成器支持 `xdg_toplevel_icon_v1`（KWin 6.3 起），不支持时窗口图标跟 app id 的 `.desktop` 走、设置无效；
+  macOS 的窗口没有图标。
+  Wayland 上图标挂在只在窗口显示时才存在的 `xdg_toplevel` 上，Chromium 原本会把显示之前、隐藏期间设的图标丢掉
+  （窗口显示成 Chromium 的默认图标），CEF 补丁 16 让它记住并在每次显示时设上，runtime 不用管设的时机。
 - Linux CEF 的 GL 后端固定 ANGLE/GL；ozone 后端由 `linux_ozone_platform()` 按会话探测（`WAYLAND_DISPLAY` 有值走原生 Wayland，否则 X11），`GDK_BACKEND` 与 `--ozone-platform` 取同一个值，`KABEGAME_OZONE_PLATFORM=x11|wayland` 可强制覆盖。**不要在别处另行判断后端。**
 - 三个桌面平台在 **CEF standard** 模式下都安装拖出 resolver；当使用已重编且包含
   `third-patches/cef/03-drag-source-filenames.patch` 的 CEF 时，图库拖出会交付真实本地

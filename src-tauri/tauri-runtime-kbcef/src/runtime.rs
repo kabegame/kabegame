@@ -29,10 +29,7 @@ mod imp {
     use tao::platform::unix::EventLoopBuilderExtUnix;
     #[cfg(target_os = "windows")]
     use tao::platform::windows::EventLoopBuilderExtWindows;
-    use tao::{
-        event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy},
-        window::Icon as TaoIcon,
-    };
+    use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
     use tauri_runtime::window::WindowId;
     use tauri_runtime::{
         dpi::{PhysicalPosition, PhysicalSize, Position, Size},
@@ -927,7 +924,8 @@ mod imp {
         Fullscreen(bool),
         Focus,
         Focusable(bool),
-        Icon(TaoIcon),
+        /// 原始 RGBA 图标（宽、高）。窗口是 CEF Views 窗口，tao 的图标类型用不上。
+        Icon(Vec<u8>, u32, u32),
         SkipTaskbar(bool),
         CursorGrab(bool),
         CursorVisible(bool),
@@ -1244,20 +1242,7 @@ mod imp {
                 // 应用图标(标题栏 + 任务栏)。CEF Views 默认是 Chromium 图标,
                 // tao 的 window_icon 在 windowed 路径用不上,故这里显式设置。
                 if let Some(icon) = self.icon.as_ref() {
-                    if let Some(mut image) = image_create() {
-                        if image.add_bitmap(
-                            1.0,
-                            icon.1 as i32,
-                            icon.2 as i32,
-                            ColorType::RGBA_8888,
-                            AlphaType::POSTMULTIPLIED,
-                            Some(icon.0.as_slice()),
-                        ) != 0
-                        {
-                            window.set_window_icon(Some(&mut image));
-                            window.set_window_app_icon(Some(&mut image));
-                        }
-                    }
+                    apply_window_icon(window, &icon.0, icon.1, icon.2);
                 }
 
                 // 居中(Tauri `center: true`)。在 show 前居中,避免可见跳动。
@@ -1502,6 +1487,30 @@ mod imp {
     #[cfg(not(target_os = "linux"))]
     fn client_frame_insets(_window: &cef::Window) -> FrameInsets {
         FrameInsets::default()
+    }
+
+    /// 把 RGBA 图标设成窗口图标与应用图标（标题栏、任务栏、切换器）。建窗时与
+    /// `Window::set_icon` 共用；图标数据与宽高不符时 CEF 拒收，窗口保持原图标。
+    ///
+    /// 窗口显示之前、隐藏期间都可以设：X11 上图标是窗口属性；Wayland 上图标挂在只在窗口显示时
+    /// 才存在的 `xdg_toplevel` 上，Chromium 原本会把这时设的图标丢掉，CEF 补丁 16 让它记住、
+    /// 每次显示时设上。
+    fn apply_window_icon(window: &cef::Window, rgba: &[u8], width: u32, height: u32) {
+        let Some(mut image) = image_create() else {
+            return;
+        };
+        if image.add_bitmap(
+            1.0,
+            width as i32,
+            height as i32,
+            ColorType::RGBA_8888,
+            AlphaType::POSTMULTIPLIED,
+            Some(rgba),
+        ) != 0
+        {
+            window.set_window_icon(Some(&mut image));
+            window.set_window_app_icon(Some(&mut image));
+        }
     }
 
     fn attach_windowed_browser_views(shared: &mut WindowedWindowShared, window: &cef::Window) {
@@ -4187,7 +4196,11 @@ mod imp {
                 window.focused = true;
             }
             WindowSet::Focusable(_) => {}
-            WindowSet::Icon(_) => {}
+            WindowSet::Icon(rgba, width, height) => {
+                if let Some(ref cef_window) = cef_window {
+                    apply_window_icon(cef_window, &rgba, width, height);
+                }
+            }
             WindowSet::SkipTaskbar(_) => {}
             WindowSet::CursorGrab(_) => {}
             WindowSet::CursorVisible(_) => {}

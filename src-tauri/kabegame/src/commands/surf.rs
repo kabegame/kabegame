@@ -15,6 +15,37 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
+/// 畅游窗口图标的边长上限（像素）。favicon 多数不超过 128；更大的缩到这个尺寸，
+/// X11 上图标的像素整张写进窗口属性，不必带更大的。
+#[cfg(not(target_os = "android"))]
+const SURF_WINDOW_ICON_MAX: u32 = 256;
+
+/// 把畅游记录的 favicon（站点返回的原始字节：ico / png / jpg / gif / webp 等）解成窗口图标。
+/// 解不了（SVG、损坏的数据）返回 `None`，窗口保持应用图标。
+#[cfg(not(target_os = "android"))]
+fn surf_window_icon(bytes: &[u8]) -> Option<tauri::image::Image<'static>> {
+    let image = image::load_from_memory(bytes).ok()?;
+    let image = if image.width().max(image.height()) > SURF_WINDOW_ICON_MAX {
+        image.resize(
+            SURF_WINDOW_ICON_MAX,
+            SURF_WINDOW_ICON_MAX,
+            image::imageops::FilterType::Lanczos3,
+        )
+    } else {
+        image
+    };
+    let rgba = image.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(tauri::image::Image::new_owned(
+        rgba.into_raw(),
+        width,
+        height,
+    ))
+}
+
 /// RFC6265 风格的域匹配：`.example.com` 与 `www.example.com` 等子域。
 fn cookie_domain_matches_site_host(cookie_domain: &str, site_host: &str) -> bool {
     let cd = cookie_domain.trim_start_matches('.').to_lowercase();
@@ -212,6 +243,13 @@ pub async fn surf_start_session<R: Runtime>(
         for script in surf_initialization_scripts() {
             builder = builder.initialization_script(script);
         }
+        // 窗口图标取畅游记录的 favicon。记录还没有图标（或解不了）时先用应用图标，
+        // 本次抓到 favicon 后再换（见函数末尾）。
+        if let Some(icon) = record.icon.as_deref().and_then(surf_window_icon) {
+            builder = builder
+                .icon(icon)
+                .map_err(|e| format!("设置 surf 窗口图标失败: {}", e))?;
+        }
         let builder = builder
             .on_page_load({
                 let app = app.clone();
@@ -406,10 +444,23 @@ pub async fn surf_start_session<R: Runtime>(
 
     let record_id_for_icon = record.id.clone();
     let host_for_icon = host.clone();
+    let icon_before = record.icon.clone();
+    let app_for_icon = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Some(icon) = fetch_favicon(&host_for_icon).await {
             let _ = Storage::global().update_surf_record_icon(&record_id_for_icon, &icon);
             // `update_surf_record_icon` 内已通过 GlobalEmitter 发出 `SurfRecordChanged`（iconChanged）
+
+            // 窗口图标跟着记录走：建窗时记录还没有图标（新站点）或图标换了，就在这里补上。
+            if icon_before.as_deref() != Some(icon.as_slice()) {
+                if let (Some(window), Some(image)) =
+                    (app_for_icon.get_window(&label), surf_window_icon(&icon))
+                {
+                    if let Err(error) = window.set_icon(image) {
+                        tracing::warn!("设置畅游窗口图标失败: {error}");
+                    }
+                }
+            }
         }
     });
 
@@ -509,4 +560,49 @@ pub async fn surf_get_cookies<R: Runtime>(app: AppHandle<R>) -> Result<SurfCooki
         cookie_string,
         host: Some(host),
     })
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod tests {
+    use super::{surf_window_icon, SURF_WINDOW_ICON_MAX};
+    use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+    use std::io::Cursor;
+
+    fn encoded(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
+        let image = RgbaImage::from_pixel(width, height, Rgba([10, 20, 30, 255]));
+        let mut bytes = Vec::new();
+        DynamicImage::ImageRgba8(image)
+            .write_to(&mut Cursor::new(&mut bytes), format)
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn favicon_formats_decode_to_rgba() {
+        // `/favicon.ico` 多是 ico，Google 的 favicon 服务给 png
+        for format in [ImageFormat::Ico, ImageFormat::Png] {
+            let icon = surf_window_icon(&encoded(32, 32, format)).unwrap();
+            assert_eq!((icon.width(), icon.height()), (32, 32));
+            assert_eq!(icon.rgba().len(), 32 * 32 * 4);
+            assert_eq!(&icon.rgba()[..4], &[10, 20, 30, 255]);
+        }
+    }
+
+    #[test]
+    fn oversized_favicon_is_scaled_down_keeping_aspect() {
+        let icon = surf_window_icon(&encoded(1024, 512, ImageFormat::Png)).unwrap();
+        assert_eq!(
+            (icon.width(), icon.height()),
+            (SURF_WINDOW_ICON_MAX, SURF_WINDOW_ICON_MAX / 2)
+        );
+        assert_eq!(icon.rgba().len() as u32, icon.width() * icon.height() * 4);
+    }
+
+    #[test]
+    fn undecodable_favicon_keeps_the_app_icon() {
+        // SVG 与抓回来的错误页都解不了：返回 None，窗口保持应用图标
+        assert!(surf_window_icon(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>").is_none());
+        assert!(surf_window_icon(b"<!doctype html><title>404</title>").is_none());
+        assert!(surf_window_icon(&[]).is_none());
+    }
 }

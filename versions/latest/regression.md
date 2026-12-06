@@ -84,6 +84,28 @@
 | [x] | TB65 各颜色主题下的按钮 | Linux KDE Wayland | 逐个切换颜色主题，开关应用背景 | 图标在每个主题的标题栏上都看得清 | 未测 |
 | [x] | TB69 冷启动后按钮图标的颜色 | Linux KDE Wayland（系统深色主题） | 冷启动应用 4 次，每次启动后读 `<meta name="theme-color">`，截图量关闭图标的颜色 | 每次启动后页面都报出标题栏底色，图标是深色，不用切一次颜色主题才变对 | 2026-12-06 Claude：用户报告冷启动后图标是淡灰色、切主题后变黑。原因是标题栏挂载时样式还没生效、读到的底色是透明的，没有写出 meta，原生按钮退回按系统深色主题取了浅色图标（那次实例里 meta 不存在，图标最深处是 `#e8e9ed`）。改成读不到就每 200 ms 重试、`<head>` 里加进样式表时也重读之后，4 次冷启动 meta 都是 `#fff5f8`，窗口激活时图标是 `#5f6368` |
 
+## 畅游窗口图标跟随畅游记录
+
+2026-12-06。畅游窗口的图标取畅游记录的 favicon（`surf_records.icon`，站点返回的原始字节）：建窗时记录已有图标就解成 RGBA 交给 builder；本次打开抓到的 favicon 与建窗时记录里的不同（新站点还没有图标、站点换了图标）时，抓到后对窗口 `set_icon`。解不了的图标（SVG、错误页）保持 Kabegame 图标。runtime 的 `Window::set_icon` 之前是空操作，这次实现（`CefWindow::SetWindowIcon` + `SetWindowAppIcon`）。
+
+Wayland 上逐窗口图标要混成器支持 `xdg_toplevel_icon_v1`。图标挂在 `xdg_toplevel` 上，Chromium 在窗口显示时才建它、隐藏时销毁，显示之前或隐藏期间设的图标被丢掉、换成 Chromium 的默认图标（改之前所有窗口在这类桌面上都是 Chromium 图标）。CEF 补丁 16（Chromium 侧）让 `WaylandToplevelWindow` 记住最后一次设的图标、每次建 `xdg_toplevel` 时设上。
+
+实测环境：Linux KDE Plasma 6 Wayland（缩放 1.45），用户正在运行的 dev，libcef 带补丁 16。打勾的项是 Claude 经 CDP 调 `surf_start_session` 等命令，用 KWin 脚本读各窗口图标的尺寸（`window.icon` 的 `availableSizes`：Chromium 默认图标 128×128，dev 的应用图标 1254×1254，favicon 是它自己的尺寸），并全屏截图裁出窗口标题栏看到的。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | SI1 编译与单测 | Linux | `deno task check -c kabegame --skip vue`；`deno task test -c kabegame --skip vue -- -p kabegame --lib commands::surf::tests` | 0 error；3 个测试通过 | 2026-12-06 Claude：cargo check 0 error；`favicon_formats_decode_to_rgba`（ico、png）、`oversized_favicon_is_scaled_down_keeping_aspect`（1024×512 → 256×128）、`undecodable_favicon_keeps_the_app_icon`（SVG、HTML、空）通过。另用 dev 库里 12 条记录的真实 favicon（ico 16–256、png）跑过解码，全部解得出 |
+| [x] | SI2 已有图标的站点 | Linux KDE Plasma 6 Wayland dev | 打开畅游记录里已有图标的 `www.bilibili.com` | 窗口标题栏是站点图标 | 2026-12-06 Claude：KWin 报图标 32×32（记录里是 32×32 的 ico），截图里标题栏是 bilibili 的图标。对照：同一份代码配不带补丁 16 的 libcef，畅游窗口与主窗口都是 Chromium 的蓝色图标（128×128） |
+| [x] | SI3 新站点 | 同上 | 对从没打开过的 `www.wikipedia.org` 开始畅游（命令返回的记录 `icon` 为空） | 窗口先是 Kabegame 图标，favicon 取到后换成站点图标，记录里也有了图标 | 2026-12-06 Claude：窗口出现时图标 1254×1254（应用图标），约 1 秒后变成 48×48，截图是维基百科的 W；记录的 `icon` 写入 2734 字节的 ico。测完关了窗口、删了这条记录 |
+| [ ] | SI4 取不到或解不了图标 | 同上 | 打开一个 favicon 是 SVG 或取不到 favicon 的站点；断网时打开已有图标的站点 | 前者保持 Kabegame 图标、不报错；后者用记录里已有的图标 | 未测（解不了返回空有单测） |
+| [x] | SI5 复用窗口 | 同上 | bilibili 的畅游窗口开着时再调一次 `surf_start_session` | 窗口被带到前台，图标不变 | 2026-12-06 Claude：仍是 32×32 |
+| [x] | SI6 隐藏再显示 | 同上 | 对畅游窗口调窗口的 `hide`，再 `show` | 重新显示后仍是站点图标 | 2026-12-06 Claude：隐藏后窗口从 KWin 列表里消失，显示后回来，图标仍是 48×48（补丁 16 在重建 `xdg_toplevel` 时设上） |
+| [x] | SI7 主窗口的图标 | 同上 | KWin 脚本读主窗口图标的尺寸 | 是应用图标，不是 Chromium 默认图标 | 2026-12-06 Claude：不带补丁 16 时 128×128（Chromium 默认图标），带上之后 1254×1254（dev 的应用图标）；各畅游窗口各是各的站点图标。爬虫窗口与主窗口收到托盘再打开没测 |
+| [ ] | SI8 X11 | Linux X11（GNOME / KDE） | 同 SI2、SI3，另用 `xprop -id <窗口> _NET_WM_ICON` 看 | 图标是站点图标，属性里有对应尺寸的像素 | 未测 |
+| [ ] | SI9 Windows | Windows | 同 SI2、SI3 | 标题栏左上角与任务栏是站点图标 | 未测 |
+| [ ] | SI10 不支持逐窗口图标的 Wayland 桌面 | GNOME Wayland 等 | 打开畅游窗口 | 图标保持桌面按 app id 给的那个，不报错、不崩溃 | 未测 |
+| [ ] | SI11 任务栏与窗口切换器 | Linux KDE Wayland（已安装版） | 打开两个站点的畅游窗口，看任务栏与 Alt+Tab | 各窗口是各自的站点图标（任务栏把同一应用的窗口合并成一组时，组的图标由桌面决定） | 未测：dev 的窗口没有对应的 `.desktop`，任务栏表现与安装版不同 |
+
 ## 文件拖入：冒泡热区与导入弹窗
 
 2026-12-06。文件拖入改成冒泡的热区链：`hitTestDragZones` 返回落点父链上由内到外的热区，`resolveDragDrop` 沿链问 `plan()`，返回 null 交给外层，带 `block` 的热区（只有 `KbPath`）不接也不外冒。最外层是 `useAppFileDrop` 登记在 `document.body` 上的根热区，弹窗都 teleport 到 body，弹窗上的落点也冒到它；根热区按 `classifyAppDrop` 分类：全是 `.kgpg` 进插件包导入列表，有一个不是就进本地导入弹窗（混在里面的 `.kgpg` 忽略并提示），什么都不剩提示「此处不支持」。画廊与插件页自己的热区删除；画册页的热区保留，选中可导入的画册时拦下并预填输出画册（文件夹画册另带复制进同步目录），收藏 / 隐藏 / 标签目录 / 未选中冒到根热区。松手不再直接提交：本地资源经 `dropLocal` 进本地导入弹窗（开着时只追加路径，草稿不动），`.kgpg` 的所有入口经 `stores/pluginImport.ts` 的 `request` 进多选导入列表，点某一行打开只读预览 `PluginPreviewDialog`。拖拽浮层改用 `useLayerZIndex`，盖在对话框之上。见 `cocs/ui/FILE_DROP_ZONES.md`。
