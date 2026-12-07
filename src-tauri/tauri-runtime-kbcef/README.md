@@ -53,9 +53,9 @@ Windows/Linux 使用 `Ctrl+Shift+D`。
 
 ## 自绘标题栏
 
-主窗口在 Linux 与 macOS 上是无边框窗口，标题栏由应用页自己画（前端的约定见 `cocs/ui/COMPONENT_LIBRARY.md`「窗口标题栏」）。
-Windows 的主窗口、以及畅游 / 爬虫 / 壁纸窗口仍是系统标题栏。runtime 做两件事：把页面声明的拖动区交给窗口；把登记的标题栏高度报给 CEF
-（Linux 上换窗口框架，macOS 上摆红绿灯）。
+主窗口在三个桌面平台上都是无边框窗口，标题栏由应用页自己画（前端的约定见 `cocs/ui/COMPONENT_LIBRARY.md`「窗口标题栏」）。
+畅游 / 爬虫窗口仍是系统标题栏；壁纸窗口无边框但不登记标题栏，不受这一节影响。runtime 做三件事：把页面声明的拖动区交给窗口；
+把登记的标题栏高度报给 CEF（Linux 上换窗口框架，macOS 上摆红绿灯）；Windows 上把 Chromium 摘掉的系统菜单补回来。
 
 - **登记**：`tauri_runtime_kbcef::custom_titlebar(label, height_dip)`（`titlebar.rs`，label → 高度的进程内表），必须在建窗前调，
   写法同 `allow_app_local_resources` / `disable_wheel_zoom`。key 是 webview 的 label；主窗口的 window 与 webview 同名 `main`。
@@ -108,6 +108,21 @@ Windows 的主窗口、以及畅游 / 爬虫 / 壁纸窗口仍是系统标题栏
   - 系统标题栏的高度被改成了 36，但这一行里页面声明 `no-drag` 的元素照样收到真实点击（AppKit 的标题栏视图不截走），拖动区里按下时页面收不到事件。
   - 拖空白处移动窗口；双击放大到铺满可见区域、`is_maximized` 为真，再双击还原；右键空白处什么都不发生（macOS 没有窗口菜单，页面也收不到
     `contextmenu`）；红灯走 `CloseRequested`（主窗口隐藏到托盘），黄灯最小化，绿灯进全屏（全屏时页面不画标题栏）。
+- **Windows：原生帧 + 补回系统菜单（不需要 CEF 补丁）**：CEF 只在 Windows 上给无边框窗口设 `remove_standard_frame`
+  （Linux 上设了有缩放残影，见补丁 13），窗口因此走 CEF 的 `CaptionlessFrameView`：命中测试先答边缘 4 DIP / 角 16 DIP 的
+  缩放方向（最大化与全屏时取消），再把拖动区答成 `HTCAPTION`，之后的移动、Aero Snap、双击最大化、右键系统菜单都是系统行为。
+  阴影、Win11 的圆角、最大化时向外扩的 7 px 都由 DWM 给，runtime 不做任何事（`client_frame_insets` 恒为 0，
+  `inner_size` 与 `outer_size` 相同）。这个框架视图没有自己的窗口按钮，也不报 Window Controls Overlay，所以三个窗口按钮
+  由页面自己画。
+  要补的只有**系统菜单**：Chromium 建窗时对 `remove_standard_frame` 的窗口一律摘掉
+  `WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CAPTION | WS_SYSMENU`（`ui/views/widget/widget_hwnd_utils.cc` 的
+  `CalculateWindowStylesFromInitParams`），之后 `HWNDMessageHandler::SizeConstraintsChanged()` 按 delegate 把前三个加了回来，
+  唯独不碰 `WS_SYSMENU`。没有这一位 `GetSystemMenu()` 返回 NULL，右键标题栏与 Alt+Space 最终走到
+  `ShowSystemMenuAtScreenPixelLocation()` 里的 `TrackPopupMenu(NULL, …)`，什么都不弹（表现就是「右键标题栏没反应」）。
+  Chrome 自己不受影响：它不用原生菜单，走 Views 版的 `ShowCustomSystemMenu()`，而 CEF 的窗口没有那一套
+  （`DesktopWindowTreeHostWin::ShowCustomSystemMenu()` 是空实现、`UsesNativeSystemMenu()` 恒为真）。runtime 因此在建窗后给
+  登记了标题栏的无边框窗口补回这一位（`restore_frameless_system_menu`）：它只决定有没有系统菜单，非客户区仍由 `WM_NCCALCSIZE`
+  吃掉、标准帧不画；实测最大化之后这一位仍在（`SizeConstraintsChanged` 不碰它）。
 - **几条实测到的行为**（KDE Plasma Wayland，缩放 1.45）：
   - 子 frame 里的 `app-region` 不上报，只有主文档的盒子上报。
   - 拖动区只看布局，不看遮挡、`z-index` 与 `pointer-events`；列表没变时 Blink 不回调（开关一层遮罩不产生报告）。
@@ -171,6 +186,15 @@ Android 不会把 CEF 放入 Kabegame 的依赖树。
   「`file:` 文档的 IPC 来源」）。**不要用 `frame.url()` 判来源**：它是 UI 线程缓存，到 `DidFinishNavigation` 才刷新，
   IO 线程上主 frame 的请求还会换成浏览器当前的主 frame，新文档最早的请求读到空串或上一个文档的地址（CEF #4034）。
   `request_initiator` 与 07 文档头在建工厂时固定，没有这个竞态。
+- **模态循环期间 CEF 停摆，要用定时器补**（`install_modal_pump_subclass`）：拖标题栏、拖边缩放、弹系统菜单时，Windows 在
+  `DefWindowProc` 里跑自己的模态消息循环，主循环卡在 `DispatchMessageW` 这一行里，直到松手才返回。CEF 以
+  `external_message_pump` 模式运行，UI 线程全靠主循环调 `do_message_loop_work()`（见「Runtime 模型」），于是这段时间里
+  CEF 的 UI 线程一次都不被推进：窗口尺寸被系统改了（Aero Snap、从最大化拖下来）页面也不重新布局，松手才一次性重绘。
+  `WM_TIMER` 是少数在模态循环里照样派发的消息，runtime 因此给**每个**顶层窗口挂 `SetWindowSubclass`：
+  `WM_ENTERSIZEMOVE` / `WM_ENTERMENULOOP` 起一个 10 ms 定时器，`WM_TIMER` 里调 `do_message_loop_work()`，
+  `WM_EXITSIZEMOVE` / `WM_EXITMENULOOP` 停掉，`WM_NCDESTROY` 里摘子类。同 cefclient 的 `root_window_win.cc`；
+  CEF Views 的窗口过程在 CEF 里，只能子类化、不能替换。注意 CEF 的 `OnScheduleMessagePumpWork` 在本 runtime 里是空实现
+  （主循环的轮询比它勤快），它也救不了模态循环——调用方还是被卡住的那个主循环。
 - `WindowBuilder::owner` / `parent` 通过创建后的 `SetWindowLongPtrW(GWLP_HWNDPARENT)` /
   `SetParent` 尽力实现（CEF Views 不暴露创建参数）；kabegame 当前无调用方。
   `shadow` 无运行时等价物，no-op。`no_redirection_bitmap` 必须在 CEF 创建 HWND 时设置，

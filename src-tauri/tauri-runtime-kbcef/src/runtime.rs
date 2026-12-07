@@ -2729,6 +2729,16 @@ mod imp {
             }
             #[cfg(target_os = "windows")]
             apply_windows_native_window_options(&window, native_options);
+            // 拖动 / 缩放 / 弹菜单这些模态循环期间，主循环到不了 `do_message_loop_work()`，
+            // 挂个子类用定时器补上（见 `install_modal_pump_subclass`）。
+            #[cfg(target_os = "windows")]
+            install_modal_pump_subclass(&window);
+            // 自绘标题栏的无边框窗口：Chromium 摘掉的系统菜单要自己补回来，否则标题栏上的右键
+            // 与 Alt+Space 弹不出系统菜单（见 `restore_frameless_system_menu`）。
+            #[cfg(target_os = "windows")]
+            if !attrs.decorations && crate::titlebar::height(&label).is_some() {
+                restore_frameless_system_menu(&window);
+            }
             window.set_title(Some(&CefString::from(attrs.title.as_str())));
             {
                 let mut shared = shared.lock().expect("windowed state mutex poisoned");
@@ -3988,6 +3998,112 @@ mod imp {
             // CEF Views does not expose a runtime shadow toggle. Decorated
             // top-level windows keep the OS default shadow; frameless shadow
             // policy is decided by CEF when the native HWND is created.
+        }
+    }
+
+    /// 给自绘标题栏的无边框窗口补回 `WS_SYSMENU`（只有登记过 [`crate::custom_titlebar`] 的窗口调）。
+    ///
+    /// Chromium 建窗时对 `remove_standard_frame` 的窗口一律摘掉
+    /// `WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CAPTION | WS_SYSMENU`
+    /// （`ui/views/widget/widget_hwnd_utils.cc` 的 `CalculateWindowStylesFromInitParams`），之后
+    /// `HWNDMessageHandler::SizeConstraintsChanged()` 按 delegate 把前三个加了回来，唯独不碰 `WS_SYSMENU`，
+    /// 所以这一位永远是关的。没有它 `GetSystemMenu()` 返回 NULL，Chromium 在标题栏上的右键与 Alt+Space 最终走到
+    /// `ShowSystemMenuAtScreenPixelLocation()` 的 `TrackPopupMenu(NULL, …)`，什么都不弹 —— 表现就是「右键标题栏
+    /// 没反应」。Chrome 自己不受影响：它不用原生菜单，`BrowserDesktopWindowTreeHostWin` 走 Views 版的
+    /// `ShowCustomSystemMenu()`，而 CEF 的窗口没有那一套（`DesktopWindowTreeHostWin::ShowCustomSystemMenu()`
+    /// 是空实现、`UsesNativeSystemMenu()` 恒为真）。
+    ///
+    /// 补上之后窗口不会多画任何东西：非客户区仍由 `WM_NCCALCSIZE` 吃掉，标准帧不画；这一位只决定有没有系统菜单。
+    /// 有边框的窗口本来就带着它，壁纸窗口无边框但没登记标题栏，都不进这里。
+    #[cfg(target_os = "windows")]
+    fn restore_frameless_system_menu(window: &cef::Window) {
+        use windows_sys::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, GWL_STYLE, WS_SYSMENU},
+        };
+
+        let hwnd = window.window_handle().0 as HWND;
+        if hwnd == 0 as HWND {
+            return;
+        }
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            if style == 0 || (style as u32 & WS_SYSMENU) != 0 {
+                return;
+            }
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_SYSMENU as isize);
+        }
+        tracing::debug!("frameless window: restored WS_SYSMENU for the system menu");
+    }
+
+    /// 模态循环期间驱动 CEF 的定时器 id 与子类 id（只在本窗口内有效，取同一个值）。
+    #[cfg(target_os = "windows")]
+    const MODAL_PUMP_ID: usize = 0x4B42_5547; // "KBUG"
+    /// 模态循环里多久给 CEF 一次时间片（毫秒）。系统定时器的实际精度约 15.6 ms，这里取下限。
+    #[cfg(target_os = "windows")]
+    const MODAL_PUMP_INTERVAL_MS: u32 = 10;
+
+    /// 模态循环（拖动 / 缩放 / 菜单）期间给 CEF 喂时间片的窗口子类过程。
+    ///
+    /// `WM_TIMER` 是少数在模态循环里照样派发的消息，借它调 [`do_message_loop_work`]。
+    #[cfg(target_os = "windows")]
+    unsafe extern "system" fn modal_pump_subclass_proc(
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        msg: u32,
+        wparam: windows_sys::Win32::Foundation::WPARAM,
+        lparam: windows_sys::Win32::Foundation::LPARAM,
+        _subclass_id: usize,
+        _ref_data: usize,
+    ) -> windows_sys::Win32::Foundation::LRESULT {
+        use windows_sys::Win32::UI::{
+            Shell::{DefSubclassProc, RemoveWindowSubclass},
+            WindowsAndMessaging::{
+                KillTimer, SetTimer, WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_EXITMENULOOP,
+                WM_EXITSIZEMOVE, WM_NCDESTROY, WM_TIMER,
+            },
+        };
+
+        match msg {
+            // 进入模态循环：到松手为止，主循环的 `DispatchMessageW` 都不会返回。
+            WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
+                SetTimer(hwnd, MODAL_PUMP_ID, MODAL_PUMP_INTERVAL_MS, None);
+            }
+            WM_EXITSIZEMOVE | WM_EXITMENULOOP => {
+                KillTimer(hwnd, MODAL_PUMP_ID);
+            }
+            // 我们自己的定时器：给 CEF 一次时间片后消费掉，不往下传。
+            WM_TIMER if wparam == MODAL_PUMP_ID => {
+                do_message_loop_work();
+                return 0;
+            }
+            // 窗口没了就把定时器与子类一起摘掉（Windows 要求在这条消息里 remove）。
+            WM_NCDESTROY => {
+                KillTimer(hwnd, MODAL_PUMP_ID);
+                RemoveWindowSubclass(hwnd, Some(modal_pump_subclass_proc), MODAL_PUMP_ID);
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    /// 给顶层窗口挂上模态循环的泵（三种窗口都挂：畅游、爬虫窗口拖边缩放时一样会卡）。
+    ///
+    /// 拖标题栏、拖边缩放、弹系统菜单时，Windows 在 `DefWindowProc` 里跑自己的模态循环，
+    /// `run_loop` 卡在 `DispatchMessageW` 里出不来，期间
+    /// [`do_message_loop_work`] 一次都不执行：CEF 的 UI 线程停摆，窗口尺寸被系统改了
+    /// （Aero Snap、从最大化拖下来）页面也不会重新布局，直到松手才一次性重绘。
+    /// 子类在模态循环开始时起一个定时器，用 `WM_TIMER` 把这段时间补上，同 cefclient 的
+    /// `root_window_win.cc`。CEF Views 的窗口过程在 CEF 里，我们只能子类化、不能替换。
+    #[cfg(target_os = "windows")]
+    fn install_modal_pump_subclass(window: &cef::Window) {
+        use windows_sys::Win32::{Foundation::HWND, UI::Shell::SetWindowSubclass};
+
+        let hwnd = window.window_handle().0 as HWND;
+        if hwnd == 0 as HWND {
+            return;
+        }
+        unsafe {
+            SetWindowSubclass(hwnd, Some(modal_pump_subclass_proc), MODAL_PUMP_ID, 0);
         }
     }
 

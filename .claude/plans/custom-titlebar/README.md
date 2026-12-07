@@ -25,6 +25,13 @@
 > 与下文计划不同的两处：macOS 的边框、阴影、圆角是系统的，页面不画 1 px 边线（`DRAWS_WINDOW_BORDER` 只 Linux）；logo 随「按钮在左边」的规则回侧栏。
 > 「Sidebar 效果下标题栏与侧栏连成一片」：标题栏与侧栏都是页面画的，截图里连成一片；系统的 Sidebar 毛玻璃由 tauri 经 window-vibrancy
 > 加在 runtime 给的 AppKit 视图上，被不透明的页面盖住，看不出来，没有专门验。结果见 `versions/latest/regression.md` 的 TM1–TM13。
+> P2 Windows 已做（2026-12-07，未提交）：点 5、6 的 Windows 部分与点 9，不需要新的 CEF 补丁。P0 第 5 项的结论：阴影与 Win11 圆角由 DWM
+> 直接给（点 9 里「没有阴影就试 `DwmExtendFrameIntoClientArea` 或改走补丁」的两条待定都不需要），最大化按 Windows 的习惯向外扩 7 px、
+> 内容没有溢出问题，`Effect::Sidebar` / `Acrylic` 照旧（页面不透明，本来就看不出）；CEF 的 `CaptionlessFrameView` 没有原生按钮、不报
+> Window Controls Overlay，所以走页面画三个按钮那条路。另外修了两处不在原计划里的：Chromium 对 `remove_standard_frame` 的窗口摘掉
+> `WS_SYSMENU`，runtime 建窗后补回（否则右键标题栏与 Alt+Space 弹不出系统菜单）；模态循环（拖动 / 缩放 / 弹菜单）期间主循环到不了
+> `do_message_loop_work()`，给每个顶层窗口挂子类用 `WM_TIMER` 驱动 CEF（既有缺陷，贴靠改了窗口尺寸而页面要松手才重绘）。
+> 结果与手测清单见 `versions/latest/regression.md` 的 TW1–TW20。
 > 范围：桌面三平台（Linux、Windows、macOS）的主窗口 `main`。壁纸窗口、畅游窗口、爬虫窗口、离屏窗口不变；
 > Web 版与 Android 没有窗口框，不涉及。
 > 分期：P0 实测 → P1 Linux → P2 Windows → P3 macOS。每一期单独可发版：还没做的平台保持现在的系统标题栏
@@ -737,15 +744,16 @@ P0 里对方案 A 仍然有用的实测（详见 P0_RESULTS.md 的 H7、H9）：
 - 第 4 项：子 frame 的 `app-region` 不上报（同进程 iframe、网页壁纸、场景宿主都试过）。
 - 第 7 项：对话框、下拉菜单打开时能拖；DevTools 打开时拖动、双击、按钮照常。
 - 第 9 项：(a)–(e) 全部符合，方案 B 可行；上手对比后仍定为方案 A（见「标题栏与浮层的层级」）。
-- 第 5、6、8 项未测。
+- 第 5 项（Windows）：2026-12-07 随 P2 实测，见上面的状态块与 TW1–TW20；第 6 项随 P3 实测（TM1–TM13）。第 8 项仍未测。
 
 ### P1 Linux
 点 1、2、4、5（Linux）、6、7、8、10。验收：KWin Wayland 与 X11 下 P0 第 2 项全过；启动页能拖能关；应用背景开 /
 关两种外观；看图、预览、对话框、拖入提示都不压标题栏，它们打开时标题栏能拖、三个按钮能点且对话框不关；靠上的
 菜单与提示消息不钻到标题栏下面；畅游窗口仍是系统标题栏、外部页面的 `app-region` 不起作用。
 
-### P2 Windows
-点 5、6 的 Windows 部分与点 9。验收：P0 第 5 项全过（贴靠布局浮窗除外）。
+### P2 Windows（已做，2026-12-07）
+点 5、6 的 Windows 部分与点 9。验收：P0 第 5 项全过（贴靠布局浮窗除外）—— 已过，另加两处修复（`WS_SYSMENU`、模态循环的泵），
+见 `versions/latest/regression.md` 的 TW1–TW20。
 
 ### P3 macOS
 点 3、点 5 与点 6 的 macOS 部分。验收：P0 第 6 项全过；Sidebar 效果下标题栏与侧栏连成一片。

@@ -23,6 +23,7 @@
 - 「开始收集」各来源的表单统一成同一种布局：上面是这个来源自己的内容（选插件与参数、网页地址、要导入的路径、壁纸来源、Steam 条目），下面是「任务设置」（输出目录、输出画册、并发、空跑、失败重试），最下面是「高级设置」（HTTP 头），每个来源只显示用得上的项。插件来源原来把任务设置放在最上面，现在挪到插件参数下面；「本地 → 文件夹」的标签改成和其它来源一样的上下排列；「网页」原来的「保存到」改叫「任务设置」。
 - 「网络 → Steam」可以设置失败重试（拉取中途失败时自动重新提交）。
 - 自动配置的编辑框同样改成「插件与参数 → 任务设置 → 高级设置 → 定时」，输出画册也可以选「新建画册」，保存时才创建。
+- Windows：主窗口不再用系统的标题栏，改成和 Linux、macOS 一样由应用自己画的一条：左边是 logo 与正在预览的图片名，中间是页面名和当前视图的路径（可以一键复制），右边是最小化、最大化、关闭。移动窗口、拖边缩放、双击标题栏最大化、右键标题栏弹系统菜单、拖到屏幕边缘贴靠都还是系统的行为，和以前一样。
 
 ### Fixed
 - macOS 窗口模式的壁纸四角不再是圆角：以前外接显示器的四个角会露出系统桌面（内置屏同样是圆角，只是被屏幕自己的圆角挡住了），现在铺满整块屏、四角是直角。
@@ -41,6 +42,7 @@
 - 壁纸显示方式选「平铺」时，窗口壁纸模式下桌面一片空白（只有安装版这样，开发模式正常；改成「填充」等其它方式可以绕开）：壁纸窗口其实已经挂到桌面上、壁纸内容也在渲染，但安装包里漏掉了壁纸窗口自己的那份样式表，平铺层没有了定位便塌掉，只剩一片白。同一个原因还让壁纸切换的「淡入」「缩放」过渡退回成结束时跳一下。4.6.1 之后引入，现在修好。
 - 场景壁纸的脚本复制出来的图层，用到 Wallpaper Engine 自带资源或壁纸自己的资源时，不再被错改成创意工坊里的路径：以前会报不支持的特性（如 `model:missing:models/workshop/<编号>/util/solidlayer.json`，看板娘提示一次），复制出来的图层不显示。现在和 Wallpaper Engine 一样，资源在壁纸里、壁纸包里或 Wallpaper Engine 安装目录里都算存在。
 - 很老的数据库升级上来时不再可能卡在「本地文件夹画册重整」迁移上（启动页报 UNIQUE constraint 升级失败）：早期版本的「画册名全局唯一」索引在个别升级路径上会残留到现在，剥除历史名称前缀出现跨层级同名时就会撞上它。现在该迁移会先删掉残留的旧索引；已经升级过去但仍带着旧索引的库也会被清理，之后在不同层级建同名画册不再无故报错。
+- Windows：拖动或缩放窗口时，画面不再卡在旧的尺寸上。以前窗口被系统改了大小（贴靠到屏幕边缘、把最大化的窗口拖下来）时，页面要等松开鼠标才重新排版，中间一直显示着旧的那一帧；现在拖的过程中就跟着变。
 
 ## 开发侧
 
@@ -70,6 +72,7 @@
 - Android Studio 工程从 `src-tauri/kabegame/gen/android` 搬到 `src-tauri/kabegame/packages/kabegame-android`。上游 tauri-cli 把位置写死在 `gen/android`，新增 tauri 补丁 22：认环境变量 `TAURI_ANDROID_PROJECT_DIR`（`get_config` 的工程目录、CLI 与 Gradle 之间传参的文件、`tauri icon` 的安卓输出目录）。`mode-plugin.ts` 在安卓模式下设置它，路径的唯一来源是 `scripts/paths.ts` 的 `ANDROID_PROJECT_DIR_REL`；`.taurignore` 加上新目录（内置忽略只认 `gen/`）；发布脚本找 apk 的路径跟着改。拉取后要重新 `deno task patch tauri`。
 - `deno task set-version` 同步 AUR 包的版本号（`PKGBUILD` 的 `pkgver` 与 `.SRCINFO`）：版本变了时 `pkgrel` 归 1、校验和写成 `SKIP`（真实值由 `aur-publish.yml` 在发布时按 Release 上的 deb 填），版本没变不动。
 - `openssl` / `openssl-sys` 升到 0.10.82 / 0.9.118（只动 `Cargo.lock`）：0.9.111 不认 OpenSSL 4，在 Fedora 45（OpenSSL 4.0.3）上构建脚本直接报「This crate is only compatible with OpenSSL (version 1.0.2 through 1.1.1, or 3)…」。
+- 主窗口的无边框 + 自绘标题栏扩展到 Windows，三个桌面平台至此一致（`startup.rs` 的 `custom_titlebar` 与 `decorations(false)` 去掉平台条件，前端 `HAS_CUSTOM_TITLEBAR` 改成「不是 Web / Android 的主窗口」）。不需要新的 CEF 补丁：CEF 只在 Windows 上给无边框窗口设 `remove_standard_frame`，阴影、Win11 圆角、贴靠、双击最大化都是 DWM 与 Chromium 的既有行为；它的框架视图没有原生窗口按钮、也不报 Window Controls Overlay，所以三个按钮由页面画。见 [回归](regression.md)「主窗口自绘标题栏（Windows）」。
 
 ### Fixed
 - `tauri-runtime-kbcef` 分发窗口事件（`emit_mapped_window_event`）时不再持着窗口表的借用：监听里同步调窗口 API（如 `Focused` 时读 `is_visible`）在主线程上会就地处理、再借一次窗口表，原来直接 `RefCell already borrowed` panic；改成同关窗请求的做法，监听表临时取出再调。
@@ -83,3 +86,6 @@
 - Windows 打包收集 CEF 运行时不再要 `dxil.dll`（`scripts/plugins/os-plugin.ts` 的 `WINDOWS_CEF_RUNTIME_FILES`）：CEF 156（Chromium 156.0.8078.96）起上游不再分发它（`a26ddfd27`「win: dxil.dll is no longer distributed」），Windows 出货构建因此在收集这一步报「CEF 运行时缺少文件: dxil.dll」。缺它不影响 WebGPU 走 DXC：Dawn 的 `EnsureDXCLibraries` 只 `LoadLibrary("dxcompiler.dll")`、`CLSID_DxcValidator` 也从它的 `DxcCreateInstance` 取，`dxcAvailable` 在 `DAWN_USE_BUILT_DXC` 下恒为 `true` 且不检查任何文件，DXC 只有显式设了 `DXC_DXIL_DLL_PATH` 才加载外部 `dxil.dll`，`dxcompiler.dll` 的 `DllMain` 不碰它、PE 导入表里也没有它；实测有无 `dxil.dll` 两种配置下取 validator 与 compiler 都是 `S_OK` 且它从未被加载进进程。`.claude/plans/wpe-import/3-scene/phase-compile-cache.md` 里「缺 `dxil.dll` 让 Dawn 退回 FXC」的旧归因随之更正。
 - 新库建表改在一个 `BEGIN IMMEDIATE` 事务里判断与创建（`storage/mod.rs` 的 `create_schema_if_new`）：建表是一串逐条执行的 DDL，判断看的 `images` 排在 `tasks` 之后，另一条连接正好在两者之间判断时会把库当成新库再建一遍，报 `table tasks already exists`。同一个测试进程里多个模块并发 `Storage::init_global()` 时偶发（`native_job_only_on_desktop` 等用例轮流挂），两个进程同时首次打开同一个数据目录同理。`Storage::init()` 补收藏 / 隐藏画册与官方插件源三行种子原来先查后插，并发时撞唯一约束，插入改为带 `ON CONFLICT(id) DO NOTHING`（带冲突目标的 `ON CONFLICT` 先于其它唯一约束检查，id 不同、名字相同的仍然报错）。已有数据库的迁移不在事务里，迁移与阻塞回填自己开事务。
 - Rust 全量单测清零，Linux 上三个 crate 加 `--no-fail-fast` 都是 0 失败：`replace_image_thumbnail_path` 的用例把旧缩略图放在 `thumbnails_dir` 外，fbbdb331 起这类文件不删（保护 WPE 的 `preview.*`），用例没跟上，改为目录内的删、目录外的保留各测一次；`tests/zz_scratch_albums.rs` 是要 `SNAP_DB` / `PQ_PATH` 的手动探针，不设就 panic，改为默认忽略并删掉没用到的测试数据（13 条 warning）。`test-kabegame` 的 SKILL.md 与 `scripts/AGENTS.md` 去掉过时的「约 20 个既有失败」，driver 在 `--no-fail-fast` 下不再把 `error: N targets failed:` 算成编译错误。顺带删掉没人调用的 `commands/wpe_web.rs` 的 `build_wpe_web_state`（调用方都用 `build_wpe_web_state_with_raw`）。
+- `tauri-runtime-kbcef` 给无边框 + 自绘标题栏的窗口补回 `WS_SYSMENU`（`restore_frameless_system_menu`）：Chromium 建窗时对 `remove_standard_frame` 的窗口摘掉 `WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CAPTION | WS_SYSMENU`，之后 `SizeConstraintsChanged()` 只把前三个加了回来，没有这一位 `GetSystemMenu()` 返回 NULL、`TrackPopupMenu(NULL, …)` 什么都不弹（右键标题栏与 Alt+Space 没反应）。
+- `tauri-runtime-kbcef` 给每个顶层窗口挂 `SetWindowSubclass`，在模态循环（拖动 / 缩放 / 弹菜单）期间用 `WM_TIMER` 驱动 CEF（`install_modal_pump_subclass`）：CEF 以 `external_message_pump` 运行、UI 线程全靠主循环调 `do_message_loop_work()`，而 Windows 的模态循环把主循环卡在 `DispatchMessageW` 里直到松手，这期间 CEF 完全停摆。既有缺陷，不限于主窗口。
+- CEF 补丁 15 的 `client_titlebar_height_` 字段声明挪进 `#if BUILDFLAG(IS_LINUX)`：它的读写都在 cfg 里，只有声明漏在外面，Windows 上编 `window_view.cc` 撞 `-Wunused-private-field`（`/W4 /WX`）导致自编 CEF 构建失败。

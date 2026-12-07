@@ -185,12 +185,21 @@ fn to_sample(state: &mut SlotState, message: &Message, size: (f64, f64)) -> Opti
 }
 
 /// 窗口装饰最多多大（逻辑像素）：框架比主窗口视图大出这么多以内才对得上。宽多出的是两侧边框，高多出的是标题栏加上下边框。
+/// 主窗口自绘标题栏之后这个差恒为 0（见 [`window_view_point`]），上界留着是给仍然加装饰的桌面兜底；另一半作用是筛掉对不上的
+/// 候选视图尺寸（调用方按候选列表逐个试）。
 const MAX_DECORATION: (f64, f64) = (40.0, 80.0);
 /// 尺寸取整的误差（CEF 的视图尺寸与 KWin 的几何各自取整）。
 const SIZE_SLACK: f64 = 2.0;
 
-/// 全局坐标 `global` 换到主窗口视图里：`frame` 是 KWin 给的框架几何（含装饰），`view_size` 是主窗口视图的逻辑尺寸。两侧边框
-/// 各占宽度差的一半，下边框同侧边框，其余是标题栏。尺寸对不上（差得比装饰还多）时 `None`。
+/// 全局坐标 `global` 换到主窗口视图里：`frame` 是 KWin（GNOME 下是 Shell 扩展）给的框架几何，`view_size` 是主窗口视图的
+/// 逻辑尺寸。两侧边框各占宽度差的一半，下边框同侧边框，其余是标题栏。尺寸对不上（差得比装饰还多）时 `None`，调用方据此从
+/// 候选尺寸里挑出对得上的那个。
+///
+/// **主窗口自绘标题栏（无边框）之后两者的差恒为 0**：两处 `.max(0.0)` 把 `side` / `top` 压成 0，换算退化成纯平移，装饰
+/// 分解那条路走不到。实测（回归 TB46，KWin 6 Wayland、缩放 1.45）：KWin 认的 frame = client = 看得见的 1200×800，CEF
+/// 补丁 15 的阴影只在 buffer 里（左 16、上 10、右 16、下 32），不进 frame；runtime 报的视图尺寸同样按阴影边距换算过，
+/// 两边都是看得见的窗口。分解保留下来是给仍然给无边框窗口加装饰的桌面兜底，代价为零（测试里的 `borderless` 用例覆盖了
+/// 差为 0 与取整误差两种）。
 fn window_view_point(global: (f64, f64), frame: FrameGeometry, view_size: (f64, f64)) -> Option<(f64, f64)> {
     let (extra_w, extra_h) = (frame.width - view_size.0, frame.height - view_size.1);
     let fits = |extra: f64, max: f64| (-SIZE_SLACK..=max).contains(&extra);
@@ -202,7 +211,7 @@ fn window_view_point(global: (f64, f64), frame: FrameGeometry, view_size: (f64, 
     Some((global.0 - frame.x - side, global.1 - frame.y - top))
 }
 
-/// [`window_view_point`] 的反方向：主窗口视图坐标换回全局坐标。
+/// [`window_view_point`] 的反方向：主窗口视图坐标换回全局坐标。装饰分解同上，无边框时同样退化成纯平移。
 fn window_global_point(view: (f64, f64), frame: FrameGeometry, view_size: (f64, f64)) -> (f64, f64) {
     let (extra_w, extra_h) = (frame.width - view_size.0, frame.height - view_size.1);
     let side = (extra_w / 2.0).max(0.0);

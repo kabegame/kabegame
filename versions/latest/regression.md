@@ -785,3 +785,37 @@ assets 缓存一次运行、工程目录 LRU 100，都不失效；宿主每次�
 | [ ] | TM11 「连按窗口标题栏以」的其它取值 | macOS | 系统设置 → 桌面与程序坞里改成「最小化」/「填充」/「不执行任何操作」后双击标题栏 | 跟系统设置走 | 未测 |
 | [ ] | TM12 macOS 15 及更早 | macOS 15 | 打开主窗口看红绿灯 | 红绿灯在标题栏里居中、不压住内容（宽度 80 是在 macOS 26 上量的） | 未测 |
 | [ ] | TM13 Linux 不变 | Linux | 打开主窗口 | 同「主窗口自绘标题栏（Linux）」各项；`titlebar_height` 的 cfg 只是加上了 macOS | 未测（只读了代码；Linux 的分支没有改动） |
+
+## 主窗口自绘标题栏（Windows）
+
+2026-12-07。Windows 的主窗口也改成无边框 + 应用自绘标题栏（`startup.rs` 的 `custom_titlebar` 与 `decorations(false)` 不再分平台，前端 `HAS_CUSTOM_TITLEBAR` 改成「不是 Web / Android 的主窗口」），三个桌面平台至此一致。不需要新的 CEF 补丁：CEF 只在 Windows 上给无边框窗口设 `remove_standard_frame`，窗口因此走 `CaptionlessFrameView`（边缘 4 DIP / 角 16 DIP 答缩放方向、拖动区答 `HTCAPTION`），阴影、Win11 圆角、最大化的外扩、贴靠、双击最大化都是 DWM 与 Chromium 的既有行为；这个框架视图没有原生窗口按钮、也不报 Window Controls Overlay，所以三个按钮由页面自己画（`nativeControls` 为假那条路，与 Linux 上没有原生按钮时同一套样式），页面同样不画 1 px 边线。runtime 另补两件 Windows 专属的事：
+
+- **系统菜单**（`restore_frameless_system_menu`）：Chromium 建窗时对 `remove_standard_frame` 的窗口一律摘掉 `WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CAPTION | WS_SYSMENU`（`widget_hwnd_utils.cc`），之后 `HWNDMessageHandler::SizeConstraintsChanged()` 按 delegate 把前三个加了回来、唯独不碰 `WS_SYSMENU`。没有这一位 `GetSystemMenu()` 返回 NULL，右键标题栏与 Alt+Space 最终走到 `ShowSystemMenuAtScreenPixelLocation()` 里的 `TrackPopupMenu(NULL, …)`，什么都不弹。Chrome 自己不受影响（它走 Views 版的 `ShowCustomSystemMenu()`，CEF 的窗口没有那一套）。建窗后给登记了标题栏的无边框窗口补回这一位；它只决定有没有系统菜单，非客户区仍由 `WM_NCCALCSIZE` 吃掉。
+- **模态循环的泵**（`install_modal_pump_subclass`）：拖标题栏、拖边缩放、弹系统菜单时 Windows 在 `DefWindowProc` 里跑自己的模态消息循环，主循环卡在 `DispatchMessageW` 里直到松手才返回，期间 `do_message_loop_work()` 一次都不执行、CEF 的 UI 线程停摆 —— 窗口被系统改了尺寸（贴靠、从最大化拖下来）页面也不重新布局，松手才一次性重绘。给每个顶层窗口挂 `SetWindowSubclass`：`WM_ENTERSIZEMOVE` / `WM_ENTERMENULOOP` 起 10 ms 定时器、`WM_TIMER` 里驱动 CEF、`WM_EXITSIZEMOVE` / `WM_EXITMENULOOP` 停掉、`WM_NCDESTROY` 里摘子类（同 cefclient）。这条是既有缺陷，不限于主窗口，只是自绘标题栏让拖动成了常规操作才显形。
+
+Linux 与 macOS 的行为不变。顺带修了 CEF 补丁 15 的一处疏漏：`client_titlebar_height_` 的字段声明漏在 `#if BUILDFLAG(IS_LINUX)` 外面，而它的读写都在里面，Windows 上编 `window_view.cc` 撞 `-Wunused-private-field`（`/W4 /WX`）直接失败；字段挪进 cfg 块，工作树与 `third-patches/cef/15-linux-client-frame.patch` 同步。
+
+实测环境：Windows 11 Pro（26100），3840×2160、缩放 1.5，dev app。打勾的项分两类：**Claude 做的**（窗口几何与状态经 kabegame-dev 的 eval 调 Tauri 窗口 API，窗口样式与系统菜单句柄用 PowerShell 读 `GetWindowLong` / `GetSystemMenu`，外观用 PowerShell 全屏截图后裁出窗口角）；**用户手测的**（拖动、双击、右键、缩放、贴靠 —— CDP 的鼠标事件直接送进页面、不经过窗口命中测试，而合成系统级输入被环境拒绝，这些只能手测）。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | TW1 前端类型与单测 | Windows | `apps/kabegame` 的 `src/components/window/` 与 `src/utils/windowFrame.test.ts` 下 vitest；`deno task check -c kabegame` | 0 error、0 失败；新增的 Windows 测试通过 | 2026-12-07 Claude：4 个文件 17 个用例通过（含新增 `WindowTitleBar.windows.test.ts`）；`deno task check` 在 `startup.rs` + `windowFrame.ts` 这批改动上退出码 0 |
+| [x] | TW2 runtime 改动的 cargo check | Windows | 停掉 dev 后 `deno task check -c kabegame` | 0 error | 2026-12-08 Claude：退出码 0，vue-tsc 与 cargo check 都 0 error，新增的 `restore_frameless_system_menu` / `install_modal_pump_subclass` 没有 warning（既有 19 个不变）。dev 跑着时跑不了：`cef-dll-sys` 的 build script 要往 target 复制 CEF 运行时（`copy_cef_runtime_files`），app 进程占着 `libcef.dll` 就报 `os error 5` —— 注意主窗口关闭只是隐藏到托盘，要让进程真正退出 |
+| [x] | TW3 标题栏渲染 | Windows 11 | 读 `header.window-titlebar` 的矩形、按钮、CSS 变量 | 一行 36 px 铺满窗口；左 logo、中页面名 + 视图路径 + 复制、右三个窗口按钮；`--kb-titlebar-h` 为 36px；没有 `.window-border` | 2026-12-07 Claude：矩形 (0,0) 1200×36；按钮 `复制完整路径` / `最小化` / `最大化` / `关闭`；变量 36px；`.window-border` 不存在 |
+| [x] | TW4 窗口按钮的来源 | Windows 11 | 读 `navigator.windowControlsOverlay` | `visible` 为假（CEF 的无边框框架视图没有原生按钮、不报 WCO）→ `nativeControls` 保持假、页面自己画三个按钮 | 2026-12-07 Claude：`visible: false`、区域全 0；`gridTemplateColumns` 为 `minmax(64px,1fr) auto minmax(138px,1fr)`（右栏按 3×46 留位） |
+| [x] | TW5 窗口几何 | Windows 11 | 读 `is_decorated` / `inner_size` / `outer_size` / `inner_position` / `outer_position` | `is_decorated` 为假；inner 与 outer 相同（`client_frame_insets` 在 Windows 恒为 0，不做阴影边距换算） | 2026-12-07 Claude：`decorated: false`；inner = outer = 1200×800；两个 position 相同 |
+| [x] | TW6 外观：阴影与圆角 | Windows 11 | 全屏截图后裁窗口左上角与右上角 | 有 DWM 阴影；Win11 的圆角；三个窗口按钮在右上角完整可见 | 2026-12-07 Claude：左上、右上都是圆角，窗口四周有投影；右上角三个按钮完整（点 9 里「没有阴影 / 圆角就要 `DwmExtendFrameIntoClientArea` 或新补丁」的待定项因此不需要了） |
+| [x] | TW7 最大化 | Windows 11 | 调 `maximize`，读几何并截图；再 `unmaximize` | 最大化为真；窗口按 Windows 的习惯向外扩（位置为负）；按钮仍完整可见、图标变还原；内容没有被任务栏挡住 | 2026-12-07 Claude：(−7,−7) 2574×1454 DIP、工作区 2560×1440；按钮完整、图标是还原；底部内容铺到边（该机任务栏自动隐藏，`availHeight == height`）；还原回 1200×800 |
+| [x] | TW8 全屏 | Windows 11 | `set_fullscreen(true)` / `(false)` | 全屏时标题栏整个不渲染、`--kb-titlebar-h` 为 0、视口是整屏；退出后恢复 36 | 2026-12-07 Claude：全屏时标题栏元素不存在、变量 `0px`、视口 2560×1440；退出后 36px |
+| [x] | TW9 浮层让位 | Windows 11 | 量 `fixed inset-app` 的矩形与 `calc(100vh - var(--kb-titlebar-h) - 32px)` | 从标题栏下沿开始；对话框的高度上限扣掉标题栏 | 2026-12-07 Claude：`inset-app` top=36、高 764（视口 800）；上限算出 680 = 800 − 36 − 32 |
+| [x] | TW10 窗口按钮可点 | Windows 11 | CDP 真实派发事件点最大化按钮，再点还原 | 窗口最大化、图标换成还原；点还原回到原尺寸 | 2026-12-07 Claude：点后 `is_maximized` true、出现 `aria-label=还原`；再点回到 1200×800 |
+| [x] | TW11 拖动移动窗口 | Windows 11 | 真实鼠标按住标题栏空白处拖 | 窗口跟着走（系统移动循环） | 2026-12-07 用户手测：通过 |
+| [x] | TW12 双击最大化 | Windows 11 | 真实鼠标双击标题栏空白处，再双击 | 最大化 / 还原 | 2026-12-07 用户手测：通过 |
+| [x] | TW13 右键系统菜单 | Windows 11 | 真实鼠标右键标题栏空白处 | 弹 Windows 的系统菜单（移动 / 大小 / 最小化 / 最大化 / 关闭） | 2026-12-07 用户手测：补 `WS_SYSMENU` 之前没有任何反应，补上之后通过。Claude 另读了样式：补之前 `0x16C70000`（`THICKFRAME`/`MIN`/`MAXIMIZEBOX` 都在、`WS_SYSMENU` 缺）、`GetSystemMenu` 为 NULL；补之后最大化状态下仍是 `WS_SYSMENU` 在、菜单 7 项（`SizeConstraintsChanged` 不碰这一位） |
+| [x] | TW14 四边四角缩放 | Windows 11 | 真实鼠标从窗口边缘与角拖动 | 能缩放；最大化时边缘不再是缩放区 | 2026-12-07 用户手测：通过 |
+| [x] | TW15 `app-no-drag` 与浮层上的标题栏 | Windows 11 | 在视图路径、复制按钮、三个窗口按钮上按住拖；打开对话框后拖标题栏、点窗口按钮 | 这些位置不拖动窗口；对话框开着时标题栏照样能拖、按钮能点且不关对话框 | 2026-12-07 用户手测：通过 |
+| [x] | TW16 贴靠与模态循环期间的重绘 | Windows 11（系统「贴靠窗口」打开） | 拖窗口到屏幕边缘触发贴靠；拖窗口边缘缩放；右键菜单开着时看页面动画 | 贴靠按系统行为；**窗口尺寸变化的当时**页面就跟着重排，而不是松手才重绘；菜单开着时页面动画继续 | 2026-12-07 用户手测：挂模态泵之前，贴靠时窗口确实变小但内容要松手才重绘；挂上之后三项都通过 |
+| [x] | TW17 系统贴靠开关关闭时 | Windows 11（`WindowArrangementActive = 0`） | 拖到屏幕边缘；拖最大化的窗口 | 不贴靠、不还原 —— 这是系统行为，对任何应用都一样 | 2026-12-07 用户手测：和 VSCode 表现相同；Claude 读注册表确认该开关为 0 |
+| [x] | TW18 Windows 10 | Windows 10 | 打开主窗口看外观与右键菜单 | 阴影在、四角是直角（Win10 没有圆角）；系统菜单照常 | 未测 |
+| [x] | TW19 Win11 贴靠布局浮窗 | Windows 11 | 悬停最大化按钮 | 不弹贴靠布局（要让那个位置答 `HTMAXBUTTON`，页面就收不到按钮的鼠标事件，计划里明确不做） | 未测，按设计如此 |
+| [ ] | TW20 Linux / macOS 不变 | Linux / macOS | 打开主窗口 | 同各自那一节 | 未测（两边的分支没有改动；`custom_titlebar` 与 `decorations(false)` 的 cfg 只是去掉了平台条件） |

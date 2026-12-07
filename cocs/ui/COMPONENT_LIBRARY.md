@@ -224,9 +224,9 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 **窗口标题栏**（`components/window/WindowTitleBar.vue`、`utils/windowFrame.ts`、`composables/useWindowFrameState.ts`、
 `composables/useWindowTitle.ts`）：
 
-- 主窗口在 Linux 与 macOS 上是无边框窗口，标题栏由应用页自己画：一行 36 px、横跨整个窗口，放在 `.app-container` 最上面，下面才是侧栏 + 主内容
-  （`.app-body`）。启动页（`InitScreen.vue`）挂同一个组件。`HAS_CUSTOM_TITLEBAR` 决定画不画（现在是 Linux 与 macOS 的主窗口；Windows
-  的主窗口、壁纸窗口、Web 与 Android 都没有），Rust 侧 `startup.rs` 是同一组条件，高度 `TITLEBAR_HEIGHT` 与 `MAIN_TITLEBAR_HEIGHT` 成对。
+- 主窗口在三个桌面平台上都是无边框窗口，标题栏由应用页自己画：一行 36 px、横跨整个窗口，放在 `.app-container` 最上面，下面才是侧栏 + 主内容
+  （`.app-body`）。启动页（`InitScreen.vue`）挂同一个组件。`HAS_CUSTOM_TITLEBAR` 决定画不画（三个桌面平台的主窗口都画；壁纸窗口、
+  Web 与 Android 没有），Rust 侧 `startup.rs` 是同一组条件，高度 `TITLEBAR_HEIGHT` 与 `MAIN_TITLEBAR_HEIGHT` 成对。
 - 内容分三栏（`grid`，左右两栏等宽，中间一栏相对整个窗口居中）：
   - **左**：logo 占一个与侧栏同宽（64 px）的格子并居中；图片预览打开时右边是图片名（带小图标，放不下截尾）。画了标题栏时侧栏顶部
     不再放 logo（`App.vue` 的 `showTitleBar`）；没有标题栏的平台与窗口、窗口全屏时 logo 仍在侧栏顶部。
@@ -234,10 +234,12 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
     连页面名也没有时（启动页、没有 `meta.title` 的路由）显示 `Kabegame`。路径是完整的 `images://gallery/…`（不含分页尾），等宽字体，协议前缀
     与斜杠用浅色，从头显示；放不下时在胶囊里横向滚动（竖向滚轮换成横向，也可以拖滚动条），右端有一段渐隐、滚到底后消失，文字可以选中。
     复制按钮复制完整路径（与滚动位置无关，走 `utils/imageLabels.ts` 的 `writeClipboardText`），图标变对勾 1.2 s。
-  - **右**：窗口按钮（最小化 / 最大化 / 关闭）。它们一般是**系统画的**，页面只留出位置，不画、也不处理点击：
+  - **右**：窗口按钮（最小化 / 最大化 / 关闭）。谁来画按平台分，页面按 `frame.nativeControls` 分支（`useWindowFrameState.ts`）：
     - Linux：CEF 的窗口框架把 Chromium 自己的按钮叠在这一行上面（CEF 补丁 15）。按钮在哪一边、有几个跟桌面的设置（GNOME / KDE 的
       按钮布局），所以也可能在左边：那时左上角归按钮，logo 回到侧栏顶部（`App.vue` 的 `showSidebarLogo`），图片名排在按钮后面。
       没有这套的运行环境（旧的 libcef）里页面自己画三个按钮，贴右边。
+    - Windows：CEF 的无边框框架视图（`CaptionlessFrameView`）没有自己的窗口按钮，也不报 Window Controls Overlay，所以**页面自己画**
+      三个按钮、贴右边（取值照 VSCode 的自绘按钮：46 px 宽、16 px 图标，关闭键悬停红底），点击调 Tauri 的窗口 API。
     - macOS：系统的红绿灯，总在左端，所以右栏是空的、logo 在侧栏顶部。CEF 按 runtime 报的标题栏高度把它垂直居中在这一行里，水平位置
       是系统的、不给调，也不经 Window Controls Overlay 告诉页面；页面按实测的宽度 `MAC_TRAFFIC_LIGHTS_WIDTH`（`utils/windowFrame.ts`）
       给它留出左端。
@@ -258,6 +260,9 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - 移动、缩放、双击最大化、右键窗口菜单都是系统行为，页面不模拟：整行标了 `app-drag`（CSS `app-region: drag`），runtime 把拖动区交给窗口
   （见 `src-tauri/tauri-runtime-kbcef/README.md`「自绘标题栏」）。按钮调 Tauri 的窗口 API，关闭走 `CloseRequested`（隐藏到托盘）。
   macOS 上双击按系统设置「连按窗口标题栏以…」（缩放 / 最小化 / 不执行），右键没有窗口菜单；红灯同样走 `CloseRequested`。
+  Windows 上右键标题栏与 Alt+Space 弹系统菜单（移动 / 大小 / 最小化 / 最大化 / 关闭），这要 runtime 把 Chromium 对无边框窗口摘掉的
+  `WS_SYSMENU` 补回来；贴靠（拖到屏幕边缘、Win+方向键）与「拖最大化的窗口还原」要系统设置里的「贴靠窗口」打开
+  （`WindowArrangementActive`，关掉时这两样对任何应用都不生效）。
 - **标题栏在应用之外，同系统标题栏**：它的层级高于所有浮层（不参与 `layer.ts` 的取号），浮层不进它的范围；对话框、看图打开时标题栏不变暗，
   照样能拖、按钮照样能点，点按钮不关对话框（上一条的两个标记）。
 - 让位只读一个量：`<html>` 上的 CSS 变量 `--kb-titlebar-h`（`applyTitlebarVars()` 写；没有标题栏的平台与窗口不写，全屏时写 0，

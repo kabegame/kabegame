@@ -1,5 +1,5 @@
 import { shallowRef, type ShallowRef } from "vue";
-import { IS_LINUX, IS_MACOS } from "@/env";
+import { IS_ANDROID, IS_LINUX, IS_WEB } from "@/env";
 import { WINDOW_KIND } from "@/windowKind";
 
 /** 主窗口自绘标题栏的高度（px）。与 Rust `startup.rs` 的 `MAIN_TITLEBAR_HEIGHT` 一致。 */
@@ -12,14 +12,15 @@ export const TITLEBAR_HEIGHT = 36;
 export const WINDOW_CORNER_RADIUS = 8;
 
 /**
- * 主窗口在这些平台上是无边框的、标题栏由应用页自己画（Rust 侧 `startup.rs` 是同一组 `cfg`）。
- * 其余平台与窗口仍是系统标题栏。
+ * 主窗口无边框、标题栏由应用页自己画：三个桌面平台都是（Rust 侧 `startup.rs` 的 `custom_titlebar` 与
+ * `decorations(false)` 同样不分平台）。壁纸、畅游、爬虫窗口与 Web / Android 没有这条标题栏。
  */
-export const HAS_CUSTOM_TITLEBAR = WINDOW_KIND === "main" && (IS_LINUX || IS_MACOS);
+export const HAS_CUSTOM_TITLEBAR = WINDOW_KIND === "main" && !IS_WEB && !IS_ANDROID;
 
 /**
  * 页面要不要沿窗口四边画 1px 边线。只有 Linux：那里的无边框窗口没有系统边框（阴影与圆角由 CEF 的窗口框架给）；
- * macOS 的无边框窗口仍是系统窗口，边框、阴影、圆角都是系统画的，页面再画一圈直角线会在圆角处被裁断。
+ * macOS 的无边框窗口仍是系统窗口，Windows 上 `remove_standard_frame` 的窗口也仍由 DWM 给阴影与圆角，
+ * 边框、阴影、圆角都是系统画的，页面再画一圈直角线会在圆角处被裁断。
  */
 export const DRAWS_WINDOW_BORDER = HAS_CUSTOM_TITLEBAR && IS_LINUX;
 
