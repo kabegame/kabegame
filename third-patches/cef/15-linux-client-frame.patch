@@ -775,15 +775,17 @@ index 458ddcd489a622aba7ebbf95ed88345f2b0a22b9..f3b99f60b31aecf207e9b003d2eb653d
    // Called before ThemeChanged() for native or Chrome theme changes.
    void OnThemeColorsChanged(bool chrome_theme);
  
-@@ -163,6 +182,15 @@ class CefWindowView : public CefPanelView<views::View, CefWindowDelegate>,
+@@ -163,6 +182,17 @@ class CefWindowView : public CefPanelView<views::View, CefWindowDelegate>,
    // True if the window is frameless. It might still be resizable and draggable.
    bool is_frameless_ = false;
  
 +  // kabegame: see UsesClientFrame(). Always false on other platforms.
 +  bool uses_client_frame_ = false;
-+  // Height of the title bar that the client draws, in DIP.
-+  int client_titlebar_height_ = 0;
 +#if BUILDFLAG(IS_LINUX)
++  // Height of the title bar that the client draws, in DIP. Only the client
++  // frame reads it, and that frame is Linux-only; a private field that is
++  // written but never read trips -Wunused-private-field (-Werror) elsewhere.
++  int client_titlebar_height_ = 0;
 +  class ClientFrameContentsObserver;
 +  std::unique_ptr<ClientFrameContentsObserver> client_frame_contents_observer_;
 +#endif
