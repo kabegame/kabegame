@@ -1,5 +1,32 @@
 # v4.7.1 regression
 
+## 壁纸静音（托盘与设置页）
+
+2026-12-08。新增全局设置 `wallpaperMuted`（默认关、持久化），与 `wallpaperVolume` 分开存：静音只改开关、不动音量，取消静音回到原来的音量。
+唯一的消费方是壁纸窗口：`stageVolume` 在布置不出声（`audible: false`）或静音时给 0，下游（视频元素、网页垫片、场景宿主）不改。
+托盘在「暂停壁纸」下面加勾选项「壁纸静音」，同暂停只在 Kabegame 自渲染壁纸的模式放（`is_rendered_wallpaper_mode`），点了走 `set_wallpaper_muted`；
+`setting-change` 带 `wallpaperMuted` 时重排壁纸段。设置页「壁纸音量」滑条左边加喇叭按钮（`WpeSettingsFields` 的 `volumeMute`，只有设置页给，
+预览侧栏没有），静音时滑条变淡、拖动它顺带取消静音。预览与应用背景不受静音影响。
+设置页的过渡效果、音量、倍速三行改为「这台桌面有自渲染模式可选」时显示（`Settings.vue` 的 `desktopHasRenderedMode`，Linux 上取
+`useWallpaperCapabilities` 的 `hasRenderedMode`：能力表的 `renderedMode` 在可选模式里），以前 Linux 上只认 Plasma 会话与 layer-shell：GNOME（插件模式）因此多出来，Plasma 5 / XFCE（没有插件模式、后端仍报
+`renderedMode: plasma-plugin`）不再显示。Windows / macOS 不变。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | MU1 编译 | Linux | `check-kabegame`（vue-tsc + cargo check） | 0 error；改动的文件没有新 warning | 2026-12-08 Claude |
+| [x] | MU2 单测 | Linux | core `settings::` 单测；vitest `WpeSettingControl` / `WpeSettingsFields` / `WallpaperWindow.target` | 全部通过 | 2026-12-08 Claude：core 53 passed；vitest 3 个文件 25 passed（新增静音折算与喇叭按钮用例） |
+| [ ] | MU3 菜单形状 | 任一桌面，自渲染模式（窗口模式 / 插件模式 / layer-shell 原生） | 壁纸开着时右键托盘 | 「暂停壁纸」下面是「壁纸静音」，勾与设置一致；切到普通原生模式后两项都不在 | |
+| [x] | MU4 托盘静音 | 同上，当前是带声音的视频 / 网页 / 场景壁纸 | 托盘点「壁纸静音」，再点一次 | 第一次桌面壁纸不出声、勾上，设置页喇叭变成静音图标、滑条变淡但数值不变；第二次恢复成原来的音量 | 2026-12-08 用户，Linux dev：托盘点击正常 |
+| [x] | MU5 设置页按钮 | 同上 | 设置页点音量左边的喇叭按钮两次 | 静音 / 取消静音生效，托盘的勾跟着变 | 2026-12-08 用户，Linux dev：托盘与应用两边同步 |
+| [ ] | MU6 静音时调音量 | 同上 | 静音后在设置页拖动音量滑条并松手 | 自动取消静音，按新音量出声，托盘的勾去掉 | |
+| [ ] | MU7 各屏复制 | 多屏，窗口模式各屏复制 | 静音后取消静音 | 静音期间所有屏都不出声；取消后仍只有主屏出声 | |
+| [ ] | MU8 重启保持 | 任一桌面 | 静音后退出并重新打开 Kabegame | 仍是静音，托盘的勾与设置页按钮一致 | |
+| [ ] | MU9 预览不受影响 | 任一桌面 | 桌面静音时在图库预览里放带声音的视频 / 网页壁纸 | 预览照常按预览设置出声 | |
+| [ ] | MU10 切语言 | 任一桌面 | 换语言后打开托盘菜单、把鼠标放到设置页喇叭按钮上 | 「壁纸静音」与按钮提示都换成新语言 | |
+| [x] | MU11 判断函数 | Linux | vitest `useWallpaperCapabilities.test.ts`；dev 应用读 `get_wallpaper_capabilities` | 五种桌面的组合判断正确；KDE Plasma 6 上 `modes` 含 `plasma-plugin`、`renderedMode` 为 `plasma-plugin`，音量行照常显示 | 2026-12-08 Claude：5 passed；KDE Wayland dev 实测能力表如上 |
+| [ ] | MU12 GNOME 有过渡与音量 | GNOME（插件模式可用） | 打开设置页「壁纸」 | 有「过渡效果」「壁纸音量」（带喇叭按钮）「倍速」三行；插件模式下改过渡、调音量，桌面壁纸跟着变，和托盘一致 | |
+| [ ] | MU13 没有自渲染模式的桌面 | KDE Plasma 5 或 XFCE（X11） | 打开设置页「壁纸」 | 没有「过渡效果」「壁纸音量」「倍速」三行；托盘也没有「暂停壁纸」「壁纸静音」 | |
+
 ## 托盘的壁纸轮播、暂停、显示方式、过渡效果
 
 2026-12-06。托盘壁纸段再加四项，菜单变成「✓ 打开壁纸 / 壁纸模式 ▸ / 显示器模式 ▸ / 显示方式 ▸ / 过渡效果 ▸ / ── / ✓ 壁纸轮播 / 下一张壁纸 /

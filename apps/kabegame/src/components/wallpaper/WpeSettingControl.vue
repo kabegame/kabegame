@@ -5,6 +5,32 @@
     :disabled="disabled"
     @update:model-value="(v: boolean) => emit('update', settingKey, v)"
   />
+  <!-- 设置页的音量：左边一个喇叭按钮切换静音（只改开关、不动音量）；静音时滑条变淡，拖动它也会取消静音（由调用方处理） -->
+  <div v-else-if="settingKey === 'volume' && volumeMute" class="flex min-w-0 items-center gap-1.5">
+    <Tooltip :content="muteLabel">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="flex-none"
+        :class="volumeMute.muted ? 'text-kb-primary' : ''"
+        :aria-label="muteLabel"
+        :aria-pressed="volumeMute.muted"
+        :disabled="disabled || volumeMute.disabled"
+        data-testid="wpe-volume-mute"
+        @click="emit('update:muted', !volumeMute.muted)"
+      >
+        <VolumeX v-if="volumeMute.muted" />
+        <Volume2 v-else />
+      </Button>
+    </Tooltip>
+    <WpeSettingSlider
+      :model-value="values.volume"
+      v-bind="VOLUME_RANGE"
+      :class="volumeMute.muted ? 'opacity-50' : ''"
+      :disabled="disabled"
+      @commit="(v) => emit('update', 'volume', v)"
+    />
+  </div>
   <WpeSettingSlider
     v-else-if="settingKey === 'volume' || settingKey === 'playbackRate'"
     :model-value="values[settingKey]"
@@ -70,6 +96,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "@kabegame/i18n";
+import { Volume2, VolumeX } from "@lucide/vue";
+import { Button, Tooltip } from "@/components/ui";
 import Switch from "@/components/ui/Switch.vue";
 import Select from "@/components/ui/Select.vue";
 import AndroidPickerSelect from "@/components/AndroidPickerSelect.vue";
@@ -90,12 +118,14 @@ import {
   type WpeChoiceKey,
   type WpeSettingKey,
   type WpeSettingValues,
+  type WpeVolumeMute,
 } from "@/utils/wpeSettings";
 import WpeSettingSlider from "./WpeSettingSlider.vue";
 
 /**
  * 字段组里的一个控件（`WpeSettingsFields.vue`）；选项值是 `follow` 但不能跟随时显示 Kabegame 默认值。
  * 帧率的 `follow` 同理：不能跟随时不给开关、滑条按 30 显示。
+ * 给了 `volumeMute` 时音量前面多一个静音按钮（只有设置页的桌面「壁纸设置」给：静音是桌面的设置 `wallpaperMuted`，预览没有）。
  */
 const props = defineProps<{
   settingKey: WpeSettingKey;
@@ -103,8 +133,12 @@ const props = defineProps<{
   followAvailable: boolean;
   variant: "settings" | "panel";
   disabled?: boolean;
+  volumeMute?: WpeVolumeMute;
 }>();
-const emit = defineEmits<{ update: [key: WpeSettingKey, value: boolean | number | string] }>();
+const emit = defineEmits<{
+  update: [key: WpeSettingKey, value: boolean | number | string];
+  "update:muted": [muted: boolean];
+}>();
 
 const VOLUME_RANGE = { min: 0, max: 1, step: 0.1, precision: 1 };
 const RATE_RANGE = { min: WPE_PLAYBACK_RATE_MIN, max: WPE_PLAYBACK_RATE_MAX, step: 0.25, precision: 2 };
@@ -113,6 +147,8 @@ const capitalize = (value: string) => `${value[0].toUpperCase()}${value.slice(1)
 
 const { t } = useI18n();
 const uiStore = useUiStore();
+
+const muteLabel = computed(() => t(props.volumeMute?.muted ? "settings.wallpaperUnmute" : "settings.wallpaperMute"));
 
 const choiceKey = computed<WpeChoiceKey | null>(() => (isWpeChoiceKey(props.settingKey) ? props.settingKey : null));
 const label = computed(() => t(WPE_SETTING_LABEL_KEYS[props.settingKey]));

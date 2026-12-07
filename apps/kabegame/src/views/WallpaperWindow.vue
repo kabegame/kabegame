@@ -50,6 +50,7 @@ const state = reactive<{
   styleMode: Mode;
   transition: Transition;
   volume: number;
+  muted: boolean;
   playbackRate: number;
   paused: boolean;
   sceneSettings: WpeSceneSettings;
@@ -59,6 +60,8 @@ const state = reactive<{
   transition: "fade",
   /** 视频壁纸音量 0~1，与设置页、预览内逻辑一致 */
   volume: 1,
+  /** 设置 `wallpaperMuted`：与音量分开存，静音时交给内容的音量是 0（`stageVolume`），取消后回到 `volume` */
+  muted: false,
   /** 视频播放速率 0.25～3 */
   playbackRate: 1,
   /** 设置 `wallpaperPaused`；是否真的暂停看 `stagePaused` */
@@ -145,8 +148,11 @@ function applyTargetConfig(): boolean {
   return imageChanged;
 }
 
-/** 交给 Wallpaper 的音量：布置不出声时为 0（同一张壁纸各屏各播一份，只让主屏窗口出声）。 */
-const stageVolume = computed(() => (assignment.value?.audible === false ? 0 : state.volume));
+/**
+ * 交给 Wallpaper 的音量：布置不出声时（同一张壁纸各屏各播一份，只让主屏窗口出声）或设置静音时为 0。
+ * 下游（视频元素、网页垫片、场景宿主）只认这一个数，静音不用再往下传。
+ */
+const stageVolume = computed(() => (assignment.value?.audible === false || state.muted ? 0 : state.volume));
 
 /** 交给场景宿主的四项：不能跟随 WPE 时 follow 换成 Kabegame 默认值 */
 const stageSceneSettings = computed(() => wpeSceneSettingsOf(state.sceneSettings, followAvailable.value));
@@ -299,6 +305,9 @@ async function init() {
       const v = changes.wallpaperVolume;
       state.volume = Math.min(1, Math.max(0, Number.isFinite(v) ? v : 1));
     }
+    if ("wallpaperMuted" in changes && typeof changes.wallpaperMuted === "boolean") {
+      state.muted = changes.wallpaperMuted;
+    }
     if ("wallpaperVideoPlaybackRate" in changes && typeof changes.wallpaperVideoPlaybackRate === "number") {
       state.playbackRate = clampPlaybackRate(changes.wallpaperVideoPlaybackRate);
     }
@@ -341,6 +350,7 @@ async function init() {
       targetsRes,
       capabilitiesRes,
       volumeRes,
+      mutedRes,
       playbackRateRes,
       pausedRes,
       targetRes,
@@ -351,6 +361,8 @@ async function init() {
       invoke<WallpaperTargets>("get_wallpaper_targets"),
       invoke<WallpaperCapabilities>("get_wallpaper_capabilities").catch(() => null),
       invoke<number>("get_wallpaper_volume"),
+      // 静音读不到不连累初始化：按不静音
+      invoke<boolean>("get_wallpaper_muted").catch(() => null),
       invoke<number>("get_wallpaper_video_playback_rate"),
       invoke<boolean>("get_wallpaper_paused"),
       invoke<WallpaperTarget | null>("get_current_wallpaper_target", { target: requested }),
@@ -368,7 +380,7 @@ async function init() {
     });
     if (typeof forceRenderRes === "boolean") sceneSettings.forceRender = forceRenderRes;
     state.sceneSettings = sceneSettings;
-    // 先样式 / 过渡 / 音量 / 倍速 / 暂停，最后目标：新层挂上时拿到的就是这一份（Wallpaper 按 props 渲染）。
+    // 先样式 / 过渡 / 音量 / 静音 / 倍速 / 暂停，最后目标：新层挂上时拿到的就是这一份（Wallpaper 按 props 渲染）。
     targetSource.targets = targetsRes && typeof targetsRes === "object" ? targetsRes : {};
     targetSource.mode = capabilitiesRes?.renderedMode || DEFAULT_WINDOW_MODE;
     targetSource.combos = capabilitiesRes?.displayModes?.[targetSource.mode] ?? [];
@@ -377,6 +389,9 @@ async function init() {
     applyTargetConfig();
     if (typeof volumeRes === "number" && Number.isFinite(volumeRes)) {
       state.volume = Math.min(1, Math.max(0, volumeRes));
+    }
+    if (typeof mutedRes === "boolean") {
+      state.muted = mutedRes;
     }
     if (typeof playbackRateRes === "number" && Number.isFinite(playbackRateRes)) {
       state.playbackRate = clampPlaybackRate(playbackRateRes);

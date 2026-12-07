@@ -53,6 +53,7 @@ tray:
   wallpaperTransition: 전환 효과
   wallpaperRotation: 배경화면 순환
   wallpaperPaused: 배경화면 일시 중지
+  wallpaperMuted: 배경화면 음소거
   quit: 종료
 
 notifications:

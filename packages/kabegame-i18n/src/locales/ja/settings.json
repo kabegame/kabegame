@@ -98,6 +98,8 @@
   "wallpaperPausedDesc": "デスクトップの動画・Web・シーン壁紙を一時停止します。壁紙を切り替えても一時停止のままです。画像の壁紙には影響しません",
   "wallpaperVolume": "壁紙の音量",
   "wallpaperVolumeDesc": "デスクトップ上の動画・Web・シーン壁紙の音量（0～1）。ギャラリーのプレビューは壁紙ごとのプレビュー設定を使い、アプリ内背景は常にミュートです",
+  "wallpaperMute": "ミュート",
+  "wallpaperUnmute": "ミュート解除",
   "wallpaperVideoPlaybackRate": "再生速度",
   "wallpaperVideoPlaybackRateDesc": "0.25～3",
   "wpeMediaIntegration": "メディア連携",

@@ -53,6 +53,7 @@ tray:
   wallpaperTransition: 過渡效果
   wallpaperRotation: 桌布輪播
   wallpaperPaused: 暫停桌布
+  wallpaperMuted: 桌布靜音
   quit: 結束
 
 notifications:

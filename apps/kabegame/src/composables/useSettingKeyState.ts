@@ -45,6 +45,7 @@ const WEB_READONLY_FEATURE_KEY_MAP: Partial<Record<AppSettingKey, string>> = {
   wallpaperVolume: "wallpaperPlayback",
   wallpaperVideoPlaybackRate: "wallpaperPlayback",
   wallpaperPaused: "wallpaperPlayback",
+  wallpaperMuted: "wallpaperPlayback",
   wallpaperRotationEnabled: "wallpaperRotation",
   wallpaperRotationIntervalMinutes: "wallpaperRotation",
   wallpaperMode: "wallpaper",

@@ -57,6 +57,8 @@ export interface AppSettings {
   wallpaperVideoPlaybackRate: number;
   /** 暂停桌面上的壁纸：视频、网页与场景共用，换壁纸后仍保持（窗口模式） */
   wallpaperPaused: boolean;
+  /** 桌面上的壁纸静音：与音量分开存，取消静音回到原来的音量；壁纸窗口按 `muted ? 0 : volume` 交给内容 */
+  wallpaperMuted: boolean;
   /** 网页壁纸媒体集成：页面可读取系统正在播放的媒体信息（仅 Windows 桌面） */
   wpeMediaIntegration: boolean;
   /** WPE 壁纸帧率（桌面）：10～1000 的整数，或跟随 WPE；场景按它限帧，网页壁纸经 `applyGeneralProperties` 收到 */

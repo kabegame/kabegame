@@ -36,13 +36,14 @@ const TRAY_CLICK_DEBOUNCE_MS: u64 = 500; // 500ms 防抖
 
 /// 托盘菜单里会引起壁纸段变化的设置键（`setting-change` 里带到任一个就重排壁纸段）。
 /// 显示方式与过渡在 `wallpaperTargets` 里，它每换一张壁纸都会变；没变的项只是原地重写一遍。
-pub const WALLPAPER_SECTION_KEYS: [&str; 6] = [
+pub const WALLPAPER_SECTION_KEYS: [&str; 7] = [
     "wallpaperEnabled",
     "wallpaperMode",
     "wallpaperDisplayMode",
     "wallpaperTargets",
     "wallpaperRotationEnabled",
     "wallpaperPaused",
+    "wallpaperMuted",
 ];
 
 /// 托盘菜单项的句柄（`app.manage`）。菜单只建一次，之后原地改：Linux 的 AppIndicator 后端设了菜单就换不掉，只能改内容。
@@ -57,7 +58,8 @@ pub const WALLPAPER_SECTION_KEYS: [&str; 6] = [
 ///   ──────────     │ 壁纸段
 /// ✓ 壁纸轮播       │
 ///   下一张壁纸     │
-/// ✓ 暂停壁纸       ┘ 只在 Kabegame 自渲染壁纸的模式（`is_rendered_wallpaper_mode`）放
+/// ✓ 暂停壁纸       │ 这两项只在 Kabegame 自渲染壁纸的模式（`is_rendered_wallpaper_mode`）放
+/// ✓ 壁纸静音       ┘
 ///   ──────────
 ///   隐藏窗口 / 显示窗口
 ///   退出
@@ -73,6 +75,7 @@ struct TrayMenuItems<R: Runtime> {
     rotation: CheckMenuItem<R>,
     next_wallpaper: MenuItem<R>,
     paused: CheckMenuItem<R>,
+    muted: CheckMenuItem<R>,
     /// 显示方式、过渡效果两个子菜单现在显示的是哪个壁纸目标，点选项时改它。
     /// 逐屏独立下是同步时光标所在那块屏的目标（同「下一张壁纸」），其余显示器模式只有一个目标
     style_target: Mutex<Option<String>>,
@@ -85,7 +88,7 @@ struct TrayMenuItems<R: Runtime> {
 
 impl<R: Runtime> TrayMenuItems<R> {
     /// 壁纸段的各项，按在菜单里的顺序
-    fn wallpaper_section(&self) -> [&dyn IsMenuItem<R>; 8] {
+    fn wallpaper_section(&self) -> [&dyn IsMenuItem<R>; 9] {
         [
             &self.wallpaper_mode,
             &self.display_mode,
@@ -95,6 +98,7 @@ impl<R: Runtime> TrayMenuItems<R> {
             &self.rotation,
             &self.next_wallpaper,
             &self.paused,
+            &self.muted,
         ]
     }
 }
@@ -124,7 +128,7 @@ fn build_tray_menu<R: Runtime>(app: &AppHandle<R>) -> Result<Menu<R>, String> {
     let transition = Submenu::with_id(app, "transition", t!("tray.wallpaperTransition"), true)
         .map_err(menu_err)?;
     let section_separator = PredefinedMenuItem::separator(app).map_err(menu_err)?;
-    // 两个勾选项的勾由 sync_wallpaper_section_now 按设置写
+    // 几个勾选项的勾由 sync_wallpaper_section_now 按设置写
     let rotation = CheckMenuItem::with_id(
         app,
         "wallpaper_rotation",
@@ -138,6 +142,15 @@ fn build_tray_menu<R: Runtime>(app: &AppHandle<R>) -> Result<Menu<R>, String> {
         app,
         "wallpaper_paused",
         t!("tray.wallpaperPaused"),
+        true,
+        false,
+        None::<&str>,
+    )
+    .map_err(menu_err)?;
+    let muted = CheckMenuItem::with_id(
+        app,
+        "wallpaper_muted",
+        t!("tray.wallpaperMuted"),
         true,
         false,
         None::<&str>,
@@ -181,6 +194,7 @@ fn build_tray_menu<R: Runtime>(app: &AppHandle<R>) -> Result<Menu<R>, String> {
         rotation,
         next_wallpaper,
         paused,
+        muted,
         style_target: Mutex::new(None),
         toggle_window,
         quit,
@@ -401,9 +415,13 @@ fn sync_wallpaper_section_now<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
         .paused
         .set_checked(settings.get_wallpaper_paused())
         .map_err(menu_err)?;
+    items
+        .muted
+        .set_checked(settings.get_wallpaper_muted())
+        .map_err(menu_err)?;
 
     // 壁纸关着时整段不放（这几个设置关着时也改不了，后端会拒绝）；只有一个选项的子菜单没得选，也不放。
-    // 暂停只对壁纸窗口里在播放的视频、网页与场景生效，只在 Kabegame 自渲染壁纸的模式放（同设置页的 `desktopWallpaperLive`）
+    // 暂停与静音只对壁纸窗口里在播放的视频、网页与场景生效，只在 Kabegame 自渲染壁纸的模式放（同设置页的 `desktopWallpaperLive`）
     let live = is_rendered_wallpaper_mode(&current_mode);
     let section = items.wallpaper_section();
     let wanted = [
@@ -414,6 +432,7 @@ fn sync_wallpaper_section_now<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
         enabled,
         enabled,
         enabled,
+        enabled && live,
         enabled && live,
     ];
     let present_ids: Vec<String> = items
@@ -487,6 +506,10 @@ fn update_tray_menu_on_main_thread<R: Runtime>(app: &AppHandle<R>) -> Result<(),
         items
             .paused
             .set_text(t!("tray.wallpaperPaused"))
+            .map_err(menu_err)?;
+        items
+            .muted
+            .set_text(t!("tray.wallpaperMuted"))
             .map_err(menu_err)?;
         items
             .next_wallpaper
@@ -596,6 +619,7 @@ enum WallpaperAction {
     Transition { transition: String, target: String },
     Rotation(bool),
     Paused(bool),
+    Muted(bool),
 }
 
 /// 一次只跑一个壁纸动作（切壁纸模式要建 / 拆壁纸窗口，可能要几秒），跑着时再点的忽略
@@ -646,6 +670,7 @@ fn run_wallpaper_action<R: Runtime>(app: &AppHandle<R>, action: WallpaperAction)
             WallpaperAction::Paused(paused) => {
                 crate::commands::settings::set_wallpaper_paused(paused)
             }
+            WallpaperAction::Muted(muted) => crate::commands::settings::set_wallpaper_muted(muted),
         };
         WALLPAPER_ACTION_RUNNING.store(false, Ordering::Release);
         if let Err(reason) = result {
@@ -746,6 +771,11 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         "wallpaper_paused" => {
             let paused = Settings::global().get_wallpaper_paused();
             run_wallpaper_action(app, WallpaperAction::Paused(!paused));
+        }
+        "wallpaper_muted" => {
+            // 只翻静音开关、不动音量：取消静音就回到原来的音量
+            let muted = Settings::global().get_wallpaper_muted();
+            run_wallpaper_action(app, WallpaperAction::Muted(!muted));
         }
         "toggle_window" => {
             // 按点下时的真实状态决定，不看菜单上的文字（文字可能还没跟上）。

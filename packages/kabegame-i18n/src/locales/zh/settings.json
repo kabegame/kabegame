@@ -98,6 +98,8 @@
   "wallpaperPausedDesc": "暂停桌面上的视频、网页与场景壁纸，换壁纸后仍保持暂停；图片壁纸不受影响",
   "wallpaperVolume": "壁纸音量",
   "wallpaperVolumeDesc": "桌面上视频、网页与场景壁纸的音量（0～1）；图库预览用每张壁纸自己的预览设置，应用内背景始终静音",
+  "wallpaperMute": "静音",
+  "wallpaperUnmute": "取消静音",
   "wallpaperVideoPlaybackRate": "倍速",
   "wallpaperVideoPlaybackRateDesc": "0.25～3",
   "wpeMediaIntegration": "媒体集成",

@@ -128,6 +128,8 @@ pub enum SettingKey {
     WallpaperVideoPlaybackRate,
     /// 暂停桌面上的壁纸：视频、网页与场景共用，换壁纸后仍保持（窗口模式）
     WallpaperPaused,
+    /// 桌面上的壁纸静音：与 `WallpaperVolume` 分开存，取消静音回到原来的音量；壁纸窗口按 `muted ? 0 : volume` 交给内容
+    WallpaperMuted,
     /// 网页壁纸媒体集成：页面可读取系统正在播放的媒体信息（标题、封面、进度），仅 Windows 生效
     WpeMediaIntegration,
     /// 场景壁纸强制渲染：有暂不支持的特性也照常渲染（桌面；预览按每张壁纸的预览设置）
@@ -348,6 +350,7 @@ impl Settings {
             SettingKey::WallpaperVolume => SettingValue::F64(1.0),
             SettingKey::WallpaperVideoPlaybackRate => SettingValue::F64(1.0),
             SettingKey::WallpaperPaused => SettingValue::Bool(false),
+            SettingKey::WallpaperMuted => SettingValue::Bool(false),
             SettingKey::WpeMediaIntegration => SettingValue::Bool(true),
             SettingKey::WpeSceneForceRender => SettingValue::Bool(false),
             SettingKey::WpeScenePostprocess => {
@@ -414,6 +417,7 @@ impl Settings {
             SettingKey::WallpaperVolume,
             SettingKey::WallpaperVideoPlaybackRate,
             SettingKey::WallpaperPaused,
+            SettingKey::WallpaperMuted,
             SettingKey::WpeMediaIntegration,
             SettingKey::WpeSceneForceRender,
             SettingKey::WpeScenePostprocess,
@@ -534,6 +538,7 @@ impl Settings {
             | SettingKey::DedupUpdateMetadata
             | SettingKey::WallpaperRotationEnabled
             | SettingKey::WallpaperPaused
+            | SettingKey::WallpaperMuted
             | SettingKey::WebServerEnabled
             | SettingKey::WebServerLanAccess => {
                 Ok(SettingValue::Bool(json.as_bool().unwrap_or(false)))
@@ -755,6 +760,7 @@ impl Settings {
             SettingKey::WallpaperVolume => "wallpaperVolume".to_string(),
             SettingKey::WallpaperVideoPlaybackRate => "wallpaperVideoPlaybackRate".to_string(),
             SettingKey::WallpaperPaused => "wallpaperPaused".to_string(),
+            SettingKey::WallpaperMuted => "wallpaperMuted".to_string(),
             SettingKey::WpeMediaIntegration => "wpeMediaIntegration".to_string(),
             SettingKey::WpeSceneForceRender => "wpeSceneForceRender".to_string(),
             SettingKey::WpeScenePostprocess => "wpeScenePostprocess".to_string(),
@@ -1057,6 +1063,13 @@ impl Settings {
     pub fn get_wallpaper_paused(&self) -> bool {
         Self::cells()
             .get(&SettingKey::WallpaperPaused)
+            .map(|c| c.load().as_bool().unwrap_or(false))
+            .unwrap_or(false)
+    }
+
+    pub fn get_wallpaper_muted(&self) -> bool {
+        Self::cells()
+            .get(&SettingKey::WallpaperMuted)
             .map(|c| c.load().as_bool().unwrap_or(false))
             .unwrap_or(false)
     }
@@ -1483,6 +1496,16 @@ impl Settings {
         Ok(())
     }
 
+    pub fn set_wallpaper_muted(&self, muted: bool) -> Result<(), String> {
+        let cells = Self::cells();
+        let new_value = SettingValue::Bool(muted);
+        if let Some(cell) = cells.get(&SettingKey::WallpaperMuted) {
+            cell.store(Arc::new(new_value.clone()));
+        }
+        Self::emit_setting_change(SettingKey::WallpaperMuted, &new_value);
+        Ok(())
+    }
+
     pub fn set_wpe_media_integration(&self, enabled: bool) -> Result<(), String> {
         let cells = Self::cells();
         let new_value = SettingValue::Bool(enabled);
@@ -1663,23 +1686,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wallpaper_paused_defaults_to_false() {
-        assert_eq!(
-            Settings::default_value(SettingKey::WallpaperPaused).as_bool(),
-            Some(false)
-        );
-        for (json, expected) in [
-            (serde_json::json!(true), true),
-            (serde_json::json!(false), false),
-            (serde_json::json!("true"), false),
-        ] {
-            assert_eq!(
-                Settings::json_value_to_setting_value(SettingKey::WallpaperPaused, &json)
-                    .unwrap()
-                    .as_bool(),
-                Some(expected),
-                "{json}"
-            );
+    fn wallpaper_paused_and_muted_default_to_false() {
+        for key in [SettingKey::WallpaperPaused, SettingKey::WallpaperMuted] {
+            assert_eq!(Settings::default_value(key).as_bool(), Some(false));
+            for (json, expected) in [
+                (serde_json::json!(true), true),
+                (serde_json::json!(false), false),
+                (serde_json::json!("true"), false),
+            ] {
+                assert_eq!(
+                    Settings::json_value_to_setting_value(key, &json)
+                        .unwrap()
+                        .as_bool(),
+                    Some(expected),
+                    "{key:?} {json}"
+                );
+            }
         }
     }
 

@@ -20,6 +20,8 @@ const backend = vi.hoisted(() => ({
   language: null as string | null,
   /** `get_wpe_scene_force_render` 的返回值 */
   forceRender: false as boolean | undefined,
+  /** `get_wallpaper_muted` 的返回值 */
+  muted: false as boolean,
   /** `get_current_wallpaper_target` 每次调用带的 target 参数 */
   targetArgs: [] as unknown[],
   listeners: new Map<string, (event: { payload: unknown }) => void>(),
@@ -41,6 +43,7 @@ vi.mock("@/api/rpc", () => ({
       return backend.capabilities;
     }
     if (command === "get_wallpaper_volume") return 0.8;
+    if (command === "get_wallpaper_muted") return backend.muted;
     if (command === "get_language") return backend.language;
     if (command === "get_wpe_scene_force_render") return backend.forceRender;
     if (command === "get_current_wallpaper_target") {
@@ -132,6 +135,7 @@ beforeEach(() => {
   backend.current = wallpaper("1");
   backend.currentByTarget = {};
   backend.assignment = { targetId: "multiple", audible: true };
+  backend.muted = false;
 });
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
@@ -315,6 +319,24 @@ describe("WallpaperWindow 的布置", () => {
 
     await assignmentChange({ targetId: "multiple", audible: true });
     expect(stage(wrapper).props("volume")).toBe(0.5);
+  });
+
+  it("静音把音量压到 0、不改存着的音量，取消静音回到它", async () => {
+    backend.muted = true;
+    const wrapper = await mountWindow({ multiple: target({ currentImageId: "1" }) });
+    expect(stage(wrapper).props("volume")).toBe(0);
+    // 静音期间调音量照样记下，但不出声
+    await settingChange({ wallpaperVolume: 0.5 });
+    expect(stage(wrapper).props("volume")).toBe(0);
+
+    await settingChange({ wallpaperMuted: false });
+    expect(stage(wrapper).props("volume")).toBe(0.5);
+    await settingChange({ wallpaperMuted: true });
+    expect(stage(wrapper).props("volume")).toBe(0);
+    // 不出声的布置与静音各管各的：取消静音后仍按布置
+    await assignmentChange({ targetId: "multiple", audible: false });
+    await settingChange({ wallpaperMuted: false });
+    expect(stage(wrapper).props("volume")).toBe(0);
   });
 
   it("布置换了目标：改读新目标的样式，当前壁纸不同才重新取", async () => {

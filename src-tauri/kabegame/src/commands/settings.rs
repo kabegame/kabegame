@@ -97,6 +97,11 @@ pub fn get_wallpaper_paused() -> bool {
 }
 
 #[tauri::command]
+pub fn get_wallpaper_muted() -> bool {
+    Settings::global().get_wallpaper_muted()
+}
+
+#[tauri::command]
 pub fn get_wpe_media_integration() -> bool {
     Settings::global().get_wpe_media_integration()
 }
@@ -380,6 +385,13 @@ pub fn set_wpe_fps(value: serde_json::Value) -> Result<(), String> {
 #[tauri::command]
 pub fn set_wallpaper_paused(paused: bool) -> Result<(), String> {
     Settings::global().set_wallpaper_paused(paused)
+}
+
+/// 桌面上的壁纸静音：只改开关、不动 `wallpaperVolume`，取消静音就回到原来的音量。壁纸窗口经 `setting-change` 收到，
+/// 交给内容的音量按 `muted ? 0 : volume` 算（`WallpaperWindow.vue` 的 `stageVolume`），网页垫片与场景宿主不用改。
+#[tauri::command]
+pub fn set_wallpaper_muted(muted: bool) -> Result<(), String> {
+    Settings::global().set_wallpaper_muted(muted)
 }
 
 /// 场景壁纸「强制渲染」（桌面）：有暂不支持的特性也照常渲染。写设置并广播 `setting-change`，壁纸窗口经场景设置消息

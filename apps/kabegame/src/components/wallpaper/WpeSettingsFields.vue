@@ -8,7 +8,9 @@
         :follow-available="followAvailable"
         :variant="variant"
         :disabled="isDisabled(key)"
+        :volume-mute="volumeMute"
         @update="onUpdate"
+        @update:muted="emit('update:muted', $event)"
       />
     </SettingRow>
     <!-- 预览侧栏：同作者属性面板的条目样式；开关同一行，其余放在标签下方（侧栏窄） -->
@@ -51,7 +53,12 @@ import { useI18n } from "@kabegame/i18n";
 import { RotateCcw } from "@lucide/vue";
 import { Button, Tooltip } from "@/components/ui";
 import SettingRow from "@/components/settings/SettingRow.vue";
-import { WPE_SETTING_LABEL_KEYS, type WpeSettingKey, type WpeSettingValues } from "@/utils/wpeSettings";
+import {
+  WPE_SETTING_LABEL_KEYS,
+  type WpeSettingKey,
+  type WpeSettingValues,
+  type WpeVolumeMute,
+} from "@/utils/wpeSettings";
 import { confirmWpeForceRender } from "@/utils/wpeForceRender";
 import WpeSettingControl from "./WpeSettingControl.vue";
 
@@ -60,6 +67,7 @@ import WpeSettingControl from "./WpeSettingControl.vue";
  * 调用方给要显示的字段（`utils/wpeSettings.ts` 的 `wpeSettingFieldsFor`）与当前值，改动经 `update` 报出去，
  * 由调用方写进自己的数据源——设置页写全局「壁纸设置」，预览写这张壁纸的「预览设置」（暂停由预览弹窗特殊处理成内存状态）。
  * 打开强制渲染先确认（`confirmWpeForceRender`，用户定），取消就不报，两个调用方都经这一处。
+ * `volumeMute` 只有设置页给：音量前面多一个静音按钮，切换经 `update:muted` 报出去（静音不是字段，预览没有）。
  */
 const props = withDefaults(
   defineProps<{
@@ -71,12 +79,14 @@ const props = withDefaults(
     modified?: Partial<Record<WpeSettingKey, boolean>>;
     disabled?: boolean;
     disabledKeys?: readonly WpeSettingKey[];
+    volumeMute?: WpeVolumeMute;
   }>(),
-  { variant: "panel", modified: undefined, disabled: false, disabledKeys: () => [] },
+  { variant: "panel", modified: undefined, disabled: false, disabledKeys: () => [], volumeMute: undefined },
 );
 const emit = defineEmits<{
   update: [key: WpeSettingKey, value: boolean | number | string];
   reset: [key: WpeSettingKey];
+  "update:muted": [muted: boolean];
 }>();
 
 const { t } = useI18n();

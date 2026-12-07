@@ -53,6 +53,7 @@ tray:
   wallpaperTransition: Transition Effect
   wallpaperRotation: Wallpaper Rotation
   wallpaperPaused: Pause Wallpaper
+  wallpaperMuted: Mute Wallpaper
   quit: Quit
 
 notifications:

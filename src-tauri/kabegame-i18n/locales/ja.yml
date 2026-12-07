@@ -53,6 +53,7 @@ tray:
   wallpaperTransition: トランジション効果
   wallpaperRotation: 壁紙ローテーション
   wallpaperPaused: 壁紙を一時停止
+  wallpaperMuted: 壁紙をミュート
   quit: 終了
 
 notifications:

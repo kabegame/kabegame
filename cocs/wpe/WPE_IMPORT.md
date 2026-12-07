@@ -573,7 +573,8 @@ WPE 网页壁纸要靠宿主提供的一组全局接口完成初始化，最关�
 
 网页壁纸的声音由垫片按**宿主音量**缩放：页面的生效音量 = 页面自己设的音量 × 宿主音量。宿主音量不走 IPC，经
 `postMessage` 从父页面（`WpeWallpaperContent`）拿：它本来就有 `volume` prop，桌面与预览是设置里的 `wallpaperVolume`，应用背景是 0，
-不必新增命令。不用 CEF 的 `SetAudioMuted`（整个 browser 静音，会连主窗口的预览视频一起静掉）；Chromium 也没有逐 iframe 的
+不必新增命令。桌面的静音（`wallpaperMuted`，托盘「壁纸静音」与设置页音量旁的喇叭按钮）同样不往下传：壁纸窗口的 `stageVolume`
+静音时给 0、取消后回到 `wallpaperVolume`，垫片与场景宿主看到的只是宿主音量变了。不用 CEF 的 `SetAudioMuted`（整个 browser 静音，会连主窗口的预览视频一起静掉）；Chromium 也没有逐 iframe 的
 静音 / 音量接口。
 
 - **消息**：类型与字段集中在 `components/wallpaper/wpeWebVolume.ts`；垫片是不经打包的纯脚本，按同样的字面量另写一份，
@@ -940,7 +941,8 @@ tauri 补丁 19 起，CEF 下**每个子 frame 都有 Tauri 的 IPC 桥**（包�
 - **壁纸设置**（桌面）：全局设置键（`wallpaperPaused`、`wallpaperVolume`、`wallpaperVideoPlaybackRate`、`wpeMediaIntegration`、`wpeFps`、
   `wpeScenePostprocess`、`wpeSceneReflection`、`wpeSceneShadows`、`wpeSceneVolumetrics`、`wpeSceneForceRender`），所有壁纸共用、只给壁纸窗口。设置页
   `components/settings/items/WpeWallpaperSettings.vue` 显示全部字段（当前壁纸用不上的照样显示，只是不起作用），每个字段接
-  `useSettingKeyState`；暂停只在窗口模式显示，媒体集成只在有数据源的平台（Windows、macOS，`WPE_MEDIA_AVAILABLE`）。
+  `useSettingKeyState`；暂停只在窗口模式显示，媒体集成只在有数据源的平台（Windows、macOS，`WPE_MEDIA_AVAILABLE`）。音量前面另有静音按钮，
+  接全局键 `wallpaperMuted`（不是字段、预览设置没有；`WpeSettingsFields` 的 `volumeMute` 只有设置页给），只改开关、不动音量，静音时拖音量滑条顺带取消静音。
 - **预览设置**（预览与应用背景）：每张 `x-wpe/*` 壁纸一份，存在 metadata 顶层的 `previewSettings`（与 `userProperties` 并列，
   只存与 Kabegame 默认值不同的键），读写 `get_wpe_preview_settings` / `set_wpe_preview_settings`（`kabegame_core::wpe::preview_settings`
   解析、钳制与改写，经 `rewrite_image_metadata` 后发 `metadataId` 补丁），没设的项取 Kabegame 自己的默认值（暂停否、音量 1、倍速 1、
