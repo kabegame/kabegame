@@ -4,9 +4,11 @@ import type { Directive } from "vue";
  * v-hscroll-fade：横向滚动容器的「两侧渐隐」提示 + 竖向滚轮转横向滚动。
  *
  * 放在滚动容器的**不滚动外框**上（ui 的 ScrollArea 根即是；实际滚动的
- * Reka 视口 `[data-reka-scroll-area-viewport]` 由指令自行发现，宿主自身可滚时退化为宿主）。
+ * Reka 视口 `[data-reka-scroll-area-viewport]` 由指令自行发现；不用 ScrollArea 的普通
+ * `overflow-x-auto` 元素标 `data-kb-hscroll-viewport`；都没有时退化为宿主）。
  * 渐隐层是宿主的 ::before/::after（见 styles/hscroll-fade.css），宿主不滚动
  * 才能钉在两缘——左侧渐隐 = 已向右滚过（回头还有内容），右侧渐隐 = 右边还有内容。
+ * 纯文字的一行在宿主再加 `kb-hscroll-fade-mask`：改成内容自己在两缘淡出（mask），不叠灰色渐变层。
  */
 
 interface FadeState {
@@ -20,7 +22,8 @@ const states = new WeakMap<HTMLElement, FadeState>();
 
 export const vHscrollFade: Directive<HTMLElement> = {
   mounted(host) {
-    const scroller = host.querySelector<HTMLElement>("[data-reka-scroll-area-viewport]") ?? host;
+    const scroller =
+      host.querySelector<HTMLElement>("[data-reka-scroll-area-viewport], [data-kb-hscroll-viewport]") ?? host;
     host.classList.add("kb-hscroll-fade");
 
     const update = () => {
