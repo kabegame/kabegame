@@ -9,7 +9,7 @@
  *   2. 以前者为 PKG_CONFIG_PATH 前缀编译 third/FFmpeg
  *      → bin/{platform}/{arch}/FFmpeg-build/install/
  *   3. Android 固定用 platform=android、arch=arm64；桌面端按宿主平台与架构隔离。
- * Unix 安装静态库；Windows 在 MSYS2/MinGW 中安装 libav* DLL，再用 gendef + MSVC
+ * Unix 安装静态库；Windows 在 MSYS2 的 UCRT64 环境中安装 libav* DLL，再用 gendef + MSVC
  * lib.exe 生成导入库。x264 静态嵌入 libavcodec，不依赖系统 libx264 —— 三平台都由校验
  * 把守：Linux 是 validateLinuxStaticLink（查 .pc 的静态链接信息），Windows 是
  * validateWindowsX264PkgConfig（configure 之前查 pkg-config 解析到谁）
@@ -25,9 +25,17 @@
  *   --target      native | android。
  *   其余裸参数   同时追加给 x264 与 FFmpeg configure。
  *
- * 依赖：两个源码 submodule；Windows 需要 MSYS2 MinGW
- * toolchain、gendef、make（nasm 可选），以及 x64 Native Tools 环境里的 lib.exe。Windows 可在
- * MSYS2 shell 中直接执行 `deno task build:ffmpeg`，TS 入口会再次桥接到 bash -lc。
+ * 依赖：两个源码 submodule；Windows 需要 MSYS2 的 UCRT64 工具链
+ * （`pacman -S mingw-w64-ucrt-x86_64-{gcc,tools,nasm,pkgconf} make diffutils`；gendef 来自 tools，
+ * nasm 不是可选的 —— 没有它 x264 的 configure 直接报 `Found no assembler`），以及 x64 Native
+ * Tools 环境里的 lib.exe。为什么是 UCRT64 而不是 MINGW64：MSYS2 已弃用 MINGW64，提供 gendef 的
+ * mingw-w64-tools 只为 ucrt64 / clang64 / clangarm64 构建，MINGW64 下仓库里根本拿不到；产物因此
+ * 链 UCRT 而非 msvcrt，与 MSVC 编的主程序本来就一致。本脚本不写死环境名，一律问 MSYS2 要
+ * $MSYSTEM_PREFIX / $MINGW_PACKAGE_PREFIX（见 MsysBridge），但 MSYS 环境会被拒绝。
+ * Windows 可在 MSYS2 的 UCRT64 shell 中直接执行 `deno task build:ffmpeg`，TS 入口会再次桥接到
+ * bash -lc；从别处跑则要给 MSYS2_ROOT 与 MSYSTEM=UCRT64，两个都不能省：PATH 上的 `bash` 未必是
+ * MSYS2 的（开发机上常是 WSL 的 C:\Windows\system32\bash.exe），而 Git Bash 会把自己的
+ * MSYSTEM=MINGW64 传给子进程，于是从它那里跑会落到 MINGW64 并在找 gendef 时失败。
  * Android 需要 host pkg-config 和 NDK；定位顺序为 NDK_HOME → ANDROID_NDK_HOME →
  * ANDROID_NDK_ROOT → ANDROID_HOME/ndk 下最新版本，ANDROID_API 默认 24。
  *
@@ -39,9 +47,9 @@
  *
  * Windows 还有一个两层叠加的坑（4.7.0 的 libx264-165.dll 事故）：PKG_CONFIG_PATH 既会被
  * MSYS2 的 /etc/profile 无条件重写（所有 bash 调用都用 `-lc`，要靠 login shell 拿到
- * MINGW64 的工具链），经 env 传入的值活不到 pkg-config；就算活下来，MSYS 风格路径
+ * 本 MSYSTEM 环境的工具链），经 env 传入的值活不到 pkg-config；就算活下来，MSYS 风格路径
  * （`/d/…`）对原生 pkgconf 也无效，会被静默忽略并回落到它的内置默认搜索路径。两者任一
- * 成立，configure 就会选中系统的 mingw-w64-x86_64-x264 而非本仓自编的静态版。所以
+ * 成立，configure 就会选中系统的 $MINGW_PACKAGE_PREFIX-x264 而非本仓自编的静态版。所以
  * PKG_CONFIG_PATH 走 pkgConfigPath()（Windows 风格正斜杠、`;` 分隔）并由
  * MsysBridge.exportPrelude 在 script 内 profile 之后重新 export。
  */
@@ -176,6 +184,10 @@ function shellQuote(value: string): string {
 class MsysBridge {
   readonly bash: string;
   readonly cygpath: string;
+  /** 当前 MSYSTEM 环境在 MSYS2 里的前缀，如 UCRT64 的 `/ucrt64`（由 profile 按 MSYSTEM 设）。 */
+  readonly msystemPrefix: string;
+  /** 当前 MSYSTEM 环境的 pacman 包名前缀，如 UCRT64 的 `mingw-w64-ucrt-x86_64`。 */
+  readonly packagePrefix: string;
 
   constructor() {
     const candidates: string[] = [];
@@ -192,16 +204,40 @@ class MsysBridge {
       ? path.join(path.dirname(fromKnownRoot), "cygpath.exe")
       : "cygpath.exe";
 
-    const probe = spawnSync(this.bash, ["-lc", "exit 0"], {
-      shell: false,
-      stdio: "ignore",
-    });
+    // 一次 login shell 里把三件事一起问清楚：
+    //   1. 这到底是不是 MSYS2 的 bash —— 只跑 `exit 0` 拦不住别的 bash，开发机 PATH 上那个
+    //      常常是 WSL 的 `C:\Windows\system32\bash.exe`，它照样返回 0，然后在后面莫名其妙地失败；
+    //   2. 本环境的路径前缀，用来拼 pkgconfig 目录（见 configurePkgConfig）；
+    //   3. 本环境的包名前缀，用来在缺工具时给出能照抄的 pacman 命令。
+    // 后两个由 /etc/msystem 按 MSYSTEM 定，所以必须在 profile 跑完之后读，不能在 Node 里推。
+    const probe = spawnSync(
+      this.bash,
+      ["-lc", 'uname -o && printf "%s\\n%s\\n" "$MSYSTEM_PREFIX" "$MINGW_PACKAGE_PREFIX"'],
+      { shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    );
     if (probe.error || probe.status !== 0) {
       die(
         "未找到 MSYS2 bash。请设置 MSYS2_ROOT，或安装到 C:\\msys64；" +
           "在 MSYS2 shell 中运行时也需确保 bash.exe 在 PATH。",
       );
     }
+    const [kernel, msystemPrefix, packagePrefix] = (probe.stdout ?? "")
+      .split("\n")
+      .map((line) => line.trim());
+    if (kernel !== "Msys") {
+      die(
+        `${this.bash} 不是 MSYS2 的 bash（uname -o 为 ${kernel || "空"}，MSYS2 应为 Msys）。` +
+          "请设置 MSYS2_ROOT 指向 MSYS2 安装目录。",
+      );
+    }
+    if (!packagePrefix) {
+      die(
+        `当前是 MSYS 环境（MSYSTEM_PREFIX=${msystemPrefix || "空"}），编出来的东西会依赖 ` +
+          "msys-2.0.dll，不能用。请在 MSYS2 的 UCRT64 shell 里运行，或设 MSYSTEM=UCRT64。",
+      );
+    }
+    this.msystemPrefix = msystemPrefix;
+    this.packagePrefix = packagePrefix;
   }
 
   toMsys(windowsPath: string): string {
@@ -213,11 +249,11 @@ class MsysBridge {
   }
 
   /**
-   * MSYS2 的 `/etc/profile` 会无条件重写这几个变量（MINGW64 分支见其第 53 行），而本脚本
-   * 所有 bash 调用都用 `-lc`（login shell —— 要靠它拿到 MINGW64 的 PATH 与工具链），于是
-   * 经 env 传进来的值会被 profile 覆盖：PKG_CONFIG_PATH 会变成 `/mingw64/lib/pkgconfig`，
-   * 而原生 pkgconf 不认这种 MSYS 路径，只能回落到自己的内置默认搜索路径，于是命中系统
-   * 的 mingw-w64-x86_64-x264 而不是本仓自编的静态 x264。
+   * MSYS2 的 `/etc/profile` 会无条件重写这几个变量，而本脚本所有 bash 调用都用 `-lc`
+   * （login shell —— 要靠它拿到本 MSYSTEM 环境的 PATH 与工具链），于是经 env 传进来的值
+   * 会被 profile 覆盖：PKG_CONFIG_PATH 会变成 `$MSYSTEM_PREFIX/lib/pkgconfig`，而原生
+   * pkgconf 不认这种 MSYS 路径，只能回落到自己的内置默认搜索路径，于是命中系统的
+   * `$MINGW_PACKAGE_PREFIX-x264` 而不是本仓自编的静态 x264。
    * 所以必须在 profile 跑完之后、目标命令之前，于 script 内重新 export 一遍。
    */
   private static readonly PROFILE_OVERRIDDEN = ["PKG_CONFIG_PATH"];
@@ -529,13 +565,13 @@ function buildX264(ctx: BuildContext): void {
 /**
  * PKG_CONFIG_PATH 的条目在 Windows 上必须是 Windows 风格的正斜杠路径。
  *
- * MSYS2 的 `/mingw64/bin/pkg-config`（configure 实际调用的那个）是原生 Win32 程序，
- * 不认 MSYS 虚拟路径：`/d/Codes/...` 这样的条目会被静默忽略，pkgconf 随后回落到自己
- * 内置的默认搜索路径 `/mingw64/lib/pkgconfig`，于是命中系统包 mingw-w64-x86_64-x264。
- * 那份 `.pc` 带 `-DX264_API_IMPORTS`（把 x264 API 声明成 `__declspec(dllimport)`），
- * `-L/mingw64/lib` 里 `libx264.dll.a` 又排在 `libx264.a` 之前，结果 x264 被动态链接进
- * avcodec DLL，产物多出一条 `libx264-165.dll` 的 load-time 依赖 —— 它不随安装包分发，
- * 最终用户启动即失败。
+ * MSYS2 的 `$MSYSTEM_PREFIX/bin/pkg-config`（configure 实际调用的那个）是原生 Win32
+ * 程序，不认 MSYS 虚拟路径：`/d/Codes/...` 这样的条目会被静默忽略，pkgconf 随后回落到
+ * 自己内置的默认搜索路径 `$MSYSTEM_PREFIX/lib/pkgconfig`，于是命中系统包
+ * `$MINGW_PACKAGE_PREFIX-x264`。那份 `.pc` 带 `-DX264_API_IMPORTS`（把 x264 API 声明成
+ * `__declspec(dllimport)`），`-L$MSYSTEM_PREFIX/lib` 里 `libx264.dll.a` 又排在 `libx264.a`
+ * 之前，结果 x264 被动态链接进 avcodec DLL，产物多出一条 `libx264-165.dll` 的 load-time
+ * 依赖 —— 它不随安装包分发，最终用户启动即失败。
  *
  * 分隔符同理必须用 `;`：盘符自带冒号，用 `:` 会把 `D:/...` 切成 `D` 和 `/...`。
  *
@@ -551,9 +587,11 @@ function configurePkgConfig(ctx: BuildContext): string[] {
   if (ctx.msys) {
     // 自编 x264 排在最前，压过任何系统版本。
     paths.push(pkgConfigPath(path.join(ctx.x264InstallDir, "lib", "pkgconfig")));
-    const mingwPkgConfig = ctx.msys.toWindows("/mingw64/lib/pkgconfig");
-    if (fs.existsSync(mingwPkgConfig)) {
-      paths.push(pkgConfigPath(mingwPkgConfig));
+    // 系统那份只能是**当前 MSYSTEM 环境**的：机器上常同时装着 MINGW64 与 UCRT64，写死
+    // 其中一个就会把另一套 CRT 的 .pc 混进来。
+    const systemPkgConfig = ctx.msys.toWindows(`${ctx.msys.msystemPrefix}/lib/pkgconfig`);
+    if (fs.existsSync(systemPkgConfig)) {
+      paths.push(pkgConfigPath(systemPkgConfig));
     }
   } else {
     paths.push(path.join(ctx.x264InstallDir, "lib", "pkgconfig"));
@@ -576,7 +614,7 @@ function configurePkgConfig(ctx: BuildContext): string[] {
 function validateWindowsX264PkgConfig(ctx: BuildContext): void {
   if (!ctx.msys) return;
   // 必须和 configure 用同一个 pkg-config：configurePkgConfig() 传给 configure 的是
-  // findCommand 解析出的绝对路径（MINGW64 下为 /mingw64/bin/pkg-config），这里照取，
+  // findCommand 解析出的绝对路径（即 $MSYSTEM_PREFIX/bin/pkg-config），这里照取，
   // 免得出现「校验了一个、configure 用了另一个」。
   const pkgConfig = ctx.msys.findCommand("pkg-config", ctx.env) ?? "pkg-config";
   const flags = ctx.msys.captureRun(
@@ -828,7 +866,10 @@ function generateWindowsImportLibraries(ctx: BuildContext): void {
     : [];
   if (dlls.length === 0) die(`未找到 libav* DLL: ${binDir}/*.dll`);
   if (!ctx.msys!.commandExists("gendef", ctx.env)) {
-    die("未找到 gendef。请在 MSYS2 执行: pacman -S mingw-w64-x86_64-tools-git");
+    die(
+      "未找到 gendef。请在 MSYS2 执行: pacman -S " +
+        `${ctx.msys!.packagePrefix}-tools`,
+    );
   }
   const libExe = findWindowsProgram(["lib.exe", "lib"]);
   if (!libExe) {
@@ -873,7 +914,7 @@ function validateWindowsNoX264Dll(ctx: BuildContext): void {
   if (!ctx.msys!.commandExists("objdump", ctx.env)) {
     console.warn(
       "警告: 未找到 objdump，跳过产物导入表校验（无法确认 x264 已静态嵌入）。" +
-        "可在 MSYS2 执行: pacman -S mingw-w64-x86_64-binutils",
+        `可在 MSYS2 执行: pacman -S ${ctx.msys!.packagePrefix}-binutils`,
     );
     return;
   }
