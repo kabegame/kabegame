@@ -206,10 +206,12 @@ CEFBUILD=~/kabegame-cefbuild deno task build:chromium  # 从 third/cef 构建 CE
                                  # （即时重命名，无需复制 60GB）。
 deno task build:chromium --prebuilt  # 不编：按 third/cef 打好补丁的源码算出 cef@<提交>（与真编时固化到
                                  # kabegame-build 分支的提交同一个值，见 cefBuildCommit），从
-                                 # kabegame/kabegame-cef-builds 的 Releases 找宿主三元组的同名 .tar.zst，
+                                 # kabegame/kabegame-cef-builds 的 Releases 找宿主三元组的同名包，
                                  # 按附件 digest 校验 sha256 后解压替换 bin/{platform}/{arch}/cef-build/。
                                  # 只看提交与三元组、不看包名里的 Kabegame 版本；找不到就报已发的包并提示自己编。
-                                 # 需要 zstd 与 tar；有 GH_TOKEN / GITHUB_TOKEN 就带上（放宽 API 限流）。
+                                 # 包格式按本机有什么工具挑：有 zstd + tar 就取更小的 .tar.zst，否则取内容相同的
+                                 # .zip（unzip / bsdtar / Windows 的 Expand-Archive），所以 CI 上不必为它装 zstd。
+                                 # 有 GH_TOKEN / GITHUB_TOKEN 就带上（放宽 API 限流）。
                                  # .github/workflows/release.yml 用它取 CEF。
 deno task build:wpesl2wgsl       # 把 src-tauri/wpesl2wgsl（WPE 着色器 → WGSL）编成 wasm，
                                  # 输出 bin/wasm/wpesl2wgsl/wpesl2wgsl.wasm（已被 git 忽略，与平台无关）。

@@ -1,5 +1,25 @@
 # v4.7.1 regression
 
+## 发布流水线的 Windows job
+
+2026-12-09。`.github/workflows/release.yml` 加第三个 job（`windows-2025`）。与另两个的差别集中在三处：一是 checkout 之前必须
+`git config --global core.autocrlf false`（Windows 上 git 默认 `true`，整棵树检出成 CRLF 之后 `deno task patch` 一个都打不上）；
+二是 Windows 的 FFmpeg 要在 MSYS2/MinGW 里编 libav* DLL、再用 `gendef` + MSVC `lib.exe` 出导入库，所以既要
+`msys2/setup-msys2`（复用 runner 预装的 `C:\msys64`，`MSYSTEM=MINGW64` —— 本机产出的 DLL 链的就是 msvcrt 这一套）又要
+`ilammy/msvc-dev-cmd`（`lib.exe` 是 `findWindowsProgram` 按 PATH 找的）；三是 `build:wpefont` 要带 wasm32 目标的 clang 与它调得起的
+`wasm-ld`，VS 自带的 LLVM 只有 clang-cl / lld-link，所以 choco 装官方 LLVM 并用 `WPEFONT_CLANG` 直接点名、不动 PATH 顺序。
+取 CEF 顺带给 `--prebuilt` 加了 zip 回退（`PREBUILT_FORMATS` 按本机有什么工具挑格式），免得为它在 Windows 上再装一个 zstd。
+`kabegame-cef-builds` 的 v4.7.1 补发了 `x86_64-pc-windows-msvc` 的两个包（`cef@a7aae33b4`，与另两个平台同一个构建提交）。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | WC1 `--prebuilt` 取 Windows 包 | Windows 本机 | `CEF_EXPORT_ROOT=<临时目录> deno task build:chromium --prebuilt` | 认出 `cef@a7aae33b4`、取 `.tar.zst`、sha256 过、解出 `cef-build/` | 2026-12-09 Claude：135.1 MiB；解出 726 个文件，`libcef.dll` 与 `resources.pak` 的 sha256 和本机 `bin/windows/x86_64/cef-build` 相同 |
+| [x] | WC2 没有 zstd 时回落 zip | Windows 本机 | 把 MSYS2 的 bin 从 PATH 摘掉（`zstd` 不可见）再跑同一条命令 | 日志报「可用的包格式：.zip」，取 `.zip`，校验与解包都过 | 2026-12-09 Claude：177.5 MiB，走 Git Bash 自带的 `unzip`；`Expand-Archive` 那条兜底命令行另用小包单独验过，解出的顶层是 `cef-build/` |
+| [ ] | WC3 Windows job 跑通 | GitHub Actions | 打一个 `v4.7.1-ci-test.<序号>` 标签 | 三个 job 都绿；Windows 的 artifact 里有 `Windows-Kabegame-standard_*_x64-setup.exe` 与 cli exe | 还没跑过 |
+| [ ] | WC4 安装包可用 | Windows 真机 | 装 artifact 里的 setup.exe 并启动 | 能起来、能看图、视频能播（libav* DLL 与 CEF 运行时都在安装根） | |
+| [ ] | WC5 FFmpeg 缓存命中 | GitHub Actions | 同一提交再打一个 ci-test 标签 | 第二次的 `Build FFmpeg` 被跳过（缓存命中） | |
+| [ ] | WC6 MSYS2 装包稳定 | GitHub Actions | 看 `Install MSYS2 MinGW toolchain` 这一步 | 六个包都装上（`update: false` 时 pacman 数据库仍够新） | 装不上就把 `update` 打开 |
+
 ## 后台任务卡片的明细改为横向滚动
 
 2026-12-08。`BusyTaskCard` 的明细行原来由整理 / 清理隐藏卡片各自 `truncate` 成省略号。现在分两段：默认插槽在左（进度计数，固定不动），新的 `#detail`

@@ -11,7 +11,8 @@
  * `--prebuilt` 不编：按 third/cef 打好补丁的源码算出 `cef@<提交>`（与真编时固化的提交同一个值，
  * 见 cefBuildCommit），到 kabegame/kabegame-cef-builds 的 Releases 里找宿主三元组的同名包，
  * 校验摘要后解压成 bin/{platform}/{arch}/cef-build（替换已有的）。找不到就说明补丁改过或该平台还没发，
- * 只能真编。CI 与不改 CEF 补丁的开发者用它；需要 zstd 与 tar，`GH_TOKEN` / `GITHUB_TOKEN` 有就带上（放宽 API 限流）。
+ * 只能真编。CI 与不改 CEF 补丁的开发者用它；包格式按本机有什么工具挑（见 PREBUILT_FORMATS：有 zstd 就取
+ * 更小的 .tar.zst，否则取内容相同的 .zip），`GH_TOKEN` / `GITHUB_TOKEN` 有就带上（放宽 API 限流）。
  *
  * 只有一套构建档位（official build + PGO）。曾经的 dev/prod variant 已删除：
  * 两份产物意味着两份 GN 配置抢同一个 out/Release_GN_*，每次切换都退化成全量重编，
@@ -1624,6 +1625,97 @@ async function sha256File(filePath: string): Promise<string> {
 }
 
 /**
+ * PATH 上的 `tar` 是不是 libarchive 的 bsdtar（macOS 自带、Windows 的 System32 自带）。
+ * 它能直接解 zip，GNU tar 不能——所以 zip 分支要据此分流。
+ */
+function tarIsBsd(): boolean {
+  const result = spawnSync("tar", ["--version"], { encoding: "utf8" });
+  if (result.error) return false;
+  return /bsdtar|libarchive/i.test(`${result.stdout ?? ""}${result.stderr ?? ""}`);
+}
+
+/** PowerShell 的单引号字符串字面量（里面的单引号要翻倍）。 */
+function quotePowerShell(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+interface PrebuiltFormat {
+  /** 包名后缀。 */
+  ext: string;
+  /** 本机解得开这个格式吗。 */
+  usable(): boolean;
+  /** 把包解到 unpackDir（包里只有一个顶层 `cef-build/`）；archive 就在 unpackDir 的上一级。 */
+  extract(archive: string, unpackDir: string, assetName: string): void;
+}
+
+/**
+ * 预编译包的格式，按优先序。两种包内容相同：`.tar.zst` 小三成但要 zstd 命令，`.zip` 用各平台
+ * 自带的工具就能解——CI 上因此不必为取 CEF 单独装 zstd。
+ */
+const PREBUILT_FORMATS: PrebuiltFormat[] = [
+  {
+    ext: ".tar.zst",
+    usable: () =>
+      commandSucceeds("zstd", ["--version"]) && commandSucceeds("tar", ["--version"]),
+    extract(archive, unpackDir, assetName) {
+      // 先用 zstd 解成 tar 再解包：bsdtar、GNU tar、Windows 自带 tar 直接读 zstd 的能力不一。
+      const tarFile = archive.slice(0, -".zst".length);
+      run("zstd", ["-d", "-q", "-f", archive, "-o", tarFile], {
+        failureMessage: `zstd 解压 ${assetName} 失败`,
+      });
+      // tar 在 unpackDir 里用相对路径读，免得 MSYS 的 GNU tar 把 `C:\…` 的冒号当成远程主机。
+      run("tar", ["-xf", `../${path.basename(tarFile)}`], {
+        cwd: unpackDir,
+        failureMessage: `tar 解包 ${assetName} 失败`,
+      });
+    },
+  },
+  {
+    ext: ".zip",
+    usable: () =>
+      commandSucceeds("unzip", ["-v"]) || tarIsBsd() || process.platform === "win32",
+    extract(archive, unpackDir, assetName) {
+      if (commandSucceeds("unzip", ["-v"])) {
+        run("unzip", ["-q", archive, "-d", unpackDir], {
+          failureMessage: `unzip 解包 ${assetName} 失败`,
+        });
+        return;
+      }
+      if (tarIsBsd()) {
+        run("tar", ["-xf", `../${path.basename(archive)}`], {
+          cwd: unpackDir,
+          failureMessage: `tar 解包 ${assetName} 失败`,
+        });
+        return;
+      }
+      // Windows 兜底：Git Bash 不带 unzip，PATH 上的 tar 又可能是不认 zip 的 GNU tar。
+      run("powershell", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `Expand-Archive -LiteralPath ${quotePowerShell(archive)} ` +
+        `-DestinationPath ${quotePowerShell(unpackDir)} -Force`,
+      ], { failureMessage: `Expand-Archive 解包 ${assetName} 失败` });
+    },
+  },
+];
+
+/** 从新到旧找第一个能用的包：同一个 Release 内按格式优先序取。 */
+function findPrebuiltAsset(
+  releases: Release[],
+  stem: string,
+  formats: PrebuiltFormat[],
+): { release: Release; asset: ReleaseAsset; format: PrebuiltFormat } | undefined {
+  for (const release of releases) {
+    for (const format of formats) {
+      const asset = release.assets.find((a) => a.name.endsWith(`${stem}${format.ext}`));
+      if (asset) return { release, asset, format };
+    }
+  }
+  return undefined;
+}
+
+/**
  * `--prebuilt`：不编，下载与当前源码对应的预编译包，解压成 ctx.exportDir（替换已有的）。
  *
  * 对应关系只看 `cef@<构建提交前 9 位>` 与宿主三元组，不看包名里的 Kabegame 版本：CEF 补丁没变时，
@@ -1634,25 +1726,27 @@ async function installPrebuiltCef(ctx: BuildContext): Promise<void> {
   const { commit } = cefBuildCommit(ctx);
   const short = commit.slice(0, 9);
   const triple = hostTargetTriple();
-  const suffix = `-${triple}-cef@${short}.tar.zst`;
+  const stem = `-${triple}-cef@${short}`;
   log(`构建提交 cef@${short}，目标 ${triple}`);
 
-  const releases = await listPrebuiltReleases();
-  let found: { release: Release; asset: ReleaseAsset } | undefined;
-  for (const release of releases) {
-    const asset = release.assets.find((a) => a.name.endsWith(suffix));
-    if (asset) {
-      found = { release, asset };
-      break;
-    }
+  const formats = PREBUILT_FORMATS.filter((format) => format.usable());
+  if (!formats.length) {
+    die(
+      "本机解不开任何一种预编译包：.tar.zst 要 zstd 与 tar，.zip 要 unzip 或 bsdtar。",
+    );
   }
+  log(`可用的包格式：${formats.map((format) => format.ext).join("、")}`);
+
+  const releases = await listPrebuiltReleases();
+  const found = findPrebuiltAsset(releases, stem, formats);
   if (!found) {
     const published = releases
       .flatMap((r) => r.assets.map((a) => a.name))
-      .filter((name) => name.includes(`-${triple}-cef@`) && name.endsWith(".tar.zst"));
+      .filter((name) => name.includes(`-${triple}-cef@`));
     die(
       [
-        `${CEF_PREBUILT_REPO} 没有 cef@${short} 的 ${triple} 预编译包。`,
+        `${CEF_PREBUILT_REPO} 没有 cef@${short} 的 ${triple} 预编译包` +
+        `（找的是 ${formats.map((format) => format.ext).join(" / ")}）。`,
         published.length
           ? `这个平台已发的包：\n${published.map((name) => `  ${name}`).join("\n")}`
           : "这个平台还没发过包。",
@@ -1660,12 +1754,11 @@ async function installPrebuiltCef(ctx: BuildContext): Promise<void> {
       ].join("\n"),
     );
   }
-  const { release, asset } = found;
+  const { release, asset, format } = found;
   log(`使用 ${release.tag_name} 的 ${asset.name}（${(asset.size / 1024 / 1024).toFixed(1)} MiB）`);
 
   const workDir = `${ctx.exportDir}.prebuilt`;
-  const archive = path.join(workDir, "cef-build.tar.zst");
-  const tarFile = path.join(workDir, "cef-build.tar");
+  const archive = path.join(workDir, `cef-build${format.ext}`);
   const unpackDir = path.join(workDir, "unpack");
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(unpackDir, { recursive: true });
@@ -1689,15 +1782,7 @@ async function installPrebuiltCef(ctx: BuildContext): Promise<void> {
       log("这个附件没有摘要，跳过校验");
     }
 
-    // 先用 zstd 解成 tar 再解包：bsdtar、GNU tar、Windows 自带 tar 直接读 zstd 的能力不一。
-    // tar 在 unpackDir 里用相对路径读，免得 MSYS 的 GNU tar 把 `C:\…` 的冒号当成远程主机。
-    run("zstd", ["-d", "-q", "-f", archive, "-o", tarFile], {
-      failureMessage: `zstd 解压 ${asset.name} 失败（需要 zstd 命令）`,
-    });
-    run("tar", ["-xf", `../${path.basename(tarFile)}`], {
-      cwd: unpackDir,
-      failureMessage: `tar 解包 ${asset.name} 失败`,
-    });
+    format.extract(archive, unpackDir, asset.name);
     const unpacked = path.join(unpackDir, "cef-build");
     if (!fs.existsSync(path.join(unpacked, ctx.runtimeLib))) {
       die(`${asset.name} 里没有 cef-build/${ctx.runtimeLib}`);

@@ -1,10 +1,10 @@
 name: Release
 
-# 先出 macOS（Apple Silicon）与 Linux（x86_64）。测试期只认 `v<版本>-ci-test.<序号>` 标签（如 v4.7.1-ci-test.1，
-# 同一版本可以反复打）：构建后把安装包挂成 workflow artifact，不建 GitHub Release。
+# 出 macOS（Apple Silicon）、Linux（x86_64）与 Windows（x86_64）。测试期只认 `v<版本>-ci-test.<序号>` 标签
+# （如 v4.7.1-ci-test.1，同一版本可以反复打）：构建后把安装包挂成 workflow artifact，不建 GitHub Release。
 # 测试包也不能发成主仓库的 pre-release：4.7.0 及更早的应用内更新不跳过预发布，还把 `-` 后缀丢掉
 # （v4.7.1-ci-test.1 当成 4.7.1），发了就会提示用户升级到测试包。
-# Windows 与发布 job 之后再加。
+# 发布 job 之后再加。
 #
 # CEF 不在 CI 里编（几个小时、约 90 GB）：`build:chromium --prebuilt` 按 third/cef 打好补丁的
 # 源码算出 cef@<提交>，从 kabegame/kabegame-cef-builds 的 Releases 取对应的预编译包。
@@ -346,6 +346,191 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kabegame-${{ github.ref_name }}-linux-x86_64
+          path: .kabegame/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows (x86_64)
+    runs-on: windows-2025
+    timeout-minutes: 300
+    defaults:
+      run:
+        # 与另外两个 job 共用同一批脚本，统一用 bash（runner 自带的 Git Bash），不用 pwsh
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      # build:chromium --prebuilt 读 Releases 时带上，免得匿名 API 限流
+      GH_TOKEN: ${{ github.token }}
+      # build-ffmpeg 的 MsysBridge 按 MSYS2_ROOT → C:\msys64 找 bash / cygpath；runner 预装在
+      # C:\msys64（只有 pacman，工具链见下面那一步），不在 PATH 里，所以显式指出来
+      MSYS2_ROOT: C:\msys64
+      # 它所有 bash 调用都是 login shell，靠 /etc/profile 按 MSYSTEM 拿到工具链。必须是 MINGW64：
+      # 本机产出的 libav* DLL 链的就是 msvcrt 这一套，换 UCRT64 等于换了 CRT
+      MSYSTEM: MINGW64
+      # build:wpefont 要带 wasm32 目标的 clang 与它调得起的 wasm-ld。VS 自带的 LLVM 只有 clang-cl /
+      # lld-link，没有 wasm-ld，所以单独装官方 LLVM 并直接点名，不动 PATH 顺序
+      WPEFONT_CLANG: C:\Program Files\LLVM\bin\clang.exe
+
+    steps:
+      # 仓库一律 LF。Windows 上 git 默认 autocrlf=true，检出就成了 CRLF，third-patches 的
+      # patch 随即 apply 不上。必须在 checkout 之前设
+      - name: Configure git line endings
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Check tag against Cargo.toml version
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          echo "tag: $GITHUB_REF_NAME, Cargo.toml: $version"
+          if [ "${GITHUB_REF_NAME%%-ci-test.*}" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version (run deno task set-version v<version> first)"
+            exit 1
+          fi
+
+      # 同 macOS：浅克隆、不递归、不拉 third/rusty_v8。third/pipewire-rs 在 Windows 上一行都不编，
+      # 但 Cargo.toml 的 [patch.crates-io] 无条件指向它，路径不在连 cargo metadata 都读不了
+      - name: Checkout submodules
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          set -- \
+            src-crawler-plugins \
+            packages/photoswipe-vue packages/kabegame-plugin-sdk packages/kabegame-types \
+            third/tauri third/deno third/cef third/cef-rs \
+            third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg \
+            third/freetype third/harfbuzz third/msdfgen third/pipewire-rs
+          git submodule update --init --depth 1 --jobs 8 -- "$@" \
+            || git submodule update --init --jobs 8 -- "$@"
+          git submodule status -- "$@"
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+
+      - name: Install JavaScript dependencies
+        run: |
+          deno install --frozen
+          # 插件仓库是单独的 workspace 根，要单独装
+          (cd src-crawler-plugins && deno install --frozen)
+
+      - name: Apply third-party patches
+        run: |
+          for repo in tauri deno cef cef-rs rsmpeg rusty_ffmpeg freetype harfbuzz pipewire-rs; do
+            deno task patch "$repo"
+          done
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          # build:wpesl2wgsl 编 wasm 用
+          targets: wasm32-unknown-unknown
+
+      # 放在打补丁之后：rust-cache 要读 cargo metadata，[patch.crates-io] 指向的子模块得是打过补丁的
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      # build-ffmpeg 用 gendef + lib.exe 给 libav* DLL 出 MSVC 导入库，lib.exe 是按 PATH 找的
+      # （findWindowsProgram），所以要把 x64 Native Tools 的环境铺到后面各步
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # runner 的 MSYS2 只有 pacman，MinGW 工具链要自己装：gendef 来自 tools-git，
+      # make / diffutils 是 MSYS 侧的包。release: false 表示复用 C:\msys64 而不是另装一份
+      - name: Install MSYS2 MinGW toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          release: false
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-tools-git
+            mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-pkg-config
+            make
+            diffutils
+
+      # ninja：cef-dll-sys 用它编 libcef_dll wrapper；llvm：上面 WPEFONT_CLANG 指的那一份
+      - name: Install build tools
+        run: |
+          choco install -y --no-progress ninja llvm
+          "$WPEFONT_CLANG" --version | head -1
+
+      - name: Install prebuilt CEF
+        run: deno task build:chromium --prebuilt
+
+      # .pc 里写的是绝对路径，runner 上仓库路径固定，缓存两个 install 目录就能直接用
+      # （Windows 的 install/bin 是 libav* DLL，install/lib 是 MSVC 导入库）
+      - name: FFmpeg cache key
+        id: ffmpeg
+        run: |
+          sources=$(git rev-parse HEAD:third/FFmpeg HEAD:third/x264 | sha1sum | cut -c1-16)
+          echo "key=ffmpeg-${{ runner.os }}-${{ runner.arch }}-$sources-${{ hashFiles('scripts/build-ffmpeg.ts', 'scripts/paths.ts') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            bin/windows/x86_64/FFmpeg-build/install
+            bin/windows/x86_64/x264-build/install
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      - name: Build FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: deno task build:ffmpeg
+
+      # 场景宿主的 vite build 也会跑这两个，但那里失败只告警、照样打包（场景退回预览图），
+      # 发版时先单独跑一遍，失败就停
+      - name: Build scene wasm
+        run: |
+          deno task build:wpesl2wgsl
+          deno task build:wpefont
+
+      # 打包插件（.kgpg）用的是 target/release/kabegame-cli，必须先编 release 版
+      - name: Build kabegame-cli
+        run: deno task b -c kabegame-cli --release
+
+      - name: Generate PathQL client
+        run: deno task pathql:generate --skip-build
+
+      # 出 NSIS 安装包（helper 由 tauri.conf.json 的 bins 随主编译产出、NSIS 装到安装根），
+      # 以发布资产名复制到 .kabegame/release/
+      - name: Build Kabegame
+        run: deno task b -c kabegame --release
+
+      # 装进安装包的三样东西各查一个：CEF helper（扁平子进程）、libcef.dll、libav* DLL。
+      # 7-Zip 预装在 runner 上，能列 NSIS 安装包的内容
+      - name: Verify packages
+        run: |
+          set -euo pipefail
+          cd .kabegame/release
+          setup=$(ls Windows-Kabegame-standard_*_x64-setup.exe)
+          cli=$(ls kabegame-cli-standard_*_windows_x64.exe)
+          echo "setup: $setup"; echo "cli: $cli"
+          "/c/Program Files/7-Zip/7z.exe" l "$setup" > "$RUNNER_TEMP/nsis-list.txt"
+          for pattern in kabegame.exe kabegame-cef-helper.exe libcef.dll 'avcodec-' 'avformat-'; do
+            grep -q -- "$pattern" "$RUNNER_TEMP/nsis-list.txt" \
+              || { echo "::error::$pattern is missing from $setup"; exit 1; }
+            echo "  ok: $pattern"
+          done
+          ls -la
+          df -h .
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kabegame-${{ github.ref_name }}-windows-x86_64
           path: .kabegame/release/*
           if-no-files-found: error
           retention-days: 14
