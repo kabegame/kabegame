@@ -908,11 +908,34 @@ Linux 与 macOS 的行为不变。顺带修了 CEF 补丁 15 的一处疏漏：`
 | [x] | PB2 现算的提交与已固化的一致 | macOS | 本机 `third/cef` 打着补丁、已有 `kabegame-build` 分支时跑 PB3 | 日志里的 `cef@` 等于 `git -C third/cef rev-parse kabegame-build` 的前 9 位；分支与 `third/cef` 的 `git status` 不变 | 2026-12-08 Claude：都是 `a7aae33b4`，分支不变，`status` 仍是 33 项 |
 | [x] | PB3 下载、校验、解压 | macOS | `CEF_EXPORT_ROOT=<临时目录> deno task build:chromium --prebuilt` | 用 v4.7.1 的 `kabegame-4.7.1-aarch64-apple-darwin-cef@a7aae33b4.tar.zst`，「sha256 校验通过」，`<临时目录>/cef-build` 与本机自编的 `bin/macos/arm64/cef-build` 逐文件相同，临时的 `cef-build.prebuilt` 已删 | 2026-12-08 Claude：`diff -rq --no-dereference` 无差异 |
 | [ ] | PB4 没有对应的包 | 任意 | 改一个 CEF 补丁、`deno task patch cef` 后跑 `--prebuilt` | 报「没有 cef@… 的 … 预编译包」，列出这个平台已发的包，提示自己编；已有的 `cef-build/` 不动 | 未测 |
-| [ ] | PB5 Linux 用 4.7.0 的包 | Ubuntu 22.04 | 把 `third/cef` 与 `third-patches/cef` 切到 v4.7.0 后跑 `--prebuilt` | 找到 v4.7.0 的 `cef@5d98bc9d3`，解压后 `bin/linux/x86_64/cef-build/libcef.so` 在 | 未测；当前分支的补丁对应 `a7aae33b4`，没有 Linux 包 |
+| [ ] | PB5 Linux 用 4.7.0 的包 | Ubuntu 22.04 | 把 `third/cef` 与 `third-patches/cef` 切到 v4.7.0 后跑 `--prebuilt` | 找到 v4.7.0 的 `cef@5d98bc9d3`，解压后 `bin/linux/x86_64/cef-build/libcef.so` 在 | 未测；当前分支的补丁对应 `a7aae33b4`，Linux 包见 LX2 |
 | [x] | PB6 CI 跑通 | GitHub Actions | 推 `v4.7.1-ci-test.1` 标签 | macOS job 绿，artifact 里有 `MacOS-Kabegame-standard_4.7.1_aarch64.dmg` 与 `kabegame-cli-standard_4.7.1_macos_aarch64`；第二次推 `.2` 时 FFmpeg 命中缓存 | 2026-12-08 Claude：[run 48004741488](https://github.com/kabegame/kabegame/actions/runs/48004741488) 全绿，共 55 分钟（无缓存）：FFmpeg 2 分 17 秒、场景 wasm 66 秒、cli 15 分钟、主程序 32 分钟（其中 Rust 24 分 37 秒）、预编译 CEF 7 秒；子模块浅拉全部成功，没走完整拉取的退路；磁盘开始可用 42 GiB、结束 30 GiB；dmg 201 MiB、cli 77 MiB。第二次的缓存命中未测 |
 | [ ] | PB7 版本不符时拦下 | GitHub Actions | 推 `v4.7.0-ci-test.1`（Cargo.toml 是 4.7.1） | 第二步报 tag 与 Cargo.toml 版本不一致并失败 | 未测 |
 | [ ] | PB8 CI 产物能装能跑 | macOS | 装 PB6 的 dmg，`xattr -cr` 后打开 | 应用启动，场景壁纸（含文本层）与视频能播；挂载 dmg 后窗口有背景图，应用图标与「应用程序」快捷方式摆在背景标的位置 | 2026-12-08 Claude 只读挂载核对了内容（没装、没打开窗口看）：卷根有 Finder 写的 `.DS_Store`（`bwsp` 窗口、`icvp` 里的 `backgroundImageAlias`、`Iloc` 图标位置），`.background/background.jpg` 与 `Applications` 链接都在，说明 AppleScript 在 runner 上跑通了；`.app` 里有 CEF framework、`kabegame` 与 `kabegame-cef-helper`、34 个插件、场景宿主的 2 个 wasm；签名是 `adhoc,linker-signed`（同本机出包）。安装与运行未测 |
 | [x] | PB9 PathQL 客户端用 release 版 cli 生成 | macOS | `target/release/kabegame-cli pathql generate --target typescript --out <临时文件>`，与前端的导入比对 | 不连主程序即生成；生成物只含内嵌 DSL（不初始化 `PluginManager`，与装了哪些插件无关）；前端只 import `encodeSeg` / `decodeSeg`，生成物里都有 | 2026-12-08 Claude：生成成功（53579 字节）；导出名与本机 11-11 的旧 `index.ts` 完全相同，旧文件只是多 861 行已删的 `vd` 等旧 DSL 节点；旧文件是在装了 37 个插件（anime-pictures 声明了 5 个 provider）的 dev 数据目录下生成的，里面没有任何插件 id。注意 `generate` 会初始化 Storage：release 版 cli 打开的是 prod 用户数据目录（本机 `~/Library/Application Support/Kabegame`），这次核对过库仍是 `user_version = 53`、`images.db` / WAL / `settings.json` 的修改时间都早于运行，没有被写 |
+
+## Linux 发布流水线
+
+2026-12-08 Linux。`.github/workflows/release.yml` 加 `linux` job：`ubuntu-22.04`（glibc 2.35，同构建虚拟机，`requireUbuntu2204` 直接放行），
+apt 装与虚拟机相同的依赖，另加 ninja、zstd、`libdbus-1-dev` 与 apt.llvm.org 的 LLVM 21（`build:wpefont` 用的
+`-wasm-use-legacy-eh=false` 要 LLVM 20 起，22.04 自带 clang 14；经 `WPEFONT_CLANG` 只给 wpefont 用）；CEF 走 `--prebuilt`，
+FFmpeg 与 Qt 6.6.3（aqtinstall）各自缓存，Plasma 壁纸插件对着 Qt 6.6.3 编、不在就失败；打包后解开 deb 检查主程序、helper、`libcef.so`
+的 glibc 上限不超过 2.35、没有 `__isoc23_*`，插件进了包；deb、rpm 与 cli 挂成 artifact。
+`kabegame-cef-builds` 的 v4.7.1 补发 `x86_64-unknown-linux-gnu` 包（`cef@a7aae33b4`）：本机上次编的是 `22c5cf0cb`，和现在的系列差两处：
+补丁 15 把 `client_titlebar_height_` 挪进 `IS_LINUX`（Linux 上等价），以及 `third/cef` 里补丁 01 删掉后残留的未跟踪文件
+`patch/patches/kabegame_flat_subprocess_path.patch`（`patch.cfg` 不引用，但算进 tree 哈希；`deno task patch` 只 reset、不清未跟踪文件）。
+删掉残留文件、按当前系列增量重编后打包。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | LX1 工作流能解析 | 任意 | YAML 解析 `release.yml` | 有 `macos` 与 `linux` 两个 job | 2026-12-08 Claude：通过 |
+| [x] | LX2 Linux 预编译包 | Linux 本机 | 删残留文件后 `deno task patch cef`、`CEFBUILD=… deno task build:chromium`，再在 `kabegame-cef-builds` 跑 `deno task pack` 并上传到 v4.7.1 | 现算的构建提交与 mac 包相同（`a7aae33b4`）；`pack.ts` 不报源码不一致；Release 上有 `kabegame-4.7.1-x86_64-unknown-linux-gnu-cef@a7aae33b4.{tar.zst,zip}` | 2026-12-08 Claude：删残留文件后现算提交即 `a7aae33b4`；增量编译后固化到 `kabegame-build`，distrib 名 `cef_binary_156.4.36-kabegame-build.3676+ga7aae33+chromium-156.0.8078.96_linux64_minimal`；`tar.zst` 132.9 MiB（sha256 `e86cc38a…`）、`zip` 172.4 MiB，已传到 v4.7.1 |
+| [x] | LX3 Linux 上 `--prebuilt` | Linux | `CEF_EXPORT_ROOT=<临时目录> deno task build:chromium --prebuilt` | 用 LX2 的 `.tar.zst`，sha256 校验通过，解出的 `cef-build` 与本机自编的逐文件相同 | 2026-12-08 Claude：选中 v4.7.1 的 `x86_64-unknown-linux-gnu-cef@a7aae33b4.tar.zst`，「sha256 校验通过」，`diff -rq --no-dereference` 无差异 |
+| [ ] | LX4 CI 跑通 | GitHub Actions | 推 `v4.7.1-ci-test.<序号>` 标签 | `linux` job 绿；「Verify packages」打印三个文件的 glibc 上限都不超过 `GLIBC_2.35`；artifact 里有 `Linux-Kabegame-standard_4.7.1_amd64.deb`、`Linux-Kabegame-standard_4.7.1_x86_64.rpm` 与 `kabegame-cli-standard_4.7.1_linux_amd64` | |
+| [ ] | LX5 缓存命中 | GitHub Actions | 同一提交再推下一个序号 | FFmpeg 与 Qt 两步命中缓存、跳过构建 | |
+| [ ] | LX6 CI 的 deb 能装能跑 | Ubuntu 22.04 / 24.04 | `sudo apt install ./Linux-Kabegame-standard_4.7.1_amd64.deb` 后从应用列表打开 | 依赖都解析得到；应用启动，场景壁纸（含文本层）与视频能播 | |
+| [ ] | LX7 CI 的 rpm 能装能跑 | Fedora（fedora-test） | `sudo dnf install ./Linux-Kabegame-standard_4.7.1_x86_64.rpm` | 同 LX6；`ldd /usr/bin/kabegame \| grep "not found"` 没有输出 | |
+| [ ] | LX8 CI 的 Plasma 插件 | KDE Plasma 6 | 装 LX6 的包，切到插件模式 | 插件装进用户目录，桌面显示 Kabegame 的壁纸（插件对着 Qt 6.6.3 编，系统的 Qt 更新也能加载） | |
 
 ## 应用内更新跳过预发布
 

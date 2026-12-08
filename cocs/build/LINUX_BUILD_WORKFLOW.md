@@ -147,6 +147,22 @@ objdump -T root/usr/bin/kabegame | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail
 objdump -T root/usr/bin/kabegame | grep -c __isoc23
 ```
 
+## GitHub Actions（`release.yml` 的 `linux` job）
+
+CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04（`ubuntu-22.04`），守卫直接放行，不用挂载：
+
+- **依赖**：apt 装「guest 依赖」那一串，另加 `ninja-build`（cef-dll-sys 编 libcef_dll wrapper）、`zstd`（解预编译 CEF）、
+  `libdbus-1-dev`（tao 的 dbus；虚拟机里是别的包带进来的）与 Plasma 插件要的 `libgl-dev libegl-dev libxkbcommon-dev`。
+- **LLVM 21**：`build:wpefont` 用了 LLVM 20 起才认的 `-wasm-use-legacy-eh=false`，22.04 自带的 clang 14 编不了；从 apt.llvm.org 装
+  `clang-21 lld-21`，经 `WPEFONT_CLANG=/usr/lib/llvm-21/bin/clang` 只给 wpefont 用（同目录有 `wasm-ld`），系统的 `clang` 不动。
+  虚拟机里平时碰不到这个问题：wpefont 的产物在共享的树里，`--if-stale` 见指纹没变就跳过。
+- **CEF**：`build:chromium --prebuilt`，不在 CI 里编；改了 `third-patches/cef` 要先在本机编好、发到 `kabegame-cef-builds`。
+- **缓存**：FFmpeg / x264 的 `install/` 按两个子模块的提交与构建脚本缓存（`.pc` 里的绝对路径在 runner 上固定）；Qt 6.6.3 按版本缓存。
+- **Plasma 插件**：对着 aqtinstall 装的 Qt 6.6.3 编，产物不在就让这一步失败（打包时没有产物只告警）。
+- **检查**：打包后解开 deb，主程序、helper 与 `libcef.so` 的 `GLIBC_` 上限不得超过 2.35、不得引用 `__isoc23_*`（同「验证」），
+  插件的 `metadata.json` 要在包里。
+- 系统盘只剩二十几 GB，开头删掉 runner 预装的 .NET、Android SDK、GHC、CodeQL 等。
+
 ## rpm 包
 
 给 Fedora、openSUSE 等用 rpm 的发行版。和 deb 是同一次构建、同一份二进制，只是换一种包装，所以也在 22.04 guest 里出：
