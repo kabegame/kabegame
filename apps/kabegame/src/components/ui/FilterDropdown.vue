@@ -308,7 +308,8 @@ watch(
   (open) => {
     if (open) {
       query.value = "";
-      expandedValue.value = null; // 重新打开时收起
+      // 当前值是可展开选项（排序「颜色」）时直接展开：选它本来就要在展开区里挑；否则收起
+      expandedValue.value = selectedOption.value?.expandable ? props.modelValue : null;
       syncHighlightToSelection();
       emit("open");
     } else {
@@ -454,9 +455,13 @@ function onOpenAutoFocus(event: Event) {
   event.preventDefault();
   nextTick(() => {
     const panel = panelRef.value;
-    if (!panel || panel.contains(document.activeElement)) return;
-    if (!slots.panel && props.searchable) searchInputRef.value?.focus();
-    else panel.focus();
+    if (!panel) return;
+    if (!panel.contains(document.activeElement)) {
+      if (!slots.panel && props.searchable) searchInputRef.value?.focus();
+      else panel.focus();
+    }
+    // 打开时就展开着的选项（当前值）：展开区带进视野
+    if (expandedValue.value !== null) revealExpanded();
   });
 }
 
@@ -529,10 +534,12 @@ function activateOption(option: KbFilterDropdownOption) {
 function toggleExpanded(value: string) {
   expandedValue.value = expandedValue.value === value ? null : value;
   if (expandedValue.value === null) return;
-  // 展开区可能落在滚动区之外，带进视野
-  nextTick(() => {
-    panelRef.value?.querySelector<HTMLElement>("[data-kb-filter-option-panel]")?.scrollIntoView({ block: "nearest" });
-  });
+  nextTick(revealExpanded);
+}
+
+/** 展开区可能落在滚动区之外，带进视野 */
+function revealExpanded() {
+  panelRef.value?.querySelector<HTMLElement>("[data-kb-filter-option-panel]")?.scrollIntoView({ block: "nearest" });
 }
 
 function selectValue(value: string | null) {

@@ -357,6 +357,24 @@ describe("按颜色排序", () => {
       expect(wrapper.findComponent({ name: "ColorBucketPanel" }).props("selected")).toBe("123456");
     });
 
+    it("正按颜色排序时点开排序下拉，色桶面板直接展开；别的排序不展开", async () => {
+      const sorts: GallerySort[] = [
+        { field: "by-color", desc: false, color: "ff0000" },
+        { field: "by-any-color", desc: true, color: "123456" },
+      ];
+      for (const sort of sorts) {
+        const wrapper = renderSort(sort);
+        const dropdown = sortDropdown(wrapper);
+        await dropdown.get('[role="button"]').trigger("click");
+        expect(dropdown.get(EXPANDABLE).attributes("aria-expanded")).toBe("true");
+        expect(wrapper.findComponent({ name: "ColorBucketPanel" }).props("selected")).toBe(sort.color);
+      }
+      const plain = renderSort({ field: "by-time", desc: true });
+      await sortDropdown(plain).get('[role="button"]').trigger("click");
+      expect(sortDropdown(plain).get(EXPANDABLE).attributes("aria-expanded")).toBe("false");
+      expect(plain.findComponent({ name: "ColorBucketPanel" }).exists()).toBe(false);
+    });
+
     it("普通排序项照常导航", async () => {
       const wrapper = renderSort({ field: "by-color", desc: true, color: "ff0000" });
       await sortDropdown(wrapper).get('[data-kb-filter-index="0"]').trigger("click");

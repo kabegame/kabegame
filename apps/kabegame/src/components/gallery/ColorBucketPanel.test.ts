@@ -180,14 +180,30 @@ describe("删除用户保存的色桶", () => {
 });
 
 describe("其它颜色", () => {
-  it("点开内嵌取色面板，初值是当前排序的颜色；再点收起", async () => {
+  it("当前排序的颜色不在色桶里：取色面板一开始就展开，停在那个颜色；点「其它颜色」收起、再点展开", async () => {
     const wrapper = render({ selected: "123456" });
-    await other(wrapper).trigger("click");
     expect(other(wrapper).attributes("aria-expanded")).toBe("true");
     expect(picker(wrapper).props("modelValue")).toBe("#123456");
     expect(hint(wrapper)).toBe("gallery.colorAnyHint");
     await other(wrapper).trigger("click");
     expect(picker(wrapper).exists()).toBe(false);
+    await other(wrapper).trigger("click");
+    expect(picker(wrapper).props("modelValue")).toBe("#123456");
+  });
+
+  it("当前排序的颜色是色桶（基本或用户保存的）、没有当前颜色、色桶表还没读到时取色面板不自动展开", () => {
+    for (const props of [{ selected: "ff0000" }, { selected: "32fe98" }, {}, { selected: "123456", buckets: [] }]) {
+      const wrapper = render(props);
+      expect(other(wrapper).attributes("aria-expanded")).toBe("false");
+      expect(picker(wrapper).exists()).toBe(false);
+    }
+  });
+
+  it("点开内嵌取色面板，初值是当前排序的颜色（色桶颜色）", async () => {
+    const wrapper = render({ selected: "ff0000" });
+    await other(wrapper).trigger("click");
+    expect(other(wrapper).attributes("aria-expanded")).toBe("true");
+    expect(picker(wrapper).props("modelValue")).toBe("#ff0000");
   });
 
   it("没有当前颜色时取色面板也有初值，两个按钮可用", async () => {

@@ -1,5 +1,7 @@
 <template>
-  <TooltipProvider :delay-duration="delay" :disabled="!content">
+  <!-- ignore-non-keyboard-focus：只有键盘带来的聚焦（:focus-visible）才弹。弹层 / 对话框关闭时会把焦点还给触发元素，
+       Reka 默认一收到 focus 就立即打开，鼠标选完过滤项、chip 没被悬停也会冒出提示。 -->
+  <TooltipProvider :delay-duration="delay" :disabled="!content" ignore-non-keyboard-focus>
     <TooltipRoot v-model:open="open">
       <TooltipTrigger as-child>
         <slot />

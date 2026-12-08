@@ -136,7 +136,8 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - 本质是「chip 触发器 + 浮层」的通用单选器，画廊查询行、高级查询条件行、自动任务页的筛选共用。两种面板：给 `options`
   （可带 `count`）由组件渲染内置列表（可搜索、键盘上下 / 回车），或用 `#panel` 插槽整体自定义（过滤树、搜索模式 + 输入框）。
 - 选项可带 `expandable: true`：点它不选中、不关闭，在它下方就地展开 `#option-panel="{ option, close }"`，调用方在里面完成
-  选择后调 `close()`（画廊排序「颜色」一行的色桶面板）。同一时间至多展开一个，重新打开时收起。
+  选择后调 `close()`（画廊排序「颜色」一行的色桶面板）。同一时间至多展开一个；打开时当前值是可展开选项就展开它（选它本来就要在
+  展开区里挑）并滚进视野，否则全部收起。
 - `clearable`（默认 `true`）：过滤维度有「任意」行、选中后 chip 进淡强调色态并在右上角出清除徽章；排序这类恒有值的传
   `false`，三者都关掉。`chipAction="toggle"` 不开面板、点 chip 发 `toggle`（升序 / 降序）。
 - `chipDisplay` 控制 chip 信息密度（`full` / `value` / `icon`），收掉的维度名与取值由 `title` 在悬停提示里补回。
@@ -158,6 +159,8 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - 没有 tailwind-merge：调用方再加一个同类工具类（如 `text-*`）覆盖不了变体，CSS 顺序说了算。要不同的
   颜色就加变体（`ghost-danger` 即如此），不要在调用处叠类。
 - 禁用的按钮 `pointer-events: none`，`Tooltip` 要包在外面一层 `span` 上才能在禁用时弹出。
+- `Tooltip` 只在悬停与键盘聚焦（`:focus-visible`）时弹（Reka `ignoreNonKeyboardFocus`）：弹层、对话框关闭时会把焦点还给触发元素，
+  Reka 默认一收到 focus 就立即打开，鼠标选完一项、指针不在按钮上也会冒出提示。新写的提示一律经 `Tooltip`，不要直接用 Reka 的 Tooltip 原语。
 - 弹层触发器外面可以直接套 `Tooltip`（`<Tooltip><PopoverTrigger as-child><button/>`）。Reka 的 Tooltip 自己也是
   一个 Popper，触发器默认的锚点登记会被就近的 Tooltip 收走、浮层停在 (0,0)；我们的 `DropdownMenuContent` /
   `PopoverContent` 因此显式把 `reference` 设成触发器元素。直接用 Reka 原语写新的弹层组件时也要这样做。

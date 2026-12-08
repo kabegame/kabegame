@@ -100,6 +100,22 @@ describe("FilterDropdown 可展开选项", () => {
     expect(optionButton(wrapper, 1).attributes("aria-expanded")).toBe("false");
   });
 
+  it("当前值是可展开选项时打开即展开；点它收起，关掉重开又是展开的", async () => {
+    const wrapper = render("by-color");
+    await setOpen(wrapper, true);
+    expect(body().get(".probe-value").text()).toBe("by-color");
+    expect(optionButton(wrapper, 1).attributes("aria-expanded")).toBe("true");
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+
+    await optionButton(wrapper, 1).trigger("click");
+    expect(body().find(".probe").exists()).toBe(false);
+
+    await setOpen(wrapper, false);
+    await setOpen(wrapper, true);
+    expect(body().find(".probe").exists()).toBe(true);
+    expect(optionButton(wrapper, 1).attributes("aria-expanded")).toBe("true");
+  });
+
   it("当前值是可展开选项时该行照常高亮", async () => {
     const wrapper = render("by-color");
     await setOpen(wrapper, true);

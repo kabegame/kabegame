@@ -1,6 +1,18 @@
 # v4.7.1 regression
 
-## 标题栏右上角的 GitHub 链接
+## 选完过滤后提示不再自己弹出
+
+2026-12-08。过滤 / 排序 chip 选完一项后，chip 下面冒出它的悬停提示（如「按媒体 · 仅视频 / mp4」），鼠标并不在 chip 上。原因：`KbFilterDropdown`
+关闭时 `onCloseAutoFocus` 把焦点还给 chip（键盘可访问性），Reka 的 `TooltipTrigger` 一收到 `focus` 就立即打开，不分是不是键盘带来的聚焦；
+所有弹层、对话框关闭后还焦点的地方同理。`Tooltip.vue` 的 `TooltipProvider` 打开 `ignore-non-keyboard-focus`：聚焦时只有命中 `:focus-visible`（键盘 Tab 等）才弹，
+悬停不受影响。全应用的提示都经这一个组件，没有别处直接用 Reka 的 Tooltip 原语。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | HT1 单测 | macOS | vitest `Tooltip.test.ts`（新增）；前端全量 vitest | 非键盘聚焦不弹、键盘聚焦弹、悬停弹；去掉修复时第一条失败；全量通过 | 2026-12-08 Claude：3 passed，去掉 `ignore-non-keyboard-focus` 后第一条失败；全量 129 个文件 1318 passed |
+| [x] | HT2 选完过滤不弹提示 | macOS dev，主窗口在前台 | 打开排序 chip 选「时间」；对「种类」chip 直接 `focus()` | 焦点回到 chip，但不出提示 | 2026-12-08 Claude：修复前两种情况都是 `instant-open`（「排序 · 时间」「按媒体 · 仅视频 / mp4」），焦点在 chip、`:focus-visible` 为假；修复后焦点照样回到 chip、不出提示。窗口在后台时 `focus()` 不派发聚焦事件，复现要先把窗口带到前台 |
+| [x] | HT3 悬停与键盘照常 | macOS dev | 指针移到 chip 上；聚焦「排序」chip 后经 CDP 按 Tab | 悬停约 400 ms 后弹；Tab 到「顺序」chip 立即弹，失焦后收起 | 2026-12-08 Claude：悬停 `delayed-open`；Tab 后 `:focus-visible` 为真、`instant-open`「顺序 · 正序（点击切换倒序）」，blur 后收起 |
+| [ ] | HT4 对话框关闭后 | 任一桌面平台 | 点一个带提示的按钮打开对话框（如工具条上的按钮），用鼠标点关闭 | 焦点回到按钮，但不出提示；用键盘 Esc 关闭时同样不出（鼠标打开的） | |
 
 2026-12-08。`WindowTitleBar` 的右栏改成「GitHub 按钮 + 窗口按钮位」：右栏本身仍是拖动区，按 `controlsRight` 给右边的原生按钮留位（macOS 为 0），
 GitHub 是 28 px 的幽灵按钮（`app-no-drag`、右边距 8 px），页面自己画的三个窗口按钮包成一组跟在后面（这一组 `app-no-drag`）；右栏最小宽度加 36 px。
@@ -16,6 +28,26 @@ GitHub 是 28 px 的幽灵按钮（`app-no-drag`、右边距 8 px），页面自
 | [ ] | GH4 Windows | Windows | 看标题栏右端，拖 GitHub 左边的空白 | GitHub 在最小化按钮左边、间距 8 px；GitHub 左边的空白能拖动窗口、双击最大化 | 未测 |
 | [ ] | GH5 Linux 原生按钮 | Linux（GNOME / KDE） | 按钮布局在右、再改成在左 | 在右时 GitHub 紧挨原生按钮的左边，不被按钮盖住；在左时 GitHub 贴窗口右边 | 未测 |
 | [ ] | GH6 启动页 | 任一桌面平台 | 冷启动看启动页标题栏 | 启动页标题栏右上角同样有 GitHub，点击能打开（启动页没有 pinia） | 未测：单测覆盖了无 pinia 挂载 |
+
+## 排序下拉的颜色面板：不再变宽、自动展开
+
+2026-12-08。排序下拉是 `KbFilterDropdown` 的内置列表，宽度由内容决定（reka 浮层包裹层 `min-width: max-content`，面板 `min-w-[200px] max-w-[min(360px,…)]`）。
+排序选项的文字都短，收起时是被最小宽度撑到 200px；展开「颜色」后 `ColorBucketPanel` 写死的 `w-[260px]` 加上展开区与列表的内边距要 292px，
+下拉一下子宽了 92px。改为色桶面板 `w-full max-w-[260px] [contain:inline-size]`：宽度跟着下拉、内容（色块、取色器、提示、按钮）不计入下拉的定宽，
+下拉恒为 200px（展开区内宽 168px）。色块从「6 列铺满」改成固定 38×28、间距 5px、放不下换行（`grid-cols-[repeat(auto-fill,38px)] gap-[5px]`）：
+下拉里一行 4 个（167px），紧凑布局的对话框里 260px 上限下一行 6 个；取色器下面两个按钮放不下时折行（`flex-wrap`）。
+另外两处自动展开：`KbFilterDropdown` 打开时当前值是可展开选项就展开它并滚进视野（以前打开一律收起），所以正按颜色排序时打开排序下拉直接看到色桶面板；
+`ColorBucketPanel` 的取色面板在用户没点过「其它颜色」时跟着「当前颜色不在色桶里」走（`pickerToggled ?? (buckets 非空 && otherColor)`），初值是当前颜色。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | CW1 单测 | macOS | vitest `FilterDropdown` / `ColorBucketPanel` / `GalleryQueryBar` | 全部通过：当前值是可展开选项时打开即展开、关掉重开仍展开；当前颜色不在色桶里时取色面板一挂载就开、停在该颜色，色桶颜色（含用户保存的）、没有颜色、色桶表为空时不开；按颜色排序时点开排序 chip 色桶面板直接出现 | 2026-12-08 Claude：3 个文件 48 passed |
+| [x] | CW2 展开不变宽 | macOS dev，画廊 | 默认排序下打开排序下拉，手动展开「颜色」，再点「其它颜色」打开取色器 | 打开时不展开；三个阶段下拉宽度相同；色块 38×28、一行 4 个，取色器、提示、按钮都不超出下拉 | 2026-12-08 Claude：改前 200 → 292 px；改后都是 200 px，色块 38×28、一行 4 个、13 块分 4 行，面板内没有超出右边的元素；中文下两个按钮折成两行、右对齐 |
+| [x] | CW3 各语言的按钮 | macOS dev | 取色器打开时，临时把两个按钮的文字换成五种语言的文案 | 都折成两行，下拉不变宽，按钮不被裁 | 2026-12-08 Claude：en / ko / zhtw 放得下；ja「カラーバケットとして保存」170 px，比内宽 168 px 多 2 px，右对齐时向左伸进展开区 10 px 的内边距，没有被裁 |
+| [x] | CW5 按色桶颜色排序后再打开 | macOS dev，画廊 | 在色桶面板里点一个色桶（如红），再打开排序下拉 | 「颜色」一行已展开、在视野里，红色块带对勾，取色面板关着 | 2026-12-08 Claude：路径 `by-color_0xff0000`，重开后展开、红色 `aria-pressed`、取色面板关着，展开区在滚动区可见范围内 |
+| [x] | CW6 按其它颜色排序后再打开 | macOS dev，画廊 | 取色器里输入 `#123456` 点「按这个颜色排序」，再打开排序下拉；再点「其它颜色」 | 「颜色」一行与取色面板都已展开，取色器停在 `#123456`；点「其它颜色」收起取色面板，下拉宽度不变 | 2026-12-08 Claude：路径 `by-any-color_0x123456`，重开后取色面板开着、十六进制框是 `#123456`；收起后仍是 200 px。用户自己用的 `#686994` 同样打开即展开到取色器 |
+| [ ] | CW4 紧凑布局 | Android 或 Web 窄屏 | 画廊点排序 chip（对话框），展开「颜色」、打开取色器；再按颜色排序后重新打开 | 色桶面板 260 px 宽、靠左、一行 6 个 38×28；按颜色排序后重开对话框直接展开 | |
+| [ ] | CW7 Windows 滚动条 | Windows（占位滚动条） | 按其它颜色排序后打开排序下拉（取色器展开、列表出现滚动条） | 下拉不变宽；内宽少一条滚动条时色块退成一行 3 个属预期 | 未测；macOS 是覆盖式滚动条，仍一行 4 个 |
 
 ## 壁纸静音（托盘与设置页）
 
@@ -877,9 +909,9 @@ Linux 与 macOS 的行为不变。顺带修了 CEF 补丁 15 的一处疏漏：`
 | [x] | PB3 下载、校验、解压 | macOS | `CEF_EXPORT_ROOT=<临时目录> deno task build:chromium --prebuilt` | 用 v4.7.1 的 `kabegame-4.7.1-aarch64-apple-darwin-cef@a7aae33b4.tar.zst`，「sha256 校验通过」，`<临时目录>/cef-build` 与本机自编的 `bin/macos/arm64/cef-build` 逐文件相同，临时的 `cef-build.prebuilt` 已删 | 2026-12-08 Claude：`diff -rq --no-dereference` 无差异 |
 | [ ] | PB4 没有对应的包 | 任意 | 改一个 CEF 补丁、`deno task patch cef` 后跑 `--prebuilt` | 报「没有 cef@… 的 … 预编译包」，列出这个平台已发的包，提示自己编；已有的 `cef-build/` 不动 | 未测 |
 | [ ] | PB5 Linux 用 4.7.0 的包 | Ubuntu 22.04 | 把 `third/cef` 与 `third-patches/cef` 切到 v4.7.0 后跑 `--prebuilt` | 找到 v4.7.0 的 `cef@5d98bc9d3`，解压后 `bin/linux/x86_64/cef-build/libcef.so` 在 | 未测；当前分支的补丁对应 `a7aae33b4`，没有 Linux 包 |
-| [ ] | PB6 CI 跑通 | GitHub Actions | 推 `v4.7.1-ci-test.1` 标签 | macOS job 绿，artifact 里有 `MacOS-Kabegame-standard_4.7.1_aarch64.dmg` 与 `kabegame-cli-standard_4.7.1_macos_aarch64`；第二次推 `.2` 时 FFmpeg 命中缓存 | 未测：要推标签 |
+| [x] | PB6 CI 跑通 | GitHub Actions | 推 `v4.7.1-ci-test.1` 标签 | macOS job 绿，artifact 里有 `MacOS-Kabegame-standard_4.7.1_aarch64.dmg` 与 `kabegame-cli-standard_4.7.1_macos_aarch64`；第二次推 `.2` 时 FFmpeg 命中缓存 | 2026-12-08 Claude：[run 48004741488](https://github.com/kabegame/kabegame/actions/runs/48004741488) 全绿，共 55 分钟（无缓存）：FFmpeg 2 分 17 秒、场景 wasm 66 秒、cli 15 分钟、主程序 32 分钟（其中 Rust 24 分 37 秒）、预编译 CEF 7 秒；子模块浅拉全部成功，没走完整拉取的退路；磁盘开始可用 42 GiB、结束 30 GiB；dmg 201 MiB、cli 77 MiB。第二次的缓存命中未测 |
 | [ ] | PB7 版本不符时拦下 | GitHub Actions | 推 `v4.7.0-ci-test.1`（Cargo.toml 是 4.7.1） | 第二步报 tag 与 Cargo.toml 版本不一致并失败 | 未测 |
-| [ ] | PB8 CI 产物能装能跑 | macOS | 装 PB6 的 dmg，`xattr -cr` 后打开 | 应用启动，场景壁纸（含文本层）与视频能播；挂载 dmg 后窗口有背景图，应用图标与「应用程序」快捷方式摆在背景标的位置 | 未测；`TAURI_BUNDLER_DMG_IGNORE_CI=true`，AppleScript 失败的话 PB6 会在打 dmg 时以 exit 64 失败 |
+| [ ] | PB8 CI 产物能装能跑 | macOS | 装 PB6 的 dmg，`xattr -cr` 后打开 | 应用启动，场景壁纸（含文本层）与视频能播；挂载 dmg 后窗口有背景图，应用图标与「应用程序」快捷方式摆在背景标的位置 | 2026-12-08 Claude 只读挂载核对了内容（没装、没打开窗口看）：卷根有 Finder 写的 `.DS_Store`（`bwsp` 窗口、`icvp` 里的 `backgroundImageAlias`、`Iloc` 图标位置），`.background/background.jpg` 与 `Applications` 链接都在，说明 AppleScript 在 runner 上跑通了；`.app` 里有 CEF framework、`kabegame` 与 `kabegame-cef-helper`、34 个插件、场景宿主的 2 个 wasm；签名是 `adhoc,linker-signed`（同本机出包）。安装与运行未测 |
 | [x] | PB9 PathQL 客户端用 release 版 cli 生成 | macOS | `target/release/kabegame-cli pathql generate --target typescript --out <临时文件>`，与前端的导入比对 | 不连主程序即生成；生成物只含内嵌 DSL（不初始化 `PluginManager`，与装了哪些插件无关）；前端只 import `encodeSeg` / `decodeSeg`，生成物里都有 | 2026-12-08 Claude：生成成功（53579 字节）；导出名与本机 11-11 的旧 `index.ts` 完全相同，旧文件只是多 861 行已删的 `vd` 等旧 DSL 节点；旧文件是在装了 37 个插件（anime-pictures 声明了 5 个 provider）的 dev 数据目录下生成的，里面没有任何插件 id。注意 `generate` 会初始化 Storage：release 版 cli 打开的是 prod 用户数据目录（本机 `~/Library/Application Support/Kabegame`），这次核对过库仍是 `user_version = 53`、`images.db` / WAL / `settings.json` 的修改时间都早于运行，没有被写 |
 
 ## 应用内更新跳过预发布
