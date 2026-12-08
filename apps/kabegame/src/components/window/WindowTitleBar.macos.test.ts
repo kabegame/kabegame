@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("WindowTitleBar（macOS）", () => {
-  it("左端给红绿灯留位、logo 回侧栏，页面不画窗口按钮", async () => {
+  it("左端给红绿灯留位、logo 回侧栏，页面不画窗口按钮，右上角只有 GitHub", async () => {
     wrapper = mount(WindowTitleBar, { attachTo: document.body });
     await flushPromises();
     const header = wrapper.get("header");
@@ -43,10 +43,12 @@ describe("WindowTitleBar（macOS）", () => {
     expect(left.style.paddingLeft).toBe(`${MAC_TRAFFIC_LIGHTS_WIDTH}px`);
     expect(left.querySelector("img")).toBeNull();
     expect(center.textContent?.trim()).toBe("Kabegame");
-    expect(right.querySelectorAll("button")).toHaveLength(0);
-    // 右栏没有按钮，不需要最小宽度；左栏至少放得下红绿灯
+    const buttons = right.querySelectorAll("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].classList.contains("github-link")).toBe(true);
+    // 右栏只放 GitHub（36px）；左栏至少放得下红绿灯
     expect((header.element as HTMLElement).style.gridTemplateColumns.replace(/\s/g, "")).toBe(
-      `minmax(${MAC_TRAFFIC_LIGHTS_WIDTH}px,1fr)autominmax(0px,1fr)`,
+      `minmax(${MAC_TRAFFIC_LIGHTS_WIDTH}px,1fr)autominmax(36px,1fr)`,
     );
   });
 

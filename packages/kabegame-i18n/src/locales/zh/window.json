@@ -4,5 +4,6 @@
   "restore": "还原",
   "close": "关闭",
   "copyViewPath": "复制完整路径",
-  "viewPathCopied": "已复制"
+  "viewPathCopied": "已复制",
+  "github": "在 GitHub 上查看"
 }

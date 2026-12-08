@@ -47,11 +47,13 @@ describe("WindowTitleBar（Windows）", () => {
     // 没有原生按钮：左端不让位，logo 留在标题栏
     expect(left.style.paddingLeft).toBe("0px");
     expect(left.querySelector("img")).not.toBeNull();
-    // 右栏是页面画的最小化 / 最大化 / 关闭
-    expect(right.querySelectorAll("button")).toHaveLength(3);
-    // 右栏至少放得下三个 46px 的按钮；左栏至少放得下 64px 的 logo 格
+    // 右栏是 GitHub，后面跟着页面画的最小化 / 最大化 / 关闭；右端不留位
+    expect(right.style.paddingRight).toBe("0px");
+    expect(right.firstElementChild?.classList.contains("github-link")).toBe(true);
+    expect(right.lastElementChild?.querySelectorAll("button")).toHaveLength(3);
+    // 右栏至少放得下 GitHub（36px）与三个 46px 的按钮；左栏至少放得下 64px 的 logo 格
     expect((header.element as HTMLElement).style.gridTemplateColumns.replace(/\s/g, "")).toBe(
-      "minmax(64px,1fr)autominmax(138px,1fr)",
+      "minmax(64px,1fr)autominmax(174px,1fr)",
     );
   });
 
@@ -59,7 +61,7 @@ describe("WindowTitleBar（Windows）", () => {
     wrapper = mount(WindowTitleBar, { attachTo: document.body });
     await flushPromises();
     const [, , right] = wrapper.get("header").element.children as unknown as HTMLElement[];
-    expect(right.className).toContain("app-no-drag");
+    expect(right.lastElementChild?.className).toContain("app-no-drag");
     const buttons = wrapper.get("header").findAll("button");
     const [min, max, closeBtn] = buttons.slice(-3);
     await min.trigger("click");

@@ -8,6 +8,7 @@ import { useWindowTitlePart, useWindowTitleSync, useWindowViewBody } from "@/com
 import WindowTitleBar from "./WindowTitleBar.vue";
 
 const writeClipboardText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+const openUrl = vi.hoisted(() => vi.fn(async (_url: string) => {}));
 /** 窗口焦点事件的监听（`useWindowFrameState` 全窗口只登记一次）。 */
 const focusListeners = vi.hoisted(() => [] as Array<(event: { payload: boolean }) => void>);
 
@@ -38,8 +39,10 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 vi.mock("@/utils/imageLabels", () => ({ writeClipboardText }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 
 const PATH = ".font-mono";
+const GITHUB = ".github-link";
 const page = ref("");
 const preview = ref("");
 const viewBody = ref("");
@@ -68,6 +71,7 @@ beforeEach(() => {
   preview.value = "";
   viewBody.value = "";
   writeClipboardText.mockClear();
+  openUrl.mockClear();
 });
 
 afterEach(() => {
@@ -85,7 +89,10 @@ describe("WindowTitleBar", () => {
     expect(center.textContent?.trim()).toBe("Kabegame");
     expect(center.querySelector(PATH)).toBeNull();
     expect(center.querySelector("button")).toBeNull();
-    expect(right.querySelectorAll("button")).toHaveLength(3);
+    // 右栏是 GitHub + 页面画的三个窗口按钮，GitHub 在最左
+    const buttons = right.querySelectorAll("button");
+    expect(buttons).toHaveLength(4);
+    expect(buttons[0].classList.contains("github-link")).toBe(true);
   });
 
   it("没有视图路径的页面只显示页面名", () => {
@@ -167,15 +174,27 @@ describe("WindowTitleBar", () => {
     expect(dimmed()).toEqual([false, false, false]);
   });
 
-  it("拖动区：整行可拖，路径、复制按钮与窗口按钮不可拖", () => {
+  it("拖动区：整行可拖，路径、复制按钮、GitHub 按钮与窗口按钮不可拖", () => {
     viewBody.value = "hide/sort/by-time";
     const app = mountInApp();
     const [left, center, right] = bar(app).element.children;
     expect(bar(app).classes()).toContain("app-drag");
     expect(app.get(PATH).classes()).toContain("app-no-drag");
     expect(app.get(`${PATH} + button`).classes()).toContain("app-no-drag");
-    expect(right.classList.contains("app-no-drag")).toBe(true);
-    // 页面名、logo、图片名那几格没有单独声明，继承整行的拖动
-    for (const el of [left, center, center.children[0]]) expect(el.classList.contains("app-no-drag")).toBe(false);
+    expect(app.get(GITHUB).classes()).toContain("app-no-drag");
+    expect(right.lastElementChild?.classList.contains("app-no-drag")).toBe(true);
+    expect(right.lastElementChild?.querySelectorAll("button")).toHaveLength(3);
+    // 页面名、logo、图片名那几格与右栏的空白没有单独声明，继承整行的拖动
+    for (const el of [left, center, center.children[0], right]) {
+      expect(el.classList.contains("app-no-drag")).toBe(false);
+    }
+  });
+
+  it("GitHub 按钮交给系统浏览器打开仓库主页", async () => {
+    const github = mountInApp().get(GITHUB);
+    expect(github.attributes("title")).toBe(i18n.global.t("window.github"));
+    expect(github.find("svg path").attributes("d")).toMatch(/^M12 /);
+    await github.trigger("click");
+    expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://github.com/kabegame/kabegame");
   });
 });

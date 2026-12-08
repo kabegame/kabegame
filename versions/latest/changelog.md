@@ -9,6 +9,7 @@
 - Linux：Hyprland、Sway、niri、River 等支持 `wlr-layer-shell` 的 Wayland 桌面上，原生模式也能设视频、GIF、网页和场景壁纸，并支持过渡效果与鼠标交互。画面由 Kabegame 自己画到桌面背景层，不需要插件或别的壁纸程序；壁纸只在 Kabegame 运行时显示，每块显示器显示同一画面。
 - Linux、macOS：标题栏中间在页面名旁边显示当前视图的 PathQL 路径（`images://gallery/…`，画廊、画册、任务详情、畅游图片四个页面有），筛选或排序一变就跟着变；路径长时可以用滚轮横向滚动，旁边的按钮一键复制完整路径，和「用当前视图轮播」用的是同一个路径。
 - Linux：新增 rpm 安装包（`Linux-Kabegame-standard_<版本>_x86_64.rpm`），给 Fedora、openSUSE 等用 rpm 的发行版，内容与 deb 相同。
+- 主窗口标题栏右上角新增 GitHub 图标（有窗口按钮时在按钮左边），点一下用系统浏览器打开 Kabegame 的 GitHub 主页，方便点星、提问题。
 
 ### Changed
 - Linux：设置页的「过渡效果」「壁纸音量」「倍速」改为在所有 Kabegame 自己渲染壁纸的桌面上显示：GNOME 上也有了（插件模式下壁纸有过渡、会出声，以前只能从托盘调过渡、静音）；KDE Plasma 5、XFCE 等没有插件模式的桌面上不再显示（调了也不起作用）。

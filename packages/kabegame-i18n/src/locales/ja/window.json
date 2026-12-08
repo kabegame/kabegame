@@ -4,5 +4,6 @@
   "restore": "元に戻す",
   "close": "閉じる",
   "copyViewPath": "パス全体をコピー",
-  "viewPathCopied": "コピーしました"
+  "viewPathCopied": "コピーしました",
+  "github": "GitHub で見る"
 }

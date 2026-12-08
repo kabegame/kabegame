@@ -1,5 +1,22 @@
 # v4.7.1 regression
 
+## 标题栏右上角的 GitHub 链接
+
+2026-12-08。`WindowTitleBar` 的右栏改成「GitHub 按钮 + 窗口按钮位」：右栏本身仍是拖动区，按 `controlsRight` 给右边的原生按钮留位（macOS 为 0），
+GitHub 是 28 px 的幽灵按钮（`app-no-drag`、右边距 8 px），页面自己画的三个窗口按钮包成一组跟在后面（这一组 `app-no-drag`）；右栏最小宽度加 36 px。
+图标取自新依赖 `simple-icons`（lucide 1.x 没有品牌图标），只 `?raw` 引 `simple-icons/icons/github.svg` 一个文件取 path（总入口 5 MB，dev 预构建会整包加载）。
+点击用 opener 的 `openUrl` 交给系统浏览器打开 `https://github.com/kabegame/kabegame`，不走 `openExternalLink`（会按设置开进畅游、要 pinia，启动页没有）。
+提示文字是新 i18n 键 `window.github`（五种语言）。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | GH1 单测 | macOS | vitest `src/components/window`（Linux / Windows / macOS 三份标题栏测试） | 全部通过：三个平台右栏都有 GitHub、在窗口按钮左边；按钮与窗口按钮组不可拖、右栏本身可拖；点击以仓库地址调 `openUrl`；栏宽 Windows `174px`、macOS `36px` | 2026-12-08 Claude：4 个文件 18 passed；vue-tsc 无错误 |
+| [x] | GH2 macOS 位置与拖动区 | macOS dev，主窗口 | 看标题栏右端；CDP 读 GitHub 按钮与右栏的 `app-region` | GitHub 图标在最右、离窗口右边 8 px、垂直居中；按钮 `no-drag`，右栏 `drag`；窗口失焦时和其它内容一起降到 60% | 2026-12-08 Claude：按钮 28×28 在 (1164, 3.5)，窗口宽 1200；`gridTemplateColumns` 为 `minmax(80px, 1fr) auto minmax(36px, 1fr)`；截图中图标完整，失焦时右栏 `opacity: 0.6` |
+| [ ] | GH3 点击打开 | 任一桌面平台 | 点 GitHub 图标；再在打开着的对话框上点一次 | 系统浏览器打开 Kabegame 的 GitHub 主页，不弹「链接打开方式」、不开畅游；对话框不关；悬停时有浅底色、图标变深，提示「在 GitHub 上查看」 | 未在真机点：会在用户机器上弹浏览器 |
+| [ ] | GH4 Windows | Windows | 看标题栏右端，拖 GitHub 左边的空白 | GitHub 在最小化按钮左边、间距 8 px；GitHub 左边的空白能拖动窗口、双击最大化 | 未测 |
+| [ ] | GH5 Linux 原生按钮 | Linux（GNOME / KDE） | 按钮布局在右、再改成在左 | 在右时 GitHub 紧挨原生按钮的左边，不被按钮盖住；在左时 GitHub 贴窗口右边 | 未测 |
+| [ ] | GH6 启动页 | 任一桌面平台 | 冷启动看启动页标题栏 | 启动页标题栏右上角同样有 GitHub，点击能打开（启动页没有 pinia） | 未测：单测覆盖了无 pinia 挂载 |
+
 ## 壁纸静音（托盘与设置页）
 
 2026-12-08。新增全局设置 `wallpaperMuted`（默认关、持久化），与 `wallpaperVolume` 分开存：静音只改开关、不动音量，取消静音回到原来的音量。

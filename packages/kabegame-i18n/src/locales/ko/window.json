@@ -4,5 +4,6 @@
   "restore": "이전 크기로 복원",
   "close": "닫기",
   "copyViewPath": "전체 경로 복사",
-  "viewPathCopied": "복사됨"
+  "viewPathCopied": "복사됨",
+  "github": "GitHub에서 보기"
 }

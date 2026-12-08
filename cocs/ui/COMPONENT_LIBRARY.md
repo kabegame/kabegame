@@ -234,18 +234,25 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
     连页面名也没有时（启动页、没有 `meta.title` 的路由）显示 `Kabegame`。路径是完整的 `images://gallery/…`（不含分页尾），等宽字体，协议前缀
     与斜杠用浅色，从头显示；放不下时在胶囊里横向滚动（竖向滚轮换成横向，也可以拖滚动条），右端有一段渐隐、滚到底后消失，文字可以选中。
     复制按钮复制完整路径（与滚动位置无关，走 `utils/imageLabels.ts` 的 `writeClipboardText`），图标变对勾 1.2 s。
-  - **右**：窗口按钮（最小化 / 最大化 / 关闭）。谁来画按平台分，页面按 `frame.nativeControls` 分支（`useWindowFrameState.ts`）：
-    - Linux：CEF 的窗口框架把 Chromium 自己的按钮叠在这一行上面（CEF 补丁 15）。按钮在哪一边、有几个跟桌面的设置（GNOME / KDE 的
-      按钮布局），所以也可能在左边：那时左上角归按钮，logo 回到侧栏顶部（`App.vue` 的 `showSidebarLogo`），图片名排在按钮后面。
-      没有这套的运行环境（旧的 libcef）里页面自己画三个按钮，贴右边。
-    - Windows：CEF 的无边框框架视图（`CaptionlessFrameView`）没有自己的窗口按钮，也不报 Window Controls Overlay，所以**页面自己画**
-      三个按钮、贴右边（取值照 VSCode 的自绘按钮：46 px 宽、16 px 图标，关闭键悬停红底），点击调 Tauri 的窗口 API。
-    - macOS：系统的红绿灯，总在左端，所以右栏是空的、logo 在侧栏顶部。CEF 按 runtime 报的标题栏高度把它垂直居中在这一行里，水平位置
-      是系统的、不给调，也不经 Window Controls Overlay 告诉页面；页面按实测的宽度 `MAC_TRAFFIC_LIGHTS_WIDTH`（`utils/windowFrame.ts`）
-      给它留出左端。
-  - 挤的时候先截图片名，再让路径滚动；页面名、复制按钮、logo、窗口按钮不截。中间一栏的宽度上限按标题栏自身的宽度算
+  - **右**：GitHub 链接 + 窗口按钮（最小化 / 最大化 / 关闭），GitHub 贴在窗口按钮左边（右边没有窗口按钮时贴窗口右边，离边 8 px）。
+    - **GitHub 链接**：28 px 的幽灵按钮，图标取自 `simple-icons`（lucide 1.x 已删掉全部品牌图标）。只 `?raw` 引
+      `simple-icons/icons/github.svg` 一个文件、取出 path 自己画 `<svg>`（颜色跟 `currentColor`）：包的总入口带全部约 3400 个图标、5 MB，
+      生产构建能摇树，dev 下 Vite 预构建却会整包送进页面。点击用 opener 的 `openUrl` 交给系统浏览器打开仓库主页，不走 `openExternalLink`
+      （它按「链接打开方式」可能开进畅游，畅游要 pinia，启动页没有；点星、提 issue 也要浏览器里的 GitHub 登录态）。
+    - 窗口按钮谁来画按平台分，页面按 `frame.nativeControls` 分支（`useWindowFrameState.ts`）：
+      - Linux：CEF 的窗口框架把 Chromium 自己的按钮叠在这一行上面（CEF 补丁 15）。按钮在哪一边、有几个跟桌面的设置（GNOME / KDE 的
+        按钮布局），所以也可能在左边：那时左上角归按钮，logo 回到侧栏顶部（`App.vue` 的 `showSidebarLogo`），图片名排在按钮后面。
+        右栏按 `controlsRight` 给右边的按钮留出位置（`paddingRight`），GitHub 排在留位的左边。
+        没有这套的运行环境（旧的 libcef）里页面自己画三个按钮，贴右边。
+      - Windows：CEF 的无边框框架视图（`CaptionlessFrameView`）没有自己的窗口按钮，也不报 Window Controls Overlay，所以**页面自己画**
+        三个按钮、贴右边（取值照 VSCode 的自绘按钮：46 px 宽、16 px 图标，关闭键悬停红底），点击调 Tauri 的窗口 API。
+      - macOS：系统的红绿灯，总在左端，所以右栏只有 GitHub、logo 在侧栏顶部。CEF 按 runtime 报的标题栏高度把它垂直居中在这一行里，水平位置
+        是系统的、不给调，也不经 Window Controls Overlay 告诉页面；页面按实测的宽度 `MAC_TRAFFIC_LIGHTS_WIDTH`（`utils/windowFrame.ts`）
+        给它留出左端。
+    - 右栏本身仍是拖动区（按钮之间、按钮左边的空白都能拖），GitHub 按钮与页面画的窗口按钮组各自标 `app-no-drag`。
+  - 挤的时候先截图片名，再让路径滚动；页面名、复制按钮、logo、GitHub、窗口按钮不截。中间一栏的宽度上限按标题栏自身的宽度算
     （`container-type: inline-size` + `max-w-[min(58cqw,720px)]`），左右两栏的最小宽度按里面固定的东西算（组件里的 `columns`：
-    左栏是左边的原生按钮 + logo，右栏是右边的原生按钮，或页面自己画的三个按钮）。
+    左栏是左边的原生按钮 + logo，右栏是 GitHub 的 36 px（按钮 28 + 右边距 8）加右边的原生按钮，或页面自己画的三个按钮）。
   - 主体名（画册名、任务名、插件名）不在标题栏里显示，只在系统窗口标题里。
 - 标题栏的内容读 `useWindowTitle.ts` 的三个只读值：`windowPreviewName`（预览弹窗登记的 `preview` 段）、`windowPageName`
   （`useWindowTitleSync` 的页面名）、`windowViewBody`（视图路径）。组件里不按页面分支算路径，也没有 props。

@@ -30,6 +30,7 @@
     "pinia": "^2.1.7",
     "reka-ui": "2.11.0",
     "rxjs": "^7.8.2",
+    "simple-icons": "^16.40.0",
     "tauri-plugin-android-battery-optimization-api": "^0.1.0",
     "tauri-plugin-picker-api": "workspace:*",
     "vue": "^3.4.21",

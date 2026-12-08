@@ -4,5 +4,6 @@
   "restore": "Restore",
   "close": "Close",
   "copyViewPath": "Copy full path",
-  "viewPathCopied": "Copied"
+  "viewPathCopied": "Copied",
+  "github": "View on GitHub"
 }

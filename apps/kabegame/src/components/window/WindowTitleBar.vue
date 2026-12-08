@@ -1,9 +1,9 @@
 <template>
-  <!-- 整行是拖动区；窗口按钮、视图路径、复制按钮声明 no-drag（app-region 会继承，要能点的必须显式写）。
+  <!-- 整行是拖动区；窗口按钮、GitHub 按钮、视图路径、复制按钮声明 no-drag（app-region 会继承，要能点的必须显式写）。
        标题栏在应用之外：层级高于所有浮层，浮层也都从它的下沿开始（inset-app），模态期间不变暗。
        pointer-events-auto：Reka 的模态层打开时给 <body> 设 pointer-events: none，层外的元素要自己写 auto 才点得到。
-       data-kb-persistent：点它不算「点了层外面」（layer.ts 的 keepOpenOnToast），点窗口按钮、复制按钮时不关对话框 -->
-  <!-- 三栏：左右两栏等宽（1fr），中间一栏相对整个窗口居中；左栏至少放得下 logo、右栏至少放得下窗口按钮。
+       data-kb-persistent：点它不算「点了层外面」（layer.ts 的 keepOpenOnToast），点窗口按钮、复制按钮、GitHub 按钮时不关对话框 -->
+  <!-- 三栏：左右两栏等宽（1fr），中间一栏相对整个窗口居中；左栏至少放得下 logo、右栏至少放得下 GitHub 按钮与窗口按钮。
        container-type：中间一栏的宽度上限按标题栏自身的宽度算（cqw）。
        窗口按钮一般是系统画的（CEF 的窗口框架把它叠在这一行上面，见 useWindowFrameState 的 nativeControls）：
        页面只在两端给它留出位置（controlsLeft / controlsRight），不画自己的；按钮在左边时 logo 让给它、回到侧栏 -->
@@ -75,48 +75,66 @@
         </button>
       </template>
     </div>
-    <!-- 右：系统画窗口按钮时这一栏是空的，只占住按钮的位置（栏宽见 columns） -->
-    <div v-if="frame.nativeControls" aria-hidden="true" />
-    <!-- 右：没有原生按钮的运行环境里页面自己画，贴右边 -->
-    <div v-else class="app-no-drag h-full flex flex-none justify-self-end transition-opacity duration-150" :class="dim">
+    <!-- 右：GitHub 链接贴在窗口按钮左边。系统画窗口按钮时右端只给它留出位置（controlsRight，macOS 的红绿灯在左端、为 0），
+         没有原生按钮的运行环境里页面自己画、跟在 GitHub 后面。这一栏本身仍是拖动区，能点的各自声明 no-drag -->
+    <div
+      class="h-full min-w-0 flex items-center justify-end transition-opacity duration-150"
+      :class="dim"
+      :style="{ paddingRight: `${frame.controlsRight}px` }"
+    >
       <button
         type="button"
         tabindex="-1"
-        :class="CONTROL"
-        class="hover:bg-[rgba(0,0,0,0.1)]"
-        :title="t('window.minimize')"
-        :aria-label="t('window.minimize')"
+        class="app-no-drag github-link mr-2 grid size-7 flex-none cursor-pointer place-items-center rounded-kb-sm border-0 bg-transparent p-0 text-kb-fg-muted outline-none transition-colors duration-100 hover:bg-kb-hover hover:text-kb-fg"
+        :title="t('window.github')"
+        :aria-label="t('window.github')"
         @mousedown.prevent
-        @click="win.minimize()"
+        @click="openGithub"
       >
-        <Minus :size="16" :stroke-width="1.5" />
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="block size-4">
+          <path :d="GITHUB_ICON_PATH" fill="currentColor" />
+        </svg>
       </button>
-      <button
-        type="button"
-        tabindex="-1"
-        :class="CONTROL"
-        class="hover:bg-[rgba(0,0,0,0.1)]"
-        :title="t(frame.maximized ? 'window.restore' : 'window.maximize')"
-        :aria-label="t(frame.maximized ? 'window.restore' : 'window.maximize')"
-        @mousedown.prevent
-        @click="win.toggleMaximize()"
-      >
-        <Copy v-if="frame.maximized" :size="14" :stroke-width="1.5" class="-scale-x-100" />
-        <Square v-else :size="14" :stroke-width="1.5" />
-      </button>
-      <!-- 关闭走 CloseRequested，与系统关闭按钮同一条路（主界面是隐藏到托盘） -->
-      <button
-        type="button"
-        tabindex="-1"
-        :class="CONTROL"
-        class="hover:bg-[rgba(232,17,35,0.9)] hover:text-white"
-        :title="t('window.close')"
-        :aria-label="t('window.close')"
-        @mousedown.prevent
-        @click="win.close()"
-      >
-        <X :size="16" :stroke-width="1.5" />
-      </button>
+      <div v-if="!frame.nativeControls" class="app-no-drag h-full flex flex-none">
+        <button
+          type="button"
+          tabindex="-1"
+          :class="CONTROL"
+          class="hover:bg-[rgba(0,0,0,0.1)]"
+          :title="t('window.minimize')"
+          :aria-label="t('window.minimize')"
+          @mousedown.prevent
+          @click="win.minimize()"
+        >
+          <Minus :size="16" :stroke-width="1.5" />
+        </button>
+        <button
+          type="button"
+          tabindex="-1"
+          :class="CONTROL"
+          class="hover:bg-[rgba(0,0,0,0.1)]"
+          :title="t(frame.maximized ? 'window.restore' : 'window.maximize')"
+          :aria-label="t(frame.maximized ? 'window.restore' : 'window.maximize')"
+          @mousedown.prevent
+          @click="win.toggleMaximize()"
+        >
+          <Copy v-if="frame.maximized" :size="14" :stroke-width="1.5" class="-scale-x-100" />
+          <Square v-else :size="14" :stroke-width="1.5" />
+        </button>
+        <!-- 关闭走 CloseRequested，与系统关闭按钮同一条路（主界面是隐藏到托盘） -->
+        <button
+          type="button"
+          tabindex="-1"
+          :class="CONTROL"
+          class="hover:bg-[rgba(232,17,35,0.9)] hover:text-white"
+          :title="t('window.close')"
+          :aria-label="t('window.close')"
+          @mousedown.prevent
+          @click="win.close()"
+        >
+          <X :size="16" :stroke-width="1.5" />
+        </button>
+      </div>
     </div>
   </header>
   <!-- Linux 的无边框窗口没有系统边框：未最大化时沿窗口四边画 1px 线（盖在内容之上，不占布局、不收鼠标）。
@@ -136,17 +154,19 @@
 <script setup lang="ts">
 /**
  * 主窗口自绘标题栏（无边框窗口，见 cocs/ui/COMPONENT_LIBRARY.md「窗口标题栏」）：一行拖动区。
- * 左上角 logo + 正在预览的图片名，中间页面名 + PathQL 视图路径 + 复制；窗口按钮一般是系统画的、叠在这一行上
- * （Linux 是 CEF 窗口框架的原生按钮，位置跟桌面设置；macOS 是左端的红绿灯），页面只给它留位置。
+ * 左上角 logo + 正在预览的图片名，中间页面名 + PathQL 视图路径 + 复制，右上角 GitHub 链接（在窗口按钮左边）；
+ * 窗口按钮一般是系统画的、叠在这一行上（Linux 是 CEF 窗口框架的原生按钮，位置跟桌面设置；macOS 是左端的红绿灯），页面只给它留位置。
  * 移动、双击最大化、右键窗口菜单由系统按拖动区处理，这里不模拟；按钮调 Tauri 的窗口 API。
  *
- * 内容读 `useWindowTitle.ts` 的三个只读值，这里不按页面分支算路径。只依赖 Tauri 窗口 API 与全局 i18n 实例，
+ * 内容读 `useWindowTitle.ts` 的三个只读值，这里不按页面分支算路径。只依赖 Tauri 窗口 / opener API 与全局 i18n 实例，
  * 不用 pinia，也不要求宿主 app 安装了 vue-i18n：启动页（Init app）与主界面都挂它，启动页上三个值都是空的，中间只有应用名。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useResizeObserver } from "@vueuse/core";
 import { Check, Copy, ImageIcon, Minus, Square, X } from "@lucide/vue";
+import githubIconSvg from "simple-icons/icons/github.svg?raw";
 import { i18n } from "@kabegame/i18n";
 import appLogoUrl from "@/assets/icon-small.png";
 import { useWindowFrameState } from "@/composables/useWindowFrameState";
@@ -168,12 +188,23 @@ const dim = computed(() => (frame.focused ? "" : "opacity-60"));
 // 窗口按钮在左边时，左上角归按钮，logo 回侧栏（App.vue 的 showSidebarLogo）
 const showLogo = computed(() => frame.controlsLeft === 0);
 // 左右两栏等宽，中间一栏才相对整个窗口居中；最小宽度要放得下这一栏里固定的东西：
-// 左栏是原生按钮（在左边时）+ logo，右栏是原生按钮，或页面自己画的三个按钮（3 × 46）
+// 左栏是原生按钮（在左边时）+ logo，右栏是 GitHub 按钮（28 + 右边距 8）+ 原生按钮，或页面自己画的三个按钮（3 × 46）
+const GITHUB_SLOT = 36;
 const columns = computed(() => {
   const left = frame.controlsLeft + (showLogo.value ? 64 : 0);
-  const right = frame.nativeControls ? frame.controlsRight : 138;
+  const right = GITHUB_SLOT + (frame.nativeControls ? frame.controlsRight : 138);
   return `minmax(${left}px,1fr) auto minmax(${right}px,1fr)`;
 });
+
+// GitHub 图标取自 simple-icons。只引这一个图标文件：总入口带全部图标（约 5 MB），dev 下 Vite 预构建会整包送进页面。
+// 文件形如 `<svg viewBox="0 0 24 24"><title>GitHub</title><path d="…"/></svg>`，只取 path，颜色跟 currentColor
+const GITHUB_ICON_PATH = /<path d="([^"]+)"/.exec(githubIconSvg)?.[1] ?? "";
+const GITHUB_URL = "https://github.com/kabegame/kabegame";
+// 直接交给系统浏览器，不走 openExternalLink：它按设置可能开进畅游（要 pinia，启动页没有），
+// 而 GitHub 上点星、提 issue 都要用户浏览器里的登录态
+function openGithub(): void {
+  openUrl(GITHUB_URL).catch((error) => logger.warn("打开 GitHub 失败", error));
+}
 
 // 原生窗口按钮的图标取与标题栏底色反差大的颜色（深色底用浅色图标）。它读页面的 theme-color，
 // 所以把这一行实际的底色报上去；颜色主题写在 <html> 的行内样式上，变了就重报。
