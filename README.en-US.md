@@ -266,7 +266,7 @@ You don't need to know the whole Tauri / Rust monorepo first to contribute to Ka
 
 - If you hit a problem, file a [Bug report](https://github.com/kabegame/kabegame/issues/new?template=bug_report.md).
 - To support a new source, submit a plugin or open a request in the [plugin repository](https://github.com/kabegame/crawler-plugins).
-- To improve the app itself, see the [build documentation](./BUILD.md), which is still being written. The app needs a Chromium patched by Kabegame, which takes hours to build yourself. If you don't change the CEF patches, you can download a [prebuilt CEF](https://github.com/kabegame/kabegame-cef-builds/releases) instead (Linux x86_64 only for now).
+- To improve the app itself, see the [build documentation](./BUILD.md), which is still being written. The app needs a Chromium patched by Kabegame, which takes hours to build yourself. If you don't change the CEF patches, you can download a [prebuilt CEF](https://github.com/kabegame/kabegame-cef-builds/releases) instead (Linux x86_64 and Apple Silicon macOS for now; `deno task build:chromium --prebuilt` downloads the matching one).
 - Docs-site documentation, in-app text translations, screenshots, and plugin descriptions are valuable contributions too.
 
 If Kabegame helps you, a Star is welcome. It helps more users and potential plugin authors discover the project, and it's encouragement for Kabegame as well.

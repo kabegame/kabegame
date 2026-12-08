@@ -24,6 +24,8 @@ pub struct RawRelease {
     #[serde(default)]
     pub draft: bool,
     #[serde(default)]
+    pub prerelease: bool,
+    #[serde(default)]
     pub assets: Vec<RawAsset>,
 }
 
@@ -67,12 +69,16 @@ pub async fn fetch_releases() -> Result<Vec<RawRelease>, String> {
         .map_err(|e| format!("解析 GitHub releases 失败: {e}"))
 }
 
-/// 计算错过版本：从最新向下收集**严格新于**当前版本的 release，跳过草稿，
+/// 计算错过版本：从最新向下收集**严格新于**当前版本的 release，跳过草稿与预发布，
 /// 最多 [`MAX_RELEASES`] 个。
 ///
 /// 用语义化比较而非 tag 相等，避免当前版本高于线上最新时（如本地 4.2.0、
 /// 线上仅到 v4.1.1）把一串旧版本误当作更新列出。GitHub 默认按发布时间倒序，
 /// 一般与版本序一致；为稳妥起见对每个 release 单独比较，而非命中即停。
+///
+/// 预发布（GitHub 上勾了 pre-release 的，如 CI 测试包、beta）不推给用户：[`cmp_version`]
+/// 把 `-` 之后整段丢掉，`v4.7.1-ci-test.1` 会被当成 4.7.1，不跳过就会被当成正式的新版本。
+/// 4.7.0 及更早的版本没有这条判断，主仓库公开发预发布时它们仍会提示。
 pub fn compute_missed(
     current: &str,
     raw_list: &[RawRelease],
@@ -82,7 +88,7 @@ pub fn compute_missed(
 ) -> Vec<ReleaseInfo> {
     let mut out = Vec::new();
     for r in raw_list {
-        if r.draft {
+        if r.draft || r.prerelease {
             continue;
         }
         if cmp_version(&r.tag_name, current) != std::cmp::Ordering::Greater {
@@ -112,5 +118,70 @@ fn to_release_info(r: &RawRelease, platform: &str, mode: &str, arch: &str) -> Re
         published_at: r.published_at.clone(),
         asset_url: matched.as_ref().map(|(_, url)| url.clone()),
         asset_name: matched.map(|(name, _)| name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release(tag: &str, draft: bool, prerelease: bool) -> RawRelease {
+        RawRelease {
+            tag_name: tag.to_string(),
+            name: None,
+            body: None,
+            html_url: String::new(),
+            published_at: String::new(),
+            draft,
+            prerelease,
+            assets: vec![RawAsset {
+                name: format!(
+                    "MacOS-Kabegame-standard_{}_aarch64.dmg",
+                    tag.trim_start_matches('v')
+                ),
+                browser_download_url: format!("https://example.invalid/{tag}.dmg"),
+            }],
+        }
+    }
+
+    fn tags(list: &[ReleaseInfo]) -> Vec<&str> {
+        list.iter().map(|r| r.tag.as_str()).collect()
+    }
+
+    #[test]
+    fn compute_missed_skips_prerelease_and_draft() {
+        let raw = vec![
+            release("v4.7.1-ci-test.1", false, true),
+            release("v4.8.0", true, false),
+            release("v4.7.1", false, false),
+            release("v4.7.0", false, false),
+        ];
+        let missed = compute_missed("4.7.0", &raw, "macos", "standard", "aarch64");
+        assert_eq!(tags(&missed), ["v4.7.1"]);
+        assert!(missed[0].asset_url.is_some());
+    }
+
+    #[test]
+    fn compute_missed_ignores_prerelease_newer_than_current() {
+        // 只有一个预发布比当前新时不提示更新（cmp_version 会把它当成 4.7.1）
+        let raw = vec![
+            release("v4.7.1-ci-test.2", false, true),
+            release("v4.7.1-ci-test.1", false, true),
+            release("v4.7.0", false, false),
+        ];
+        assert!(compute_missed("4.7.0", &raw, "macos", "standard", "aarch64").is_empty());
+    }
+
+    #[test]
+    fn raw_release_reads_prerelease_flag() {
+        let raw: Vec<RawRelease> = serde_json::from_str(
+            r#"[
+                {"tag_name": "v4.7.1-ci-test.1", "prerelease": true, "draft": false, "assets": []},
+                {"tag_name": "v4.7.0", "assets": []}
+            ]"#,
+        )
+        .unwrap();
+        assert!(raw[0].prerelease);
+        assert!(!raw[1].prerelease, "缺字段时当作正式版");
     }
 }

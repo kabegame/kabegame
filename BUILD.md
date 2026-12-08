@@ -72,14 +72,20 @@ deno task build:v8
 
 cef 是最重的（official build + PGO，第一次要编好几个小时）。官方预编译版不带 H.264 / AAC，而且 Kabegame 要给 CEF 打补丁，所以要用 Kabegame 自己编的。
 
-**直接下载**：不改 CEF 补丁的话，到 [kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds/releases) 下载和你的 Kabegame 版本对应的包（目前只有 Linux x86_64），解压到 `bin/<平台>/<架构>/`：
+**直接下载**：不改 CEF 补丁的话，用 [kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds/releases) 的预编译包（目前有 Linux x86_64 与 macOS Apple Silicon）。打完 [三方补丁](#三三方补丁) 后运行：
+
+```sh
+deno task build:chromium --prebuilt
+```
+
+包名里的 `cef@<提交>` 由上游 CEF 版本和 `third-patches/cef` 决定，与自己编时固化的提交是同一个值。脚本按 `third/cef` 打好补丁的源码算出它，到 Releases 里找当前平台的同名包，校验 sha256 后解压成 `bin/<平台>/<架构>/cef-build/`（替换已有的），也就是下面自己编导出的那个目录，下面的步骤都可以跳过。需要 `zstd` 与 `tar`。找不到对应的包，说明补丁改过或这个平台还没发，就要自己编。
+
+也可以手动下载，解压到 `bin/<平台>/<架构>/`：
 
 ```sh
 mkdir -p bin/linux/x86_64
 tar --zstd -xf kabegame-4.7.0-x86_64-unknown-linux-gnu-cef@5d98bc9d3.tar.zst -C bin/linux/x86_64
 ```
-
-解压出的 `bin/linux/x86_64/cef-build/` 就是下面自己编导出的那个目录，下面的步骤都可以跳过。包名里的 `cef@<提交>` 由上游 CEF 版本和 `third-patches/cef` 决定，改过补丁就对不上了，要自己编。
 
 **自己编**：要准备两样东西：
 

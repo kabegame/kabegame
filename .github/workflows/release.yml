@@ -1,180 +1,165 @@
-name: Release (cross-platform build and publish)
+name: Release
 
+# 先只出 macOS（Apple Silicon）。测试期只认 `v<版本>-ci-test.<序号>` 标签（如 v4.7.1-ci-test.1，
+# 同一版本可以反复打）：构建后把安装包挂成 workflow artifact，不建 GitHub Release。
+# 测试包也不能发成主仓库的 pre-release：4.7.0 及更早的应用内更新不跳过预发布，还把 `-` 后缀丢掉
+# （v4.7.1-ci-test.1 当成 4.7.1），发了就会提示用户升级到测试包。
+# Windows / Linux 与发布 job 之后再加。
+#
+# CEF 不在 CI 里编（几个小时、约 90 GB）：`build:chromium --prebuilt` 按 third/cef 打好补丁的
+# 源码算出 cef@<提交>，从 kabegame/kabegame-cef-builds 的 Releases 取对应的预编译包。
+# 改了 third-patches/cef 之后要先在本机编好 CEF、发到那个仓库，这里才找得到包。
 on:
   push:
     tags:
-      - "v*.*.*-ci"
+      - "v*.*.*-ci-test.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build ${{ matrix.platform.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        platform:
-          - name: windows
-            os: windows-latest
-          - name: macos
-            os: macos-latest
-          - name: linux
-            os: ubuntu-24.04
-    runs-on: ${{ matrix.platform.os }}
+  macos:
+    name: macOS (aarch64)
+    # 预编译 CEF 只有 aarch64-apple-darwin，必须是 Apple Silicon 的 runner
+    runs-on: macos-15
+    timeout-minutes: 300
+    env:
+      CARGO_TERM_COLOR: always
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      # build:chromium --prebuilt 读 Releases 时带上，免得匿名 API 限流
+      GH_TOKEN: ${{ github.token }}
 
     steps:
-      - name: Checkout code (with submodules)
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          submodules: recursive
+      - name: Checkout
+        uses: actions/checkout@v5
 
-      # CI 直接使用官方 deno 二进制；third-patches/deno 只补 libs/core，不影响 CLI 行为。
-      - name: Setup Deno 2.9.0
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: "2.9.0"
-
-      - name: Setup Rust 1.92.0
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: "1.92.0"
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
+      - name: Check tag against Cargo.toml version
         run: |
-          sudo apt update && sudo apt install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            webkit2gtk-driver \
-            xvfb \
-            libgtk-3-dev \
-            libsoup-3.0-dev \
-            patchelf \
-            pkg-config \
-            nasm \
-            libx264-dev
-
-      - name: macOS x264 (for FFmpeg/rsmpeg)
-        if: runner.os == 'macOS'
-        run: |
-          brew install x264 nasm
-
-      # Windows：FFmpeg 须用 MinGW 编出动态库（libav* DLL），并用 gendef + MSVC lib.exe 生成导入库。
-      # 主程序仍是 windows-msvc，经导入库链接这些 DLL。
-      - name: Setup MSYS2 (MinGW x264 + gendef) [Windows]
-        if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          # 继承 Windows PATH，使 msvc-dev-cmd 设置的 lib.exe 在 MSYS2 shell 中可用
-          path-type: inherit
-          install: >-
-            base-devel
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-x264
-            mingw-w64-x86_64-tools-git
-            nasm
-            make
-            pkgconf
-
-      - name: Setup MSVC environment (lib.exe for import libs) [Windows]
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Install JavaScript dependencies (frozen lockfile)
-        run: deno install --frozen
-
-      - name: Install tauri-cli 2.10.0
-        run: cargo install tauri-cli --version 2.10.0
-
-      # 构建 libav*（rsmpeg 链接所需）。须在 cargo 构建之前执行：
-      #   - Unix：静态库 bin/{macos|linux}/{arm64|x86_64}/FFmpeg-build/install/lib/*.a
-      #   - Windows：动态库 bin/windows/x86_64/FFmpeg-build/install/bin/*.dll
-      #     + install/lib/*.lib 导入库（MSYS2 + lib.exe），打包阶段再收集到 bin/windows/
-      - name: Build FFmpeg libraries (rsmpeg) [Unix]
-        if: runner.os != 'Windows'
-        run: deno task build:ffmpeg
-
-      - name: Build FFmpeg libraries (rsmpeg) [Windows]
-        if: runner.os == 'Windows'
-        # 保持 MSYS2 shell，确保 deno 继承 MinGW autotools 与 MSVC lib.exe 所需的 PATH。
-        shell: msys2 {0}
-        run: deno run -A scripts/build-ffmpeg.ts
-
-      - name: Build CLI (required before main packaging)
-        run: deno task b -c kabegame-cli
-
-      - name: Build main standard release package
-        run: deno task b -c kabegame --mode standard --release
-
-      - name: Build main light release package
-        run: deno task b -c kabegame --mode light --release
-
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ matrix.platform.name }}
-          # 构建产物汇集目录，单一来源见 scripts/utils.ts 的 RELEASE_DIR
-          path: .kabegame/release/*
-          if-no-files-found: error
-
-  release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
-    needs: build
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: release-*
-          path: release
-          merge-multiple: true
-
-      - name: Generate changelog
-        id: changelog
-        shell: bash
-        run: |
-          CURRENT_TAG="${GITHUB_REF_NAME}"
-          PREV_TAG=$(git tag --sort=-version:refname | awk -v current="$CURRENT_TAG" '$0 != current {print; exit}')
-
-          if [ -z "$PREV_TAG" ]; then
-            CHANGES=$(git log --pretty=format:"- %s (%h)" --no-merges 2>/dev/null || echo "- no changes")
-          else
-            CHANGES=$(git log "${PREV_TAG}..${CURRENT_TAG}" --pretty=format:"- %s (%h)" --no-merges 2>/dev/null || echo "- no changes")
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          echo "tag: $GITHUB_REF_NAME, Cargo.toml: $version"
+          if [ "${GITHUB_REF_NAME%%-ci-test.*}" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version (run deno task set-version v<version> first)"
+            exit 1
           fi
 
-          {
-            echo "changelog<<EOF"
-            echo "## Changes"
-            echo ""
-            echo "$CHANGES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+      # 只拉 macOS 构建用得到的子模块，浅克隆、不递归：third/rusty_v8 只给 Android 自编 v8，不拉；
+      # third/cef 只用来算预编译包的 cef@<提交>。packages/photoswipe-vue 的 URL 是 SSH，换成 HTTPS。
+      - name: Checkout submodules
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          set -- \
+            src-crawler-plugins \
+            packages/photoswipe-vue packages/kabegame-plugin-sdk packages/kabegame-types \
+            third/tauri third/deno third/cef third/cef-rs \
+            third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg \
+            third/freetype third/harfbuzz third/msdfgen third/pipewire-rs
+          # 有的服务器不让按提交号浅拉，失败就整个拉
+          git submodule update --init --depth 1 --jobs 8 -- "$@" \
+            || git submodule update --init --jobs 8 -- "$@"
+          git submodule status -- "$@"
+          df -h /
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Kabegame ${{ github.ref_name }}
-          body: ${{ steps.changelog.outputs.changelog }}
-          draft: false
-          prerelease: false
-          files: release/*
+          deno-version: v2.9.x
+
+      - name: Install JavaScript dependencies
+        run: |
+          deno install --frozen
+          # 插件仓库是单独的 workspace 根，要单独装
+          (cd src-crawler-plugins && deno install --frozen)
+
+      # 子模块拉下来是纯净的上游，third-patches 才是我们的改动。rusty_v8 不在这里（只给 Android）。
+      - name: Apply third-party patches
+        run: |
+          for repo in tauri deno cef cef-rs rsmpeg rusty_ffmpeg freetype harfbuzz pipewire-rs; do
+            deno task patch "$repo"
+          done
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          # build:wpesl2wgsl 编 wasm 用
+          targets: wasm32-unknown-unknown
+
+      # 放在打补丁之后：rust-cache 要读 cargo metadata，[patch.crates-io] 指向的子模块得是打过补丁的
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      # ninja：cef-dll-sys 用 Ninja 编 libcef_dll wrapper；pkgconf：FFmpeg configure 与 rusty_ffmpeg；
+      # zstd：解预编译 CEF；llvm + lld：build:wpefont 要带 wasm32 目标的 clang（Apple clang 没有），
+      # 脚本自己去 Homebrew 的前缀找。别把 llvm 加进 PATH：FFmpeg 与 cmake 必须用 Xcode 的 cc。
+      - name: Install build tools
+        run: brew install ninja pkgconf zstd llvm lld
+
+      - name: Install prebuilt CEF
+        run: deno task build:chromium --prebuilt
+
+      # .pc 里写的是绝对路径，runner 上仓库路径固定，缓存两个 install 目录就能直接用
+      - name: FFmpeg cache key
+        id: ffmpeg
+        run: |
+          sources=$(git rev-parse HEAD:third/FFmpeg HEAD:third/x264 | shasum | cut -c1-16)
+          echo "key=ffmpeg-${{ runner.os }}-${{ runner.arch }}-$sources-${{ hashFiles('scripts/build-ffmpeg.ts', 'scripts/paths.ts') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            bin/macos/arm64/FFmpeg-build/install
+            bin/macos/arm64/x264-build/install
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      - name: Build FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: deno task build:ffmpeg
+
+      # 场景宿主的 vite build 也会跑这两个，但那里失败只告警、照样打包（场景退回预览图），
+      # 发版时先单独跑一遍，失败就停
+      - name: Build scene wasm
+        run: |
+          deno task build:wpesl2wgsl
+          deno task build:wpefont
+
+      # 打包插件（.kgpg）用的是 target/release/kabegame-cli，必须先编 release 版
+      - name: Build kabegame-cli
+        run: deno task b -c kabegame-cli --release
+
+      # 前端 import 的 @kabegame/pathql-client 只有 package.json 入库，index.ts 是生成物，只来自编在 cli 里的
+      # 内嵌 DSL（不初始化 PluginManager，插件贡献的 provider 不进客户端，与装了哪些插件无关）。
+      # --skip-build 直接用上一步的 release 版 cli，不再多编一个 debug 版；release 版是 prod 数据档，
+      # 会在 runner 的用户数据目录建一个空库（provider 运行时的执行器要 Storage），随 runner 丢弃。
+      - name: Generate PathQL client
+        run: deno task pathql:generate --skip-build
+
+      # tauri 见到 CI=true 会给 bundle_dmg 加 --skip-jenkins，跳过让 Finder 摆窗口的 AppleScript，
+      # dmg 就没有背景图与图标布局。GitHub 的 macOS runner 有图形会话，跑得了这段 AppleScript
+      # （cc-switch 在 macos-15 上直接调 create-dmg 出带背景的 dmg），所以关掉这个跳过。
+      # AppleScript 失败时 bundle_dmg 会 exit 64、整个构建失败，到时候去掉这一行就退回没背景的 dmg。
+      - name: Build Kabegame
+        env:
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+        run: deno task b -c kabegame --release
+
+      - name: List release files
+        run: |
+          ls -la .kabegame/release
+          df -h /
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kabegame-${{ github.ref_name }}-macos-aarch64
+          path: .kabegame/release/*
+          if-no-files-found: error
+          retention-days: 14

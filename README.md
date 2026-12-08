@@ -266,7 +266,7 @@ sudo apt install ./Linux-Kabegame-standard_*_amd64.deb
 
 - 遇到问题，请提交 [Bug report](https://github.com/kabegame/kabegame/issues/new?template=bug_report.md)。
 - 希望支持新的来源，可以在[插件仓库](https://github.com/kabegame/crawler-plugins)提交插件或提出需求。
-- 想改进应用本体，见正在撰写的 [构建文档](./BUILD.md)。应用需要被 Kabegame 补丁后的 Chromium，自己编要好几个小时；不改 CEF 补丁的话，可以直接下载[预编译的 CEF](https://github.com/kabegame/kabegame-cef-builds/releases)（目前只有 Linux x86_64）。
+- 想改进应用本体，见正在撰写的 [构建文档](./BUILD.md)。应用需要被 Kabegame 补丁后的 Chromium，自己编要好几个小时；不改 CEF 补丁的话，可以直接下载[预编译的 CEF](https://github.com/kabegame/kabegame-cef-builds/releases)（目前有 Linux x86_64 与 macOS Apple Silicon，`deno task build:chromium --prebuilt` 会自动下载对应的包）。
 - 文档站文档、应用内文本翻译、截图和插件说明同样是很有价值的贡献。
 
 如果 Kabegame 对你有帮助，欢迎点一个 Star。它会让更多用户和潜在插件作者发现这个项目，对 Kabegame 来说也是一份鼓励。

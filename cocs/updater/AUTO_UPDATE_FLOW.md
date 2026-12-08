@@ -8,9 +8,9 @@
 ## 更新源与版本判定
 
 - 列表：`GET https://api.github.com/repos/kabegame/kabegame/releases`（默认按时间倒序，最新在前）。必带 `User-Agent: kabegame-updater` 头（缺失 403）。
-- **版本比较只比 tag 字符串是否相同**，不做 semver 大小比较——tag 不同即「有更新」。
+- **版本比较按数字段比大小**（`cmp_version`）：两边剥前导 `v`，`-` / `+` 之后整段丢掉，按 `.` 逐段比数字。所以 `v4.7.1-ci-test.1`、`v4.8.0-beta.1` 与 `v4.7.1`、`v4.8.0` 比较结果相同，预发布要靠下面的跳过规则挡住。
 - **`v` 前缀归一化**：GitHub tag 形如 `v4.1.1`，`CARGO_PKG_VERSION` 为 `4.1.1`；比较前两边都剥前导 `v`（`norm_tag`）。展示与下载 URL 仍用原始带 `v` 的 tag。
-- **错过版本**：从最新向下收集 `tag != 当前版本` 的 release，遇当前版本即停，跳过 draft，**最多 5 个**。
+- **错过版本**：从最新向下收集**严格新于**当前版本的 release（逐个比较，不在命中当前版本处停），**跳过 draft 与 prerelease**，**最多 5 个**。跳过 prerelease 是 4.7.1 起才有的：4.7.0 及更早的版本会把主仓库公开的预发布当成新版本提示（`-` 后缀被丢掉），所以 CI 测试包只挂 workflow artifact、不在主仓库发 Release（见 `.github/workflows/release.yml`）。
 - **平台 / 模式 / 架构（后端权威）**：`cfg!(target_os)`、Cargo feature（均视为 `standard`）、`std::env::consts::ARCH`（x86_64→`x64`、aarch64→`aarch64`）。
 - **asset 匹配**：name 含模式 token（`-standard_`）与平台 token（win `…x64-setup.exe`、mac `…aarch64.dmg`、linux `…amd64.deb`）。匹配不到则 `downloadable=false`，前端降级「打开发布页」。
 
@@ -62,7 +62,7 @@ boot/24h/手动 → unchecked(瞬时,自动 run_check) → checking ──succes
 
 **后端（仅 `#[cfg(all(not(feature="web"), not(target_os="android")))]`）**
 - [src-tauri/kabegame/src/updater/mod.rs](../../src-tauri/kabegame/src/updater/mod.rs)：模块入口 + `ReleaseInfo`/`UpdateCheckResult` + 平台/模式/架构/`norm_tag`/`check_updates`。
-- [src-tauri/kabegame/src/updater/github.rs](../../src-tauri/kabegame/src/updater/github.rs)：`fetch_releases` + `compute_missed`（≤5、跳过 draft）。
+- [src-tauri/kabegame/src/updater/github.rs](../../src-tauri/kabegame/src/updater/github.rs)：`fetch_releases` + `compute_missed`（≤5、跳过 draft 与 prerelease）。
 - [src-tauri/kabegame/src/updater/asset.rs](../../src-tauri/kabegame/src/updater/asset.rs)：`match_asset`。
 - [src-tauri/kabegame/src/updater/service.rs](../../src-tauri/kabegame/src/updater/service.rs)：`UpdaterService` 单例 + `UpdaterState`/`UpdaterPhase` + `run_check` + 下载生命周期 setter + `emit_state` + `spawn_schedule`（首检 + 24h）。
 - [src-tauri/kabegame/src/updater/download.rs](../../src-tauri/kabegame/src/updater/download.rs)：流式下载 + 进度事件 + 取消 + 三出口。

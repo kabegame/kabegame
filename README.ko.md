@@ -266,7 +266,7 @@ Tauri / Rust 모노레포 전체를 먼저 알지 못해도 Kabegame에 참여�
 
 - 문제가 생기면 [Bug report](https://github.com/kabegame/kabegame/issues/new?template=bug_report.md)를 제출하세요.
 - 새로운 소스를 지원하고 싶다면 [플러그인 저장소](https://github.com/kabegame/crawler-plugins)에 플러그인을 제출하거나 요청을 남기세요.
-- 앱 본체를 개선하려면 작성 중인 [빌드 문서](./BUILD.md)를 참고하세요. 앱에는 Kabegame이 패치한 Chromium이 필요하며, 직접 빌드하면 몇 시간이 걸립니다. CEF 패치를 수정하지 않는다면 [미리 빌드된 CEF](https://github.com/kabegame/kabegame-cef-builds/releases)를 내려받아 쓸 수 있습니다(현재는 Linux x86_64만 제공).
+- 앱 본체를 개선하려면 작성 중인 [빌드 문서](./BUILD.md)를 참고하세요. 앱에는 Kabegame이 패치한 Chromium이 필요하며, 직접 빌드하면 몇 시간이 걸립니다. CEF 패치를 수정하지 않는다면 [미리 빌드된 CEF](https://github.com/kabegame/kabegame-cef-builds/releases)를 내려받아 쓸 수 있습니다(현재는 Linux x86_64와 Apple Silicon macOS 제공, `deno task build:chromium --prebuilt`로 맞는 것을 자동으로 내려받을 수 있음).
 - 문서 사이트의 문서, 앱 내 텍스트 번역, 스크린샷, 플러그인 설명도 똑같이 가치 있는 기여입니다.
 
 Kabegame이 도움이 되었다면 Star를 눌러 주세요. 더 많은 사용자와 잠재적 플러그인 작성자가 프로젝트를 발견하게 돕고, Kabegame에게도 큰 힘이 됩니다.

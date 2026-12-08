@@ -846,3 +846,32 @@ Linux 与 macOS 的行为不变。顺带修了 CEF 补丁 15 的一处疏漏：`
 | [x] | TW18 Windows 10 | Windows 10 | 打开主窗口看外观与右键菜单 | 阴影在、四角是直角（Win10 没有圆角）；系统菜单照常 | 未测 |
 | [x] | TW19 Win11 贴靠布局浮窗 | Windows 11 | 悬停最大化按钮 | 不弹贴靠布局（要让那个位置答 `HTMAXBUTTON`，页面就收不到按钮的鼠标事件，计划里明确不做） | 未测，按设计如此 |
 | [ ] | TW20 Linux / macOS 不变 | Linux / macOS | 打开主窗口 | 同各自那一节 | 未测（两边的分支没有改动；`custom_titlebar` 与 `decorations(false)` 的 cfg 只是去掉了平台条件） |
+
+## 预编译 CEF（`build:chromium --prebuilt`）与 macOS 发布流水线
+
+2026-12-08 macOS。`kabegame-cef-builds` 发了 v4.7.1 的 `aarch64-apple-darwin` 包（`cef@a7aae33b4`）。`build:chromium` 新增 `--prebuilt`：
+构建提交从 `stageCefPatchesAsCommit` 拆成 `cefBuildCommit`（tree + 上游 pin + 钉死的作者、日期与说明，不建引用），按它找包、校验、解压替换
+`cef-build/`。`.github/workflows/release.yml` 重写，先只有 macOS job，标签 `v*.*.*-ci-test.*` 触发，产物挂 artifact。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | PB1 类型检查 | macOS | `deno check scripts/build-chromium.ts` | 通过 | 2026-12-08 Claude：通过 |
+| [x] | PB2 现算的提交与已固化的一致 | macOS | 本机 `third/cef` 打着补丁、已有 `kabegame-build` 分支时跑 PB3 | 日志里的 `cef@` 等于 `git -C third/cef rev-parse kabegame-build` 的前 9 位；分支与 `third/cef` 的 `git status` 不变 | 2026-12-08 Claude：都是 `a7aae33b4`，分支不变，`status` 仍是 33 项 |
+| [x] | PB3 下载、校验、解压 | macOS | `CEF_EXPORT_ROOT=<临时目录> deno task build:chromium --prebuilt` | 用 v4.7.1 的 `kabegame-4.7.1-aarch64-apple-darwin-cef@a7aae33b4.tar.zst`，「sha256 校验通过」，`<临时目录>/cef-build` 与本机自编的 `bin/macos/arm64/cef-build` 逐文件相同，临时的 `cef-build.prebuilt` 已删 | 2026-12-08 Claude：`diff -rq --no-dereference` 无差异 |
+| [ ] | PB4 没有对应的包 | 任意 | 改一个 CEF 补丁、`deno task patch cef` 后跑 `--prebuilt` | 报「没有 cef@… 的 … 预编译包」，列出这个平台已发的包，提示自己编；已有的 `cef-build/` 不动 | 未测 |
+| [ ] | PB5 Linux 用 4.7.0 的包 | Ubuntu 22.04 | 把 `third/cef` 与 `third-patches/cef` 切到 v4.7.0 后跑 `--prebuilt` | 找到 v4.7.0 的 `cef@5d98bc9d3`，解压后 `bin/linux/x86_64/cef-build/libcef.so` 在 | 未测；当前分支的补丁对应 `a7aae33b4`，没有 Linux 包 |
+| [ ] | PB6 CI 跑通 | GitHub Actions | 推 `v4.7.1-ci-test.1` 标签 | macOS job 绿，artifact 里有 `MacOS-Kabegame-standard_4.7.1_aarch64.dmg` 与 `kabegame-cli-standard_4.7.1_macos_aarch64`；第二次推 `.2` 时 FFmpeg 命中缓存 | 未测：要推标签 |
+| [ ] | PB7 版本不符时拦下 | GitHub Actions | 推 `v4.7.0-ci-test.1`（Cargo.toml 是 4.7.1） | 第二步报 tag 与 Cargo.toml 版本不一致并失败 | 未测 |
+| [ ] | PB8 CI 产物能装能跑 | macOS | 装 PB6 的 dmg，`xattr -cr` 后打开 | 应用启动，场景壁纸（含文本层）与视频能播；挂载 dmg 后窗口有背景图，应用图标与「应用程序」快捷方式摆在背景标的位置 | 未测；`TAURI_BUNDLER_DMG_IGNORE_CI=true`，AppleScript 失败的话 PB6 会在打 dmg 时以 exit 64 失败 |
+| [x] | PB9 PathQL 客户端用 release 版 cli 生成 | macOS | `target/release/kabegame-cli pathql generate --target typescript --out <临时文件>`，与前端的导入比对 | 不连主程序即生成；生成物只含内嵌 DSL（不初始化 `PluginManager`，与装了哪些插件无关）；前端只 import `encodeSeg` / `decodeSeg`，生成物里都有 | 2026-12-08 Claude：生成成功（53579 字节）；导出名与本机 11-11 的旧 `index.ts` 完全相同，旧文件只是多 861 行已删的 `vd` 等旧 DSL 节点；旧文件是在装了 37 个插件（anime-pictures 声明了 5 个 provider）的 dev 数据目录下生成的，里面没有任何插件 id。注意 `generate` 会初始化 Storage：release 版 cli 打开的是 prod 用户数据目录（本机 `~/Library/Application Support/Kabegame`），这次核对过库仍是 `user_version = 53`、`images.db` / WAL / `settings.json` 的修改时间都早于运行，没有被写 |
+
+## 应用内更新跳过预发布
+
+2026-12-08 macOS。`compute_missed` 只跳过 draft，而 `cmp_version` 把 `-` 之后整段丢掉，`v4.7.1-ci-test.1` 会被当成 4.7.1、比 4.7.0 新；
+主仓库一旦公开发预发布，用户就会被提示升级到测试包（macOS 测试包的 dmg 名字还对得上 `match_asset`）。`RawRelease` 加 `prerelease`，
+`compute_missed` 一并跳过。4.7.0 及更早的版本没有这条判断，所以 CI 测试包只挂 artifact、不在主仓库发 Release。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | UP1 单测 | macOS | `.claude/skills/test-kabegame/driver.sh kabegame --lib updater::github` | 3 个用例通过：预发布与 draft 被跳过、只剩预发布时没有更新、`prerelease` 字段缺省为 false | 2026-12-08 Claude：编译通过，但 macOS 上主 app crate 的测试二进制在 `target-dev/debug/deps` 里按 `@executable_path/../Frameworks` 找不到 CEF framework 而 abort（既有问题，与本改动无关）；用 `DYLD_FRAMEWORK_PATH=bin/macos/arm64/cef-build` 直接跑那个二进制，3 passed |
+| [ ] | UP2 真实检查更新 | 任意桌面 | 主仓库最新的 Release 之上若有预发布，装比正式版旧的版本后检查更新 | 不出现预发布，只列出正式版 | 未测：主仓库目前没有预发布 |
