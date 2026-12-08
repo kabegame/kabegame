@@ -497,15 +497,21 @@ jobs:
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: deno task build:ffmpeg
 
+      # 以下真正编 Rust / C++ 的几步必须用 pwsh，不能用本 job 默认的 bash：Actions 的
+      # `shell: bash` 是 Git Bash，它把自己的 /usr/bin 顶到 PATH 最前，那里有个 coreutils 的
+      # link.exe（建硬链接用的）盖住了 msvc-dev-cmd 设好的 MSVC 链接器——rustc 调 `link.exe` 时
+      # 命中它，报 `/usr/bin/link: extra operand …rcgu.o`。pwsh 没有这层前置。
+      # 前面几步不受影响：build-ffmpeg 走 MinGW 的 gcc，而它要找的 `lib.exe` Git 那边没有。
+      #
       # 场景宿主的 vite build 也会跑这两个，但那里失败只告警、照样打包（场景退回预览图），
-      # 发版时先单独跑一遍，失败就停
+      # 发版时先单独跑一遍，失败就停（pwsh 只对最后一条命令检查退出码，所以用 && 串起来）
       - name: Build scene wasm
-        run: |
-          deno task build:wpesl2wgsl
-          deno task build:wpefont
+        shell: pwsh
+        run: deno task build:wpesl2wgsl && deno task build:wpefont
 
       # 打包插件（.kgpg）用的是 target/release/kabegame-cli，必须先编 release 版
       - name: Build kabegame-cli
+        shell: pwsh
         run: deno task b -c kabegame-cli --release
 
       - name: Generate PathQL client
@@ -514,6 +520,7 @@ jobs:
       # 出 NSIS 安装包（helper 由 tauri.conf.json 的 bins 随主编译产出、NSIS 装到安装根），
       # 以发布资产名复制到 .kabegame/release/
       - name: Build Kabegame
+        shell: pwsh
         run: deno task b -c kabegame --release
 
       # 装进安装包的三样东西各查一个：CEF helper（扁平子进程）、libcef.dll、libav* DLL。

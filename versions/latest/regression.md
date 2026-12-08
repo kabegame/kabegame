@@ -22,6 +22,7 @@
 | [x] | WC7 UCRT64 的 FFmpeg 产物 | Windows 本机 | `MSYS2_ROOT=… MSYSTEM=UCRT64` + vcvars64 跑 `deno task build:ffmpeg` | 6 个 DLL 与 6 个导入库齐全、名字版本号与 MINGW64 版相同，x264 静态嵌入 | 2026-12-09 Claude：`avcodec-62` / `avfilter-11` / `avformat-62` / `avutil-60` / `swresample-6` / `swscale-9` 逐项对齐；CRT 依赖由 `msvcrt.dll` 变 `api-ms-win-crt-runtime-l1-1-0.dll`；`validateWindowsNoX264Dll` 放行 |
 | [x] | WC8 Rust 链接与运行时加载 | Windows 本机 | `deno task b -c kabegame-cli`，再把新 DLL 放到 exe 旁边运行 | 链接通过；exe 能起来（libav* 是启动时加载），函数可调 | 2026-12-09 Claude：链接 2m02s；注意开发机 PATH 里有装机版目录，直接跑会命中 `D:\Applications\Kabegame\` 的旧 DLL，要摘掉它才算验到（摘掉且 exe 旁无 DLL 时确实起不来）。P/Invoke 调两份 DLL 的 `avcodec_version` 都是 4070501，`av_version_info` 新的 `8.1.1` / 旧的 `n8.1.1`（git describe 的前缀差异） |
 | [ ] | WC9 UCRT64 下的 pkgconfig 路径 | Windows 本机 | 看 `configurePkgConfig` 往 `PKG_CONFIG_PATH` 加了什么 | 只加自编 x264 与当前 MSYSTEM 的 pkgconfig | `scripts/build-ffmpeg.ts:554` 写死 `/mingw64/lib/pkgconfig`：UCRT64 下塞的是另一个环境的目录。本机同时装了两个环境才会踩到（这次没出事，自编 x264 排在最前），CI 上不装 MINGW64 故不触发。待修 |
+| [ ] | WC10 Git Bash 的 link.exe 不夺位 | GitHub Actions | 看 `Build scene wasm` / `Build kabegame-cli` / `Build Kabegame` 三步 | rustc 用的是 MSVC 的 `link.exe`，不报 `/usr/bin/link: extra operand` | ci-test.5 挂在这儿：Actions 的 `shell: bash` 是 Git Bash，它把 /usr/bin 顶到 PATH 最前，那里的 coreutils `link.exe`（建硬链接用）盖住了 msvc-dev-cmd 设的 MSVC 链接器。这三步改用 `shell: pwsh`。前面的 `Build FFmpeg` 不受影响：它走 MinGW 的 gcc，要找的 `lib.exe` Git 那边没有 |
 
 ## 后台任务卡片的明细改为横向滚动
 
