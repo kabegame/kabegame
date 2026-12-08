@@ -91,8 +91,6 @@ pub enum SettingKey {
     DownloadIntervalMs,
     /// 网络重试次数
     NetworkRetryCount,
-    /// 图片双击动作
-    ImageClickAction,
     /// 画廊图片宽高比
     GalleryImageAspectRatio,
     /// 画廊图片在方框内溢出时的垂直对齐（center/top/bottom），仅桌面端使用
@@ -330,7 +328,6 @@ impl Settings {
             SettingKey::MaxConcurrentTasks => SettingValue::U32(2),
             SettingKey::DownloadIntervalMs => SettingValue::U32(500),
             SettingKey::NetworkRetryCount => SettingValue::U32(2),
-            SettingKey::ImageClickAction => SettingValue::String("unconfigured".to_string()),
             SettingKey::GalleryImageAspectRatio => SettingValue::OptionString(None),
             SettingKey::GalleryImageObjectPosition => SettingValue::String("center".to_string()),
             SettingKey::AutoDeduplicate => SettingValue::Bool(false),
@@ -399,7 +396,6 @@ impl Settings {
             SettingKey::MaxConcurrentTasks,
             SettingKey::DownloadIntervalMs,
             SettingKey::NetworkRetryCount,
-            SettingKey::ImageClickAction,
             SettingKey::GalleryImageAspectRatio,
             SettingKey::GalleryImageObjectPosition,
             SettingKey::AutoDeduplicate,
@@ -601,9 +597,7 @@ impl Settings {
                 let v = v.clamp(0.25, 4.0);
                 Ok(SettingValue::F64(v))
             }
-            SettingKey::ImageClickAction
-            | SettingKey::GalleryImageObjectPosition
-            | SettingKey::WallpaperMode => Ok(SettingValue::String(
+            SettingKey::GalleryImageObjectPosition | SettingKey::WallpaperMode => Ok(SettingValue::String(
                 json.as_str().unwrap_or("").to_string(),
             )),
             SettingKey::WallpaperDisplayMode => Ok(SettingValue::String(
@@ -740,7 +734,6 @@ impl Settings {
             SettingKey::MaxConcurrentTasks => "maxConcurrentTasks".to_string(),
             SettingKey::DownloadIntervalMs => "downloadIntervalMs".to_string(),
             SettingKey::NetworkRetryCount => "networkRetryCount".to_string(),
-            SettingKey::ImageClickAction => "imageClickAction".to_string(),
             SettingKey::GalleryImageAspectRatio => "galleryImageAspectRatio".to_string(),
             SettingKey::GalleryImageObjectPosition => "galleryImageObjectPosition".to_string(),
             SettingKey::AutoDeduplicate => "autoDeduplicate".to_string(),
@@ -944,17 +937,6 @@ impl Settings {
             .get(&SettingKey::DownloadIntervalMs)
             .map(|c| c.load().as_u32().unwrap_or(500).clamp(100, 10000))
             .unwrap_or(500)
-    }
-
-    pub fn get_image_click_action(&self) -> String {
-        Self::cells()
-            .get(&SettingKey::ImageClickAction)
-            .map(|c| {
-                c.load()
-                    .as_string()
-                    .unwrap_or_else(|| "unconfigured".to_string())
-            })
-            .unwrap_or_else(|| "unconfigured".to_string())
     }
 
     pub fn get_gallery_image_aspect_ratio(&self) -> Option<String> {
@@ -1317,16 +1299,6 @@ impl Settings {
             cell.store(Arc::new(new_value.clone()));
         }
         Self::emit_setting_change(SettingKey::DownloadIntervalMs, &new_value);
-        Ok(())
-    }
-
-    pub fn set_image_click_action(&self, action: String) -> Result<(), String> {
-        let cells = Self::cells();
-        let new_value = SettingValue::String(action);
-        if let Some(cell) = cells.get(&SettingKey::ImageClickAction) {
-            cell.store(Arc::new(new_value.clone()));
-        }
-        Self::emit_setting_change(SettingKey::ImageClickAction, &new_value);
         Ok(())
     }
 

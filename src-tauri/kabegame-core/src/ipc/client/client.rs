@@ -542,13 +542,6 @@ impl IpcClient {
         serde_json::from_value(v).map_err(|e| format!("Failed to parse response: {}", e))
     }
 
-    pub async fn settings_get_image_click_action(&self) -> Result<String, String> {
-        let v = self
-            .request_data(IpcRequest::SettingsGetImageClickAction)
-            .await?;
-        serde_json::from_value(v).map_err(|e| format!("Failed to parse response: {}", e))
-    }
-
     pub async fn settings_get_gallery_image_aspect_ratio(&self) -> Result<Option<String>, String> {
         let v = self
             .request_data(IpcRequest::SettingsGetGalleryImageAspectRatio)
@@ -738,11 +731,6 @@ impl IpcClient {
 
     pub async fn settings_set_network_retry_count(&self, count: u32) -> Result<(), String> {
         self.request_ok(IpcRequest::SettingsSetNetworkRetryCount { count })
-            .await
-    }
-
-    pub async fn settings_set_image_click_action(&self, action: String) -> Result<(), String> {
-        self.request_ok(IpcRequest::SettingsSetImageClickAction { action })
             .await
     }
 

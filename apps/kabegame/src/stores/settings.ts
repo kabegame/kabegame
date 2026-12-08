@@ -24,7 +24,6 @@ export interface AppSettings {
   /** 每次下载完成后进入下一轮前等待（ms，100-10000） */
   downloadIntervalMs: number;
   networkRetryCount: number;
-  imageClickAction: "preview" | "open" | "none" | "unconfigured";
   /** 画廊列数（0=动态；1-6=固定列数），前端本地偏好 */
   galleryGridColumns: number;
   autoDeduplicate: boolean;
@@ -159,7 +158,6 @@ export interface AppSettings {
 }
 
 export type AppSettingKey = keyof AppSettings;
-export type ImageClickAction = AppSettings["imageClickAction"];
 export type { SettingsSaveOptions, SettingsHistoryMode };
 
 const descriptors = buildSettingsDescriptors();
@@ -307,7 +305,6 @@ export const useSettingsStore = defineStore("settings", () => {
 
   const applyAndroidDefaults = () => {
     if (!IS_ANDROID) return;
-    (values as any).imageClickAction = "preview";
     (values as any).defaultDownloadDir = null;
   };
 

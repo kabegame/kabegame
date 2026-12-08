@@ -57,11 +57,6 @@ pub fn get_download_interval_ms() -> u32 {
 }
 
 #[tauri::command]
-pub fn get_image_click_action() -> String {
-    Settings::global().get_image_click_action()
-}
-
-#[tauri::command]
 pub fn get_gallery_image_aspect_ratio() -> Option<String> {
     Settings::global().get_gallery_image_aspect_ratio()
 }
@@ -282,11 +277,6 @@ pub fn set_network_retry_count(count: u32) -> Result<(), String> {
 #[tauri::command]
 pub fn set_download_interval_ms(interval_ms: u32) -> Result<(), String> {
     Settings::global().set_download_interval_ms(interval_ms)
-}
-
-#[tauri::command]
-pub fn set_image_click_action(action: String) -> Result<(), String> {
-    Settings::global().set_image_click_action(action)
 }
 
 #[tauri::command]

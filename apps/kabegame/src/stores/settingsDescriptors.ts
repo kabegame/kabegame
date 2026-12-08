@@ -202,7 +202,6 @@ export function buildSettingsDescriptors(): SettingsDescriptorMap {
   if (!IS_ANDROID) {
     entries.push(
       tauri("autoLaunch", "get_auto_launch", "set_auto_launch", "enabled"),
-      tauri("imageClickAction", "get_image_click_action", "set_image_click_action", "action"),
       tauri("defaultDownloadDir", "get_default_download_dir", "set_default_download_dir", "dir"),
     );
   }
@@ -285,7 +284,6 @@ export function buildSettingsDescriptors(): SettingsDescriptorMap {
     for (const entry of webLocalEntries) assignEntry(map, entry);
 
     const webReadonlyEntries = [
-      readonly("imageClickAction", "preview"),
       readonly("wallpaperRotationEnabled", false),
       readonly("wallpaperRotationIntervalMinutes", 30),
       readonly("wallpaperVolume", 0.5),

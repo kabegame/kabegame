@@ -346,7 +346,6 @@ pub enum IpcRequest {
     SettingsGetMaxConcurrentDownloads,
     SettingsGetMaxConcurrentTasks,
     SettingsGetNetworkRetryCount,
-    SettingsGetImageClickAction,
     SettingsGetGalleryImageAspectRatio,
     SettingsGetAutoDeduplicate,
     SettingsGetDefaultDownloadDir,
@@ -416,9 +415,6 @@ pub enum IpcRequest {
     },
     SettingsSetNetworkRetryCount {
         count: u32,
-    },
-    SettingsSetImageClickAction {
-        action: String,
     },
     SettingsSetAutoDeduplicate {
         enabled: bool,

@@ -52,7 +52,6 @@ const WEB_READONLY_FEATURE_KEY_MAP: Partial<Record<AppSettingKey, string>> = {
   windowState: "windowState",
   autoLaunch: "autoLaunch",
   defaultDownloadDir: "defaultDownloadDir",
-  imageClickAction: "imageClickAction",
 };
 
 function webReadonlyFeatureKey(key: AppSettingKey): string {

@@ -206,7 +206,7 @@ type PreviewPageBoundaryPayload = {
   image: ImageInfo;
 };
 const emit = defineEmits<{
-  "image-dblclick": [payload: { action: "preview" | "open"; image: ImageInfo }];
+  "image-dblclick": [payload: { image: ImageInfo }];
   "preview-navigate": [payload: PreviewNavigatePayload];
   "preview-page-boundary": [payload: PreviewPageBoundaryPayload];
   "preview-detail-toggle": [payload: { open: boolean; image: ImageInfo | null }];
@@ -1073,7 +1073,7 @@ function handlePreviewDetailToggle(payload: { open: boolean; image: ImageInfo | 
   adapter.analytics?.trackPreviewDetailToggle(payload);
   emit("preview-detail-toggle", payload);
 }
-function handleImageDblclick(payload: { action: "preview" | "open"; image: ImageInfo }) {
+function handleImageDblclick(payload: { image: ImageInfo }) {
   adapter.analytics?.trackDoubleOpen(payload);
   emit("image-dblclick", payload);
 }

@@ -28,6 +28,7 @@
 - 自动配置的编辑框同样改成「插件与参数 → 任务设置 → 高级设置 → 定时」，输出画册也可以选「新建画册」，保存时才创建。
 - Windows：主窗口不再用系统的标题栏，改成和 Linux、macOS 一样由应用自己画的一条：左边是 logo 与正在预览的图片名，中间是页面名和当前视图的路径（可以一键复制），右边是最小化、最大化、关闭。移动窗口、拖边缩放、双击标题栏最大化、右键标题栏弹系统菜单、拖到屏幕边缘贴靠都还是系统的行为，和以前一样。
 - 正在按颜色排序时，打开排序下拉直接展开「颜色」的色块面板，不用再点一次；用的是色块以外的颜色（从取色器里选的）时，取色器也一起展开、停在这个颜色上，方便接着微调。
+- 双击图片（紧凑布局下单击）一律打开应用内预览，不再问是预览还是用系统程序打开；设置里的「图片点击行为」随之删除。要用系统看图程序打开原文件，在图片上右键选「仔细欣赏」。
 
 ### Fixed
 - 在过滤或排序的下拉里选完一项后，按钮下面不再自己冒出它的提示文字（鼠标并没有放在按钮上）；关掉对话框、弹出菜单后也一样。提示只在鼠标悬停或用键盘 Tab 切到按钮上时出现。
@@ -70,6 +71,7 @@
 ### Changed
 - `deno task b --release` 复制到 `.kabegame/release/` 的桌面安装包改成 GitHub Release 上的资产名，带系统前缀：`Windows-Kabegame-<mode>_<ver>_x64-setup.exe`、`MacOS-Kabegame-<mode>_<ver>_aarch64.dmg`、`Linux-Kabegame-<mode>_<ver>_amd64.deb`（`scripts/plugins/release-plugin.ts` 的 `releaseAssetFileName`）。4.7.0 起发布时是手动改名的，AUR 的 `src-tauri/kabegame/packaging/linux/aur/kabegame-bin/PKGBUILD` 与 `aur-publish.yml` 按 Linux 这个名字取 deb；CLI 与 Android apk 的名字不变。应用内更新只认 `-<mode>_` 与结尾，新旧两种名字都能匹配。四份 README 与安装文档的文件名跟着改，安装文档里 CLI 一列原来写错了（`Kabegame-cli-standard_<版本>_x64-setup.exe` 等），改成实际的 `kabegame-cli-standard_<版本>_windows_x64.exe` 等。
 - 滚动条改为全局统一（`styles/anime-theme.css`：`:root` 的 `scrollbar-color` 取新 token `--kb-scrollbar-thumb`，`*` 的 `scrollbar-width: thin`），`ScrollArea` 的拇指改用同一个 token（悬停 `--kb-scrollbar-thumb-hover`），两个 token 进颜色主题白名单；删掉设置页的 `.settings-panel` 规则与三处 `[scrollbar-width:thin]`。插件详情的 EJS iframe 是独立文档、全局规则进不去，由 `ImagePluginDescriptionPanel` 在注入的主题样式里写算好的拇指色与 `*{scrollbar-width:thin}`（模板自己的滚动条样式照常覆盖）。要隐藏写 `scrollbar-width: none`，不要再用 `::-webkit-scrollbar`。
+- 删除设置键 `imageClickAction`：前端设置 store / 描述符、设置页一项、`ImageGridCore` 的询问逻辑（`image-dblclick` 事件只带 `{ image }`，Web 埋点 `image_double_open` 不再带 `action`），Rust 的 `SettingKey::ImageClickAction`、`get_image_click_action` / `set_image_click_action` 命令与两个 IPC 变体（按 `cmd` 名字解析，不升协议版本：旧 CLI 发来会收到 Unknown request）。设置迁移 v007（`drop_image_click_action`）把旧 `settings.json` 里的这个键删掉。
 - 收集弹窗合成一个组件 `collect/CollectDialog.vue`（删掉 `CollectLocalDialog` / `CollectNetworkDialog`）：按 `openGroup` 显示「本地」或「网络」，来源的标签、主按钮文字、面板与 props 登记在 `SOURCES` 表里，桌面 `Dialog` 与紧凑档 `AndroidDrawer` 经 `createReusableTemplate` 共用正文与底部按钮；`panel.ts` 新增可选的 `secondary`（左下角次要按钮），`CrawlerTaskForm` 改守这个约定（emit `done`、经 `secondary` 交出「保存为配置」）。
 - 新增任务通用设置组件 `crawler/TaskCommonSettings.vue`（任务设置 + 高级设置，`hide-output-dir` / `hide-max-downloads` / `hide-retry` / `hide-http-headers`，就地编辑调用方的 reactive `TaskSettings`），收集弹窗五个来源与 `AutoConfigDialog` 共用；新建输出画册收进它的 `ensureOutputAlbum()`，删掉三份各写各的新建画册代码、`WpeImportSaveFields.vue` 与插件表单里 6 对草稿 computed。`composables/taskConfig.ts` 新增 `TaskSettings` / `defaultTaskSettings`，`addWpeImportTask` 与文件夹导入改走 `enqueueTask`。
 - dev 探针的 `renderFrame` 新增 `systemFonts`（`apps/wpe-scene/src/dev/probe.ts` → `prepareProbeTexts`），dev 插件的 `renderFrame` 与画面哈希（`scripts/kabegame-dev/scene.ts`、`hash.ts`）把 `wpe_scene_target` 的同一张系统字体表转交过去，探针与宿主读同一组系统字体。以前探针只收 `sceneAssets`、系统字体按 `C:\Windows\Fonts` 拼，Linux / macOS 上用 `systemfont_*` 的文本层在探针里整层不画。

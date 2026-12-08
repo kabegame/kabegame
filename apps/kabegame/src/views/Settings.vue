@@ -110,13 +110,6 @@
               </SettingRow>
               <SettingRow
                 v-if="!IS_ANDROID"
-                :label="$t('settings.imageClickAction')"
-                :description="$t('settings.imageClickActionDesc')"
-              >
-                <SettingRadioControl setting-key="imageClickAction" :options="imageClickActionOptions" />
-              </SettingRow>
-              <SettingRow
-                v-if="!IS_ANDROID"
                 :label="$t('settings.previewSlideshowSpeed')"
                 :description="$t('settings.previewSlideshowSpeedDesc')"
               >
@@ -513,11 +506,6 @@ const { width: rootWidth } = useElementSize(rootRef);
 const navOnTop = computed(() => !isCompact.value && rootWidth.value > 0 && rootWidth.value < NAV_ON_TOP_BELOW);
 const appVersion = computed(() => APP_VERSION ?? "");
 
-const imageClickActionOptions = computed(() => [
-  { label: t("settings.imageClickPreview"), value: "preview" },
-  { label: t("settings.imageClickOpen"), value: "open" },
-  { label: t("settings.imageClickAsk"), value: "unconfigured" },
-]);
 const previewSlideshowSpeedOptions = computed(() => [
   { label: t("settings.previewSlideshowSpeedFast"), value: "fast" },
   { label: t("settings.previewSlideshowSpeedMedium"), value: "medium" },

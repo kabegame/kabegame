@@ -45,7 +45,7 @@ export function imageAnalyticsPayload(images: ImageInfo[]): Record<string, unkno
 export interface ImageAnalytics {
   track(name: string, data?: Record<string, unknown>): void;
   trackAction(command: string, targets: ImageInfo[], data?: Record<string, unknown>): void;
-  trackDoubleOpen(payload: { action: "preview" | "open"; image: ImageInfo }): void;
+  trackDoubleOpen(payload: { image: ImageInfo }): void;
   trackPreviewNavigate(payload: {
     direction: "prev" | "next";
     /** 切换前的图片 id（刚打开时为 null）；预览按 id 定位，不再有下标 */
@@ -70,10 +70,7 @@ export function createImageAnalytics(getContext: () => Record<string, unknown>):
     track,
     trackAction,
     trackDoubleOpen: (payload) => {
-      track("image_double_open", {
-        action: payload.action,
-        ...imageAnalyticsPayload([payload.image]),
-      });
+      track("image_double_open", imageAnalyticsPayload([payload.image]));
     },
     trackPreviewNavigate: (payload) => {
       track("image_preview_navigate", {

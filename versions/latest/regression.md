@@ -947,3 +947,18 @@ FFmpeg 与 Qt 6.6.3（aqtinstall）各自缓存，Plasma 壁纸插件对着 Qt 6
 | --- | --- | --- | --- | --- | --- |
 | [x] | UP1 单测 | macOS | `.claude/skills/test-kabegame/driver.sh kabegame --lib updater::github` | 3 个用例通过：预发布与 draft 被跳过、只剩预发布时没有更新、`prerelease` 字段缺省为 false | 2026-12-08 Claude：编译通过，但 macOS 上主 app crate 的测试二进制在 `target-dev/debug/deps` 里按 `@executable_path/../Frameworks` 找不到 CEF framework 而 abort（既有问题，与本改动无关）；用 `DYLD_FRAMEWORK_PATH=bin/macos/arm64/cef-build` 直接跑那个二进制，3 passed |
 | [ ] | UP2 真实检查更新 | 任意桌面 | 主仓库最新的 Release 之上若有预发布，装比正式版旧的版本后检查更新 | 不出现预发布，只列出正式版 | 未测：主仓库目前没有预发布 |
+
+## 双击图片只预览，删除「图片点击行为」
+
+2026-12-09。双击图片原来会按设置 `imageClickAction` 决定预览还是用系统程序打开，没设过时先弹窗问；紧凑布局的单击也走这个设置。
+现在两处都直接打开应用内预览，系统打开只留右键「仔细欣赏」；设置页的「图片点击行为」、前后端的设置键、Tauri 命令与 IPC 变体一并删除，设置迁移 v007 把旧 `settings.json` 里的键清掉。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | IC1 双击预览 | 桌面 CEF（之前设过「系统默认打开」或「每次询问」的数据目录） | 画廊、画册、任务详情各双击一张图 | 直接打开应用内预览，不弹选择框、不调起系统看图程序 | |
+| [ ] | IC2 紧凑布局单击 | 桌面窄窗口 / Android | 单击一张图；进入选择模式后再快速连点 | 非选择模式单击打开预览；选择模式下只切换勾选，不打开预览 | |
+| [ ] | IC3 右键系统打开 | 桌面 CEF | 图片右键 →「仔细欣赏」 | 用系统默认看图程序打开原文件（WPE 壁纸打开壁纸目录） | |
+| [ ] | IC4 设置页 | 桌面 CEF / Web | 打开设置 → 应用 | 没有「图片点击行为」一项，其余设置正常加载、保存 | |
+| [ ] | IC5 设置迁移 v007 | 桌面 | 用 4.7.0 的 `settings.json`（`schemaVersion` 6、带 `imageClickAction`）启动 | 正常启动；文件里 `imageClickAction` 没了、`schemaVersion` 为 7，旁边多一份 `settings.json.bak-v6`；其它设置值不变 | |
+| [ ] | IC6 Web 双击 | Web | 双击图片 | 打开预览；umami 的 `image_double_open` 事件照常上报（不再带 `action`） | |
+| [x] | IC7 迁移单测 | 任意 | `settings::migrations` 单测 | v007 删键、缺键不动、幂等、非对象忽略；v0 → 最新一路迁移后没有 `imageClickAction` | |

@@ -822,8 +822,6 @@ pub(crate) fn configure_app(
             set_download_interval_ms,
             get_network_retry_count,
             set_network_retry_count,
-            get_image_click_action,
-            set_image_click_action,
             get_gallery_image_aspect_ratio,
             set_gallery_image_aspect_ratio,
             get_gallery_image_object_position,
