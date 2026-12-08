@@ -6,6 +6,9 @@
 )]
 
 fn main() {
+    // Linux 桌面的代理设置写进环境变量；要在起任何线程、建任何 HTTP 客户端之前。
+    kabegame_core::crawler::proxy::export_desktop_proxy_env();
+
     #[cfg(all(feature = "standard", not(target_os = "android"),))]
     {
         // 单例检测：若已有实例在运行则转发请求并退出（必须在 init_shortcut 之前，避免第二实例注册快捷键失败导致 panic）

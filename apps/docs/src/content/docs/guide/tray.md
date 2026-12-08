@@ -93,12 +93,22 @@ Kabegame 在桌面端启动后会在系统托盘放置一个图标。关掉主�
 
 要真正退出应用，请用托盘菜单里的「退出」；macOS 上也可以按 `Cmd+Q`。
 
+### 桌面没有托盘时
+
+有的 Linux 桌面没有托盘（比如没装 AppIndicator 扩展的原版 GNOME），这时 Kabegame 不放托盘图标，窗口隐藏了也就没有地方可以退出。所以在这类桌面上点「×」会先问你：
+
+- **退出**：退出 Kabegame。壁纸轮播会停止，Kabegame 渲染的壁纸也会消失。
+- **在后台运行**：和有托盘时一样隐藏窗口，壁纸照常工作。之后从应用列表再打开 Kabegame，就会回到这个窗口。
+- 关掉这个提示（`Esc`）：什么都不做，窗口留着。
+
+启动页还没加载完时点「×」会直接退出。
+
 :::note
 macOS 上主窗口全屏时被隐藏，会先退出全屏再隐藏；再次打开时窗口是非全屏的。
 :::
 
 :::note
-关窗后找不到主窗口时，Windows / macOS 上左键点击托盘图标即可，Linux 上从托盘菜单选「显示窗口」。
+关窗后找不到主窗口时，Windows / macOS 上左键点击托盘图标即可，Linux 上从托盘菜单选「显示窗口」。没有托盘的桌面上，从应用列表再打开 Kabegame 即可。
 :::
 
 ---
@@ -122,11 +132,11 @@ macOS 上主窗口全屏时被隐藏，会先退出全屏再隐藏；再次打�
 | 左键打开主窗口 | ✅ | ✅ | ❌ 由桌面决定 | — |
 | 右键菜单（含壁纸项） | ✅ | ✅ | ✅ | — |
 | 逐屏独立下按屏调整 | — | ✅ | — | — |
-| 关闭主窗口转为隐藏 | ✅ | ✅ | ✅ | — |
+| 关闭主窗口转为隐藏 | ✅ | ✅ | ✅（没有托盘时先询问） | — |
 
 ### Linux：AppIndicator / StatusNotifierItem
 
-Linux 下的托盘依赖 **Ayatana AppIndicator**（StatusNotifierItem 协议）。如果桌面环境不支持 SNI，**托盘图标不会出现**，当前版本也没有其它替代入口。
+Linux 下的托盘依赖 **Ayatana AppIndicator**（StatusNotifierItem 协议）。Kabegame 启动时会检查桌面有没有托盘（有没有 StatusNotifierItem 的登记服务；X11 会话下也认老式的 XEmbed 托盘，比如 i3bar、tint2），**没有就不放托盘图标**，关闭主窗口时改为询问是否退出（见上文「桌面没有托盘时」）。启动之后才启用托盘的（比如刚启用了 AppIndicator 扩展），托盘图标会自动出现，不用重启 Kabegame。
 
 - 通过 deb 包或 AUR 安装时，会自动装上所需的 AppIndicator 库（Debian / Ubuntu 上是 `libayatana-appindicator3-1`）
 - **GNOME** 需要启用「AppIndicator and KStatusNotifierItem Support」扩展才会显示图标（Ubuntu 自带同类扩展并默认开启）

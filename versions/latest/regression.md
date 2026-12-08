@@ -1,5 +1,25 @@
 # v4.7.1 regression
 
+## Linux 跟随桌面的代理设置
+
+2026-12-08。Ubuntu 22.04 虚拟机里在 GNOME「设置 → 网络 → 代理」填了手动代理，从菜单启动的 Kabegame 仍然直连，「网络 → Steam」的登录二维码要等很久。
+原因：Rust 侧 `crawler::proxy::get_proxy_config` 只认环境变量与 Windows 注册表，Steam 登录（`wpe/steam/auth.rs`）、CDN、steam-vent 取服务器列表等用 reqwest 缺省客户端的地方
+在 Linux 上也只认环境变量（Windows 读注册表、macOS 读系统配置是 reqwest 自带的），而从桌面菜单启动的程序没有 `*_proxy` 变量。
+修复：`crawler::proxy::export_desktop_proxy_env` 在主程序与 CLI 的 `main()` 最开头执行，进程里没有任何代理变量、又在图形会话里时，按桌面读手动代理
+（KDE 读 `~/.config/kioslaverc` 的 `ProxyType=1`，其余桌面经 `gsettings list-recursively org.gnome.system.proxy` 读 `mode='manual'`，`use-same-proxy` 照 Chromium），
+写进 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`（大小写各一份；`NO_PROXY` 总含本机地址，`*.x` 换成 `.x`），这样进程里所有 reqwest 客户端与子进程都走它；
+PAC / 自动检测、SOCKS、KDE 的「反转例外」不支持，启动时读一次。补上时主程序启动日志有一行「按桌面的代理设置走代理」。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | PX1 单测 | Linux | `driver.sh kabegame-core --lib crawler::proxy` | 7 个用例通过：GNOME 手动 / 非手动 / `use-same-proxy` / 直连列表，KDE 手动 / 其它模式与反转例外 / 键修饰与 IPv6 | 2026-12-08 Claude：7 passed；样例取自 Ubuntu 22.04 的 `gsettings` 实际输出与宿主 KDE 的 `kioslaverc` |
+| [x] | PX2 编译 | Linux | `deno task check -c kabegame`；CLI 经测试驱动编译 | 无错误，`proxy.rs` 无警告 | 2026-12-08 Claude：通过。`deno task check -c kabegame-cli` 会去不存在的 `apps/kabegame-cli` 跑 vue-tsc 而失败，与本改动无关 |
+| [ ] | PX3 GNOME 手动代理 | Ubuntu 22.04 虚拟机，GNOME 设手动代理 `192.168.122.1:7890`，新包 | 从应用菜单启动；「开始收集 → 网络 → Steam」点扫码登录；看「查看日志」 | 二维码很快出来；日志有「按桌面的代理设置走代理（GNOME：http http://192.168.122.1:7890，https …）」 | 旧包对照：带上 `HTTP_PROXY` / `HTTPS_PROXY` 从终端启动应同样快 |
+| [ ] | PX4 KDE 手动代理 | KDE Plasma，「系统设置 → 网络 → 代理」手动 | 从菜单启动，刷新插件商店 | 日志有「（KDE：…）」，商店走代理 | |
+| [ ] | PX5 环境变量优先 | 任一 Linux 桌面，设了桌面代理 | 终端里 `HTTP_PROXY=http://另一个代理 kabegame` 启动 | 用环境变量里的代理，日志里没有「按桌面的代理设置」那一行 | |
+| [ ] | PX6 不支持的模式 | GNOME 代理选「自动」或 KDE 选 PAC | 从菜单启动 | 不补变量、照旧直连，没有报错 | |
+| [ ] | PX7 本机地址不走代理 | 桌面设了手动代理 | dev 下看 debug ingest、应用 Web 服务器 / MCP 是否正常 | 访问 localhost / 127.0.0.1 的请求不经代理 | `NO_PROXY` 总含 `localhost,127.0.0.1,::1` |
+
 ## 选完过滤后提示不再自己弹出
 
 2026-12-08。过滤 / 排序 chip 选完一项后，chip 下面冒出它的悬停提示（如「按媒体 · 仅视频 / mp4」），鼠标并不在 chip 上。原因：`KbFilterDropdown`
@@ -48,6 +68,27 @@ GitHub 是 28 px 的幽灵按钮（`app-no-drag`、右边距 8 px），页面自
 | [x] | CW6 按其它颜色排序后再打开 | macOS dev，画廊 | 取色器里输入 `#123456` 点「按这个颜色排序」，再打开排序下拉；再点「其它颜色」 | 「颜色」一行与取色面板都已展开，取色器停在 `#123456`；点「其它颜色」收起取色面板，下拉宽度不变 | 2026-12-08 Claude：路径 `by-any-color_0x123456`，重开后取色面板开着、十六进制框是 `#123456`；收起后仍是 200 px。用户自己用的 `#686994` 同样打开即展开到取色器 |
 | [ ] | CW4 紧凑布局 | Android 或 Web 窄屏 | 画廊点排序 chip（对话框），展开「颜色」、打开取色器；再按颜色排序后重新打开 | 色桶面板 260 px 宽、靠左、一行 6 个 38×28；按颜色排序后重开对话框直接展开 | |
 | [ ] | CW7 Windows 滚动条 | Windows（占位滚动条） | 按其它颜色排序后打开排序下拉（取色器展开、列表出现滚动条） | 下拉不变宽；内宽少一条滚动条时色块退成一行 3 个属预期 | 未测；macOS 是覆盖式滚动条，仍一行 4 个 |
+
+## 没有托盘的桌面：不建托盘，关闭主窗口时问要不要退出
+
+2026-12-08。起因：fedora-test（原版 GNOME，没装 AppIndicator 扩展）上托盘对象发布到了会话总线，但没有显示托盘的服务，关掉主窗口后
+没有任何地方能退出 Kabegame。现在启动一开始（`init_pre`）检测托盘环境（`tray::detect_tray_host`：Windows / macOS 恒有；Linux 看会话总线上
+`org.kde.StatusNotifierWatcher` 有没有主人，X11 会话再看 XEmbed 的 `_NET_SYSTEM_TRAY_S<屏>` 选区，在普通线程里查、最多等 2 s），有才在
+`init_post` 建托盘（`setup_tray_if_available`，没建成也算没有）；Linux 上没有时起线程等登记服务出现，出现了回主线程建托盘并发
+`tray-available-change`。关闭主窗口按 `tray::main_window_close_action`：有托盘隐藏；没有托盘且主界面起来了，发 `main-window-close-requested`，
+主窗口的 `services/mainWindowClose.ts` 弹对话框（退出 → `exit_app`；在后台运行 → `hide_main_window_to_background`；Esc / × 什么都不做）；
+还在启动页就直接退出。前端 `stores/app.ts` 的 `trayAvailable` 读 `get_tray_available`、随事件更新。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | NT1 编译与单测 | Linux | `check-kabegame`；`test-kabegame kabegame tray::`；vitest 全量 | 0 error；关闭去向的组合判断、对话框三种选择与「开着时不弹第二个」用例通过 | 2026-12-08 Claude：cargo / vue-tsc 0 error；Rust 1 passed；vitest 130 个文件 1318 passed |
+| [ ] | NT2 有托盘照旧 | KDE / Windows / macOS | 启动后点主窗口的 ×、Alt+F4 | 托盘图标在；窗口只隐藏，不弹询问；`get_tray_available` 为 true | |
+| [ ] | NT3 原版 GNOME 不建托盘 | fedora-test（GNOME，未装 AppIndicator 扩展） | 启动 Kabegame，看日志与会话总线 | 日志有「这台桌面没有托盘」；会话总线上没有 `/org/ayatana/NotificationItem` 对象 | |
+| [ ] | NT4 询问的三种选择 | 同上 | 点 ×，分别选「退出」「在后台运行」、按 Esc | 退出：进程结束；后台：窗口隐藏、壁纸照常；Esc：对话框关掉、窗口留着 | |
+| [ ] | NT5 后台运行后找回窗口 | 同上 | 选「在后台运行」后从应用列表再打开 Kabegame | 回到原来的窗口，不起第二个实例 | |
+| [ ] | NT6 启动页阶段关闭 | 同上 | 启动页还在加载时点 × | 直接退出，不卡在看不见的状态 | |
+| [ ] | NT7 运行中启用托盘 | GNOME，AppIndicator 扩展已安装但未启用 | Kabegame 运行中在「扩展」里启用它 | 托盘图标出现（日志「托盘登记服务出现了」）；之后点 × 只隐藏、不再询问 | |
+| [ ] | NT8 只有 XEmbed 托盘的面板 | X11 会话 + i3bar 或 tint2 | 启动 Kabegame | 托盘图标照旧显示（XEmbed 托盘算有托盘），点 × 只隐藏 | |
 
 ## 壁纸静音（托盘与设置页）
 

@@ -5,5 +5,9 @@
   "close": "關閉",
   "copyViewPath": "複製完整路徑",
   "viewPathCopied": "已複製",
-  "github": "在 GitHub 上查看"
+  "github": "在 GitHub 上查看",
+  "noTrayCloseTitle": "沒有偵測到系統匣",
+  "noTrayCloseMessage": "這個桌面沒有系統匣圖示，視窗關掉後就找不到結束 Kabegame 的地方了。要結束 Kabegame 嗎？\n\n· 結束：桌布輪播會停止，Kabegame 繪製的桌布也會消失。\n· 在背景執行：桌布照常運作，從應用程式清單再開啟 Kabegame 就能回到這個視窗。",
+  "noTrayQuit": "結束",
+  "noTrayBackground": "在背景執行"
 }

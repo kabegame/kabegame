@@ -5,5 +5,9 @@
   "close": "閉じる",
   "copyViewPath": "パス全体をコピー",
   "viewPathCopied": "コピーしました",
-  "github": "GitHub で見る"
+  "github": "GitHub で見る",
+  "noTrayCloseTitle": "システムトレイが見つかりません",
+  "noTrayCloseMessage": "このデスクトップにはシステムトレイがないため、ウィンドウを閉じると Kabegame を終了する場所がなくなります。Kabegame を終了しますか？\n\n・終了：壁紙のローテーションが止まり、Kabegame が描画している壁紙も消えます。\n・バックグラウンドで実行：壁紙はそのまま動き続けます。アプリ一覧から Kabegame をもう一度開くと、このウィンドウに戻れます。",
+  "noTrayQuit": "終了",
+  "noTrayBackground": "バックグラウンドで実行"
 }

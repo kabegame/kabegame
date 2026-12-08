@@ -472,11 +472,16 @@ fn eval_liquid_cond(cond: &str, vars: &HashMap<String, String>) -> Result<bool, 
 
 #[tokio::main]
 async fn main() {
+    // Linux 桌面的代理设置写进环境变量；运行时的工作线程此时还都空闲，没有别的线程在读环境变量。
+    kabegame_core::crawler::proxy::export_desktop_proxy_env();
     // core 的日志打到 stderr；CLI 面向用户的输出仍走 stdout。
     kabegame_core::logging::init(kabegame_core::logging::LoggingOptions {
         console: true,
         extra: None,
     });
+    if let Some(note) = kabegame_core::crawler::proxy::desktop_proxy_note() {
+        tracing::debug!("没有代理环境变量，按桌面的代理设置走代理（{note}）");
+    }
     let Cli { via, command } = Cli::parse();
 
     let res = match command {

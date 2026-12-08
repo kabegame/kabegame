@@ -328,10 +328,11 @@ pub fn init_wallpaper_controller(app_handle: &AppHandle<crate::AppRuntime>) {
     // 由 `cleanup()` 在离开时销毁。下面的 `WallpaperController::init()` 只会
     // 初始化当前活动后端。
 
-    // 创建系统托盘（使用 Tauri 2.0 内置 API）
+    // 创建系统托盘（使用 Tauri 2.0 内置 API）：桌面有地方显示托盘才建（`init_pre` 里检测过），
+    // Linux 上没有时等托盘登记服务出现再建
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        crate::tray::setup_tray(app_handle.clone());
+        crate::tray::setup_tray_if_available(app_handle.clone());
     }
 
     tauri::async_runtime::spawn(async move {

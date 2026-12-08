@@ -14,7 +14,7 @@ use tauri::{
         Submenu,
     },
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, Runtime,
+    AppHandle, Emitter, Manager, Runtime,
 };
 
 use crate::startup;
@@ -32,6 +32,106 @@ type DefaultDirectRateLimiter = RateLimiter<
 >;
 
 const TRAY_ID: &str = "main";
+
+/// 托盘从无到有、或建托盘失败时发给前端的事件：`{ available }`（前端 `stores/app.ts` 的 `trayAvailable`）
+pub const TRAY_AVAILABLE_CHANGE_EVENT: &str = "tray-available-change";
+/// 没有托盘时主窗口被关闭（关闭按钮、Alt+F4），发给主窗口页面：由页面问要不要退出（`services/mainWindowClose.ts`）
+pub const MAIN_WINDOW_CLOSE_REQUESTED_EVENT: &str = "main-window-close-requested";
+
+/// 这台桌面上托盘有没有地方显示，有才建托盘。
+///
+/// Windows / macOS 恒有（通知区 / 菜单栏）。Linux 要桌面提供：StatusNotifierItem 的登记服务
+/// （`org.kde.StatusNotifierWatcher`：KDE、XFCE、Cinnamon、装了 AppIndicator 扩展的 GNOME），或者 X11 会话里的 XEmbed 托盘
+/// （i3bar、tint2 这类只认老协议的面板，libayatana 没找到登记服务时退回它）。原版 GNOME 两样都没有：建了托盘也没人显示，
+/// 关闭主窗口后就找不到退出的地方，所以不建，关闭时改由前端问要不要退出。
+///
+/// 启动一开始（[`detect_tray_host`]）就定下来，托盘本身到 `init_post` 才建：启动页阶段关闭主窗口也按它判断。
+/// 之后托盘服务出现了（Linux，[`linux_host::watch_for_host`]）或者托盘没建成，跟着改并发 [`TRAY_AVAILABLE_CHANGE_EVENT`]。
+static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
+
+/// 托盘有没有地方显示（见 [`TRAY_AVAILABLE`]）
+pub fn tray_available() -> bool {
+    TRAY_AVAILABLE.load(Ordering::Acquire)
+}
+
+fn set_tray_available<R: Runtime>(app: &AppHandle<R>, available: bool) {
+    if TRAY_AVAILABLE.swap(available, Ordering::AcqRel) != available {
+        if let Err(e) = app.emit(
+            TRAY_AVAILABLE_CHANGE_EVENT,
+            serde_json::json!({ "available": available }),
+        ) {
+            tracing::warn!("发送托盘可用性变化失败: {}", e);
+        }
+    }
+}
+
+/// 启动一开始（`init_pre`，主线程）调一次：桌面有没有地方显示托盘。
+/// 在一条普通线程里查（zbus 的阻塞接口不能在带 tokio 运行时的线程上用），最多等 2 s，超时按没有处理
+/// （Linux 上随后盯着登记服务，出现了再建）。
+pub fn detect_tray_host() {
+    #[cfg(target_os = "linux")]
+    let available = {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("tray-host-detect".into())
+            .spawn(move || {
+                let _ = sender.send(linux_host::present());
+            });
+        match spawned {
+            Ok(_) => receiver
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap_or_else(|_| {
+                    tracing::warn!("检测托盘环境超时，先按没有托盘处理");
+                    false
+                }),
+            Err(e) => {
+                tracing::warn!("起不来检测托盘环境的线程: {}", e);
+                false
+            }
+        }
+    };
+    #[cfg(not(target_os = "linux"))]
+    let available = true;
+    TRAY_AVAILABLE.store(available, Ordering::Release);
+    if !available {
+        tracing::info!("这台桌面没有托盘（没有 StatusNotifier 登记服务，也没有 XEmbed 托盘），不建托盘；关闭主窗口时问要不要退出");
+    }
+}
+
+/// `init_post`（主线程）调：有托盘环境才建托盘，没建成就改成没有托盘。
+/// Linux 上没有托盘环境时盯着登记服务，它后来出现（启用了 AppIndicator 扩展、面板比开机自启的 Kabegame 起得晚）再建。
+pub fn setup_tray_if_available<R: Runtime>(app: AppHandle<R>) {
+    if tray_available() {
+        if !setup_tray(app.clone()) {
+            set_tray_available(&app, false);
+        }
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    linux_host::watch_for_host(app);
+}
+
+/// 主窗口要关闭（关闭按钮、Alt+F4、红绿灯）时做什么
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MainWindowClose {
+    /// 有托盘：只隐藏，应用留在后台，从托盘找回、退出
+    Hide,
+    /// 没有托盘、主界面已经起来：交给页面问要不要退出（发 [`MAIN_WINDOW_CLOSE_REQUESTED_EVENT`]）
+    Ask,
+    /// 没有托盘、还在启动页：主界面还没起来、问不了，直接退出
+    Exit,
+}
+
+/// 主窗口关闭时的去向：有托盘才隐藏；没有托盘时主界面起来了就问，还在启动页就退出
+pub fn main_window_close_action(tray_available: bool, startup_ready: bool) -> MainWindowClose {
+    if tray_available {
+        MainWindowClose::Hide
+    } else if startup_ready {
+        MainWindowClose::Ask
+    } else {
+        MainWindowClose::Exit
+    }
+}
 const TRAY_CLICK_DEBOUNCE_MS: u64 = 500; // 500ms 防抖
 
 /// 托盘菜单里会引起壁纸段变化的设置键（`setting-change` 里带到任一个就重排壁纸段）。
@@ -530,11 +630,11 @@ fn update_tray_menu_on_main_thread<R: Runtime>(app: &AppHandle<R>) -> Result<(),
     Ok(())
 }
 
-/// 初始化系统托盘
+/// 初始化系统托盘，返回建没建成（菜单也设上了才算：没有菜单的托盘退不出去）。只由 [`setup_tray_if_available`] 调。
 ///
 /// Linux 的 tray-icon/AppIndicator 后端会触碰 GTK 对象，必须和 Tauri/WebKitGTK
 /// 在同一个 GUI 线程初始化；放到后台线程会导致稍后的 WebView 弹层创建时崩溃。
-pub fn setup_tray<R: Runtime>(app: AppHandle<R>) {
+fn setup_tray<R: Runtime>(app: AppHandle<R>) -> bool {
     // 创建防抖限流器
     let limiter = RateLimiter::direct(
         Quota::with_period(Duration::from_millis(TRAY_CLICK_DEBOUNCE_MS))
@@ -546,7 +646,7 @@ pub fn setup_tray<R: Runtime>(app: AppHandle<R>) {
         Ok(m) => m,
         Err(e) => {
             tracing::warn!("{}", e);
-            return;
+            return false;
         }
     };
 
@@ -560,7 +660,7 @@ pub fn setup_tray<R: Runtime>(app: AppHandle<R>) {
             Ok(img) => img,
             Err(e) => {
                 tracing::warn!("加载托盘图标失败: {}", e);
-                return;
+                return false;
             }
         }
     };
@@ -569,7 +669,7 @@ pub fn setup_tray<R: Runtime>(app: AppHandle<R>) {
         Some(icon) => icon.clone(),
         None => {
             tracing::warn!("无法获取默认图标");
-            return;
+            return false;
         }
     };
 
@@ -590,13 +690,14 @@ pub fn setup_tray<R: Runtime>(app: AppHandle<R>) {
         Ok(tray) => tray,
         Err(e) => {
             tracing::warn!("创建系统托盘失败: {}", e);
-            return;
+            return false;
         }
     };
 
     // 设置菜单（只在右键时显示）
     if let Err(e) = tray.set_menu(Some(menu)) {
         tracing::warn!("设置托盘菜单失败: {}", e);
+        return false;
     }
 
     // 处理托盘图标事件（带防抖）
@@ -608,6 +709,131 @@ pub fn setup_tray<R: Runtime>(app: AppHandle<R>) {
     tray.on_menu_event(move |_tray, event| {
         handle_menu_event(&handle_clone1, event);
     });
+    true
+}
+
+/// Linux 的托盘环境：StatusNotifierItem 的登记服务与 X11 的 XEmbed 托盘
+#[cfg(target_os = "linux")]
+mod linux_host {
+    use super::{set_tray_available, setup_tray, tray_available};
+    use std::time::Duration;
+    use tauri::{AppHandle, Runtime};
+    use zbus::names::BusName;
+
+    /// StatusNotifierItem 的登记服务：KDE 的 kded、XFCE / Cinnamon 的面板、GNOME 的 AppIndicator 扩展都提供它，
+    /// libayatana 建的托盘图标经它交给面板显示
+    const SNI_WATCHER: &str = "org.kde.StatusNotifierWatcher";
+
+    /// 有没有地方显示托盘：登记服务在，或者 X11 会话里有 XEmbed 托盘
+    pub(super) fn present() -> bool {
+        sni_watcher_present() || xembed_tray_present()
+    }
+
+    fn sni_watcher_present() -> bool {
+        let query = || -> zbus::Result<bool> {
+            let connection = zbus::blocking::Connection::session()?;
+            let proxy = zbus::blocking::fdo::DBusProxy::new(&connection)?;
+            Ok(proxy.name_has_owner(BusName::try_from(SNI_WATCHER)?)?)
+        };
+        query().unwrap_or_else(|e| {
+            tracing::warn!("查不了会话总线上的托盘登记服务: {}", e);
+            false
+        })
+    }
+
+    /// X11 会话里有没有 XEmbed 托盘（`_NET_SYSTEM_TRAY_S<屏>` 选区有主人）。libayatana 没找到登记服务时退回 GtkStatusIcon，
+    /// 走的就是它。GTK 走 Wayland 时（`GDK_BACKEND` 由 runtime 按会话定好）退回的图标显示不出来，不用查。
+    fn xembed_tray_present() -> bool {
+        if std::env::var("GDK_BACKEND").ok().as_deref() != Some("x11") {
+            return false;
+        }
+        let Ok(xlib) = x11_dl::xlib::Xlib::open() else {
+            return false;
+        };
+        // SAFETY: 都是 Xlib 的普通调用：display 判空后才用、用完关掉；原子名是以 NUL 结尾的 C 字符串
+        unsafe {
+            let display = (xlib.XOpenDisplay)(std::ptr::null());
+            if display.is_null() {
+                return false;
+            }
+            let screen = (xlib.XDefaultScreen)(display);
+            let owner = match std::ffi::CString::new(format!("_NET_SYSTEM_TRAY_S{screen}")) {
+                Ok(name) => {
+                    // only_if_exists：这个原子都没有，就没人占过这个选区
+                    let atom = (xlib.XInternAtom)(display, name.as_ptr(), x11_dl::xlib::True);
+                    if atom == 0 {
+                        0
+                    } else {
+                        (xlib.XGetSelectionOwner)(display, atom)
+                    }
+                }
+                Err(_) => 0,
+            };
+            (xlib.XCloseDisplay)(display);
+            owner != 0
+        }
+    }
+
+    /// 启动时没有托盘环境：起一条线程等登记服务出现，出现了回主线程建托盘并通知前端，之后线程退出。
+    /// 后来才出现的 XEmbed 托盘不管（那种面板一般比应用先起来）。
+    pub(super) fn watch_for_host<R: Runtime>(app: AppHandle<R>) {
+        let spawned = std::thread::Builder::new()
+            .name("tray-host-watch".into())
+            .spawn(move || {
+                while let Err(e) = wait_for_watcher() {
+                    tracing::debug!("等托盘登记服务失败，10 s 后重试: {}", e);
+                    std::thread::sleep(Duration::from_secs(10));
+                }
+                tracing::info!("托盘登记服务出现了，建托盘");
+                let runner = app.clone();
+                if let Err(e) = runner.run_on_main_thread(move || {
+                    if !tray_available() && setup_tray(app.clone()) {
+                        set_tray_available(&app, true);
+                    }
+                }) {
+                    tracing::warn!("调度建托盘失败: {}", e);
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("起不来等托盘登记服务的线程: {}", e);
+        }
+    }
+
+    /// 阻塞到登记服务有主人为止。先订阅再查一次：订阅之前就出现了的不会漏
+    fn wait_for_watcher() -> zbus::Result<()> {
+        // 单独一条连接：信号迭代器一直阻塞着收消息
+        let connection = zbus::blocking::Connection::session()?;
+        let proxy = zbus::blocking::fdo::DBusProxy::new(&connection)?;
+        let changes = proxy.receive_name_owner_changed_with_args(&[(0, SNI_WATCHER)])?;
+        if proxy.name_has_owner(BusName::try_from(SNI_WATCHER)?)? {
+            return Ok(());
+        }
+        for signal in changes {
+            let Ok(args) = signal.args() else { continue };
+            if args.new_owner().is_some() {
+                return Ok(());
+            }
+        }
+        Err(zbus::Error::Failure("会话总线的信号流断了".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_the_main_window_hides_only_with_a_tray() {
+        // 有托盘：不管启动完没完都只隐藏（启动页阶段托盘还没建，但马上会有）
+        assert_eq!(main_window_close_action(true, true), MainWindowClose::Hide);
+        assert_eq!(main_window_close_action(true, false), MainWindowClose::Hide);
+        // 没有托盘：主界面起来了就问，还在启动页就直接退出
+        assert_eq!(main_window_close_action(false, true), MainWindowClose::Ask);
+        assert_eq!(
+            main_window_close_action(false, false),
+            MainWindowClose::Exit
+        );
+    }
 }
 
 /// 托盘里改壁纸设置的动作

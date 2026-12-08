@@ -203,6 +203,7 @@ import * as updaterService from "@/services/updater";
 import * as organizeService from "@/services/organize";
 import * as hiddenCleanupService from "@/services/hiddenCleanup";
 import * as userMessageService from "@/services/userMessages";
+import * as mainWindowCloseService from "@/services/mainWindowClose";
 import * as folderSyncService from "@/services/folderSync";
 import * as metadataMigrationService from "@/services/metadataMigration";
 import * as backfillService from "@/services/backfill";
@@ -676,6 +677,8 @@ onMounted(async () => {
   await Promise.all([
     // 后端给用户的提示（`user-message`），经看板娘显示
     userMessageService.init(),
+    // 没有托盘时关闭主窗口：问要不要退出（后端只在没有托盘时发）
+    mainWindowCloseService.init(),
     organizeService.init(),
     hiddenCleanupService.init(),
     folderSyncService.init(),
@@ -707,6 +710,7 @@ onUnmounted(() => {
   organizeService.dispose();
   hiddenCleanupService.dispose();
   userMessageService.dispose();
+  mainWindowCloseService.dispose();
   folderSyncService.dispose();
   metadataMigrationService.dispose();
   backfillService.dispose();

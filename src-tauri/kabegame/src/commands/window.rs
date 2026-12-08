@@ -1,8 +1,9 @@
 // 窗口管理相关命令
 
-/// 隐藏主窗口。关闭按钮（`CloseRequested`）与托盘「隐藏窗口」共用同一条路径：
-/// 本应用常驻后台，关闭窗口一律只隐藏、保活在托盘，不提供「关闭即退出」的分支。
-/// 退出只走托盘菜单「退出」/ macOS Cmd+Q / `exit_app`。
+/// 隐藏主窗口。关闭按钮（`CloseRequested`，有托盘时）、托盘「隐藏窗口」与没有托盘时选「在后台运行」
+/// （[`hide_main_window_to_background`]）共用同一条路径：应用常驻后台，壁纸照常工作。
+/// 有托盘时退出走托盘菜单「退出」/ macOS Cmd+Q / `exit_app`；没有托盘时关闭主窗口由页面问要不要退出
+/// （见 `tray::main_window_close_action`）。
 #[cfg(not(target_os = "android"))]
 pub(crate) fn hide_main_window<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     use tauri::Manager;
@@ -18,6 +19,31 @@ pub(crate) fn hide_main_window<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> R
     crate::tray::sync_window_item(&app, Some(false));
 
     Ok(())
+}
+
+/// 这台桌面有没有地方显示托盘（`tray::tray_available`）：前端 `stores/app.ts` 启动时读一次，之后随
+/// `tray-available-change` 更新。Android 没有托盘。
+#[tauri::command]
+pub fn get_tray_available() -> bool {
+    #[cfg(all(not(feature = "web"), not(mobile)))]
+    return crate::tray::tray_available();
+    #[cfg(any(feature = "web", mobile))]
+    false
+}
+
+/// 没有托盘时关闭主窗口，页面问要不要退出、用户选了「在后台运行」：隐藏主窗口，壁纸照常工作，
+/// 从应用列表再打开 Kabegame 就回到窗口（第二个实例经 IPC 叫出已有的窗口）。
+#[tauri::command]
+pub fn hide_main_window_to_background<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    return hide_main_window(app);
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        Err("Android 没有可以隐藏到后台的主窗口".to_string())
+    }
 }
 
 /// 修复壁纸窗口 Z-order（供前端在最小化等事件时调用）：池里每个现存的壁纸窗口都重新挂一次桌面层属性，

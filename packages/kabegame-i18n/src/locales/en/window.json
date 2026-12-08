@@ -5,5 +5,9 @@
   "close": "Close",
   "copyViewPath": "Copy full path",
   "viewPathCopied": "Copied",
-  "github": "View on GitHub"
+  "github": "View on GitHub",
+  "noTrayCloseTitle": "No system tray detected",
+  "noTrayCloseMessage": "This desktop has no system tray, so once this window is closed there is nowhere left to quit Kabegame from. Quit Kabegame?\n\n· Quit: wallpaper rotation stops, and wallpapers rendered by Kabegame disappear.\n· Run in background: wallpapers keep working; open Kabegame again from your app menu to bring this window back.",
+  "noTrayQuit": "Quit",
+  "noTrayBackground": "Run in background"
 }

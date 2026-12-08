@@ -123,6 +123,9 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"], option
 wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
 # 插件模式里经 KWin 的 D-Bus 查主窗口在屏上的位置（wallpaper/manager/plasma/kwin_window.rs），与 tauri-plugin-sysmedia / opener 用的是同一份
 zbus = { version = "5.9", optional = true }
+# 托盘环境检测（tray.rs 的 `linux_host`）：X11 会话里有没有 XEmbed 托盘（`_NET_SYSTEM_TRAY_S<屏>` 的选区主人）。
+# 运行时 dlopen libX11，不加链接依赖；lockfile 里本来就有（经 tray-icon / gtk 间接引入）
+x11-dl = { version = "2.21", optional = true }
 # 网页壁纸 / 场景音频频谱的两份 FFT（同 Windows 段的说明），由 wpe feature 开启；样本来自 PipeWire 的输出设备监听
 # （wpe_media/audio/sink_monitor.rs，同样用上面的 pipewire，wpe feature 也开启它）
 realfft = { version = "3.4", optional = true }
@@ -266,6 +269,7 @@ standard = [
     "dep:wayland-protocols",
     "dep:wayland-protocols-wlr",
     "dep:zbus",
+    "dep:x11-dl",
     "dep:tauri-plugin-clipboard-manager",
     "dep:tauri-plugin-dialog",
     "dep:tauri-plugin-global-shortcut",
