@@ -4,8 +4,8 @@
 
 2026-12-09。`.github/workflows/release.yml` 加第三个 job（`windows-2025`）。与另两个的差别集中在三处：一是 checkout 之前必须
 `git config --global core.autocrlf false`（Windows 上 git 默认 `true`，整棵树检出成 CRLF 之后 `deno task patch` 一个都打不上）；
-二是 Windows 的 FFmpeg 要在 MSYS2/MinGW 里编 libav* DLL、再用 `gendef` + MSVC `lib.exe` 出导入库，所以既要
-`msys2/setup-msys2`（复用 runner 预装的 `C:\msys64`，`MSYSTEM=MINGW64` —— 本机产出的 DLL 链的就是 msvcrt 这一套）又要
+二是 Windows 的 FFmpeg 要在 MSYS2 里编 libav* DLL、再用 `gendef` + MSVC `lib.exe` 出导入库，所以既要
+`msys2/setup-msys2`（复用 runner 预装的 `C:\msys64`，`MSYSTEM=UCRT64`）又要
 `ilammy/msvc-dev-cmd`（`lib.exe` 是 `findWindowsProgram` 按 PATH 找的）；三是 `build:wpefont` 要带 wasm32 目标的 clang 与它调得起的
 `wasm-ld`，VS 自带的 LLVM 只有 clang-cl / lld-link，所以 choco 装官方 LLVM 并用 `WPEFONT_CLANG` 直接点名、不动 PATH 顺序。
 取 CEF 顺带给 `--prebuilt` 加了 zip 回退（`PREBUILT_FORMATS` 按本机有什么工具挑格式），免得为它在 Windows 上再装一个 zstd。
@@ -19,6 +19,9 @@
 | [ ] | WC4 安装包可用 | Windows 真机 | 装 artifact 里的 setup.exe 并启动 | 能起来、能看图、视频能播（libav* DLL 与 CEF 运行时都在安装根） | |
 | [ ] | WC5 FFmpeg 缓存命中 | GitHub Actions | 同一提交再打一个 ci-test 标签 | 第二次的 `Build FFmpeg` 被跳过（缓存命中） | |
 | [ ] | WC6 MSYS2 装包稳定 | GitHub Actions | 看 `Install MSYS2 MinGW toolchain` 这一步 | 六个包都装上（`update: false` 时 pacman 数据库仍够新） | 装不上就把 `update` 打开 |
+| [x] | WC7 UCRT64 的 FFmpeg 产物 | Windows 本机 | `MSYS2_ROOT=… MSYSTEM=UCRT64` + vcvars64 跑 `deno task build:ffmpeg` | 6 个 DLL 与 6 个导入库齐全、名字版本号与 MINGW64 版相同，x264 静态嵌入 | 2026-12-09 Claude：`avcodec-62` / `avfilter-11` / `avformat-62` / `avutil-60` / `swresample-6` / `swscale-9` 逐项对齐；CRT 依赖由 `msvcrt.dll` 变 `api-ms-win-crt-runtime-l1-1-0.dll`；`validateWindowsNoX264Dll` 放行 |
+| [x] | WC8 Rust 链接与运行时加载 | Windows 本机 | `deno task b -c kabegame-cli`，再把新 DLL 放到 exe 旁边运行 | 链接通过；exe 能起来（libav* 是启动时加载），函数可调 | 2026-12-09 Claude：链接 2m02s；注意开发机 PATH 里有装机版目录，直接跑会命中 `D:\Applications\Kabegame\` 的旧 DLL，要摘掉它才算验到（摘掉且 exe 旁无 DLL 时确实起不来）。P/Invoke 调两份 DLL 的 `avcodec_version` 都是 4070501，`av_version_info` 新的 `8.1.1` / 旧的 `n8.1.1`（git describe 的前缀差异） |
+| [ ] | WC9 UCRT64 下的 pkgconfig 路径 | Windows 本机 | 看 `configurePkgConfig` 往 `PKG_CONFIG_PATH` 加了什么 | 只加自编 x264 与当前 MSYSTEM 的 pkgconfig | `scripts/build-ffmpeg.ts:554` 写死 `/mingw64/lib/pkgconfig`：UCRT64 下塞的是另一个环境的目录。本机同时装了两个环境才会踩到（这次没出事，自编 x264 排在最前），CI 上不装 MINGW64 故不触发。待修 |
 
 ## 后台任务卡片的明细改为横向滚动
 

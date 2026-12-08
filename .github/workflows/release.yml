@@ -363,11 +363,16 @@ jobs:
       # build:chromium --prebuilt 读 Releases 时带上，免得匿名 API 限流
       GH_TOKEN: ${{ github.token }}
       # build-ffmpeg 的 MsysBridge 按 MSYS2_ROOT → C:\msys64 找 bash / cygpath；runner 预装在
-      # C:\msys64（只有 pacman，工具链见下面那一步），不在 PATH 里，所以显式指出来
+      # C:\msys64（只有 pacman，工具链见下面那一步），不在 PATH 里，所以显式指出来。
+      # 这个变量不能省：没有它时 MsysBridge 回落到 PATH 上的 bash，而那可能是别的 bash
+      # （开发机上常是 WSL 的 C:\Windows\system32\bash.exe），它连 `bash -lc "exit 0"` 的探测都能过
       MSYS2_ROOT: C:\msys64
-      # 它所有 bash 调用都是 login shell，靠 /etc/profile 按 MSYSTEM 拿到工具链。必须是 MINGW64：
-      # 本机产出的 libav* DLL 链的就是 msvcrt 这一套，换 UCRT64 等于换了 CRT
-      MSYSTEM: MINGW64
+      # 它所有 bash 调用都是 login shell，靠 /etc/profile 按 MSYSTEM 拿到工具链。用 UCRT64：
+      # MSYS2 已弃用 MINGW64，提供 gendef 的 mingw-w64-tools 只为 ucrt64 / clang64 / clangarm64
+      # 构建，MINGW64 环境下仓库里根本拿不到。产出的 libav* DLL 因此链 UCRT 而不是 msvcrt——
+      # 这与 MSVC 编的主程序本来就一致。2026-12-09 在本机验过：产物清单、6 个导入库、x264 静态
+      # 嵌入都与 MINGW64 版相同，Rust 链接与运行时加载均通过
+      MSYSTEM: UCRT64
       # build:wpefont 要带 wasm32 目标的 clang 与它调得起的 wasm-ld。VS 自带的 LLVM 只有 clang-cl /
       # lld-link，没有 wasm-ld，所以单独装官方 LLVM 并直接点名，不动 PATH 顺序
       WPEFONT_CLANG: C:\Program Files\LLVM\bin\clang.exe
@@ -444,19 +449,21 @@ jobs:
         with:
           arch: x64
 
-      # runner 的 MSYS2 只有 pacman，MinGW 工具链要自己装：gendef 来自 tools-git，
-      # make / diffutils 是 MSYS 侧的包。release: false 表示复用 C:\msys64 而不是另装一份
-      - name: Install MSYS2 MinGW toolchain
+      # runner 的 MSYS2 只有 pacman，工具链要自己装：gendef 来自 tools（旧名 tools-git 已从仓库
+      # 删除），pkgconf 是 UCRT64 侧 pkg-config 的提供者，make / diffutils 是 MSYS 侧的包。
+      # nasm 必须装 ucrt 版，MINGW64 那份不在 UCRT64 的 PATH 上（x264 configure 会报
+      # "Found no assembler"）。release: false 表示复用 C:\msys64 而不是另装一份
+      - name: Install MSYS2 UCRT64 toolchain
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           release: false
           update: false
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-tools-git
-            mingw-w64-x86_64-nasm
-            mingw-w64-x86_64-pkg-config
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-tools
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-pkgconf
             make
             diffutils
 
