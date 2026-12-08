@@ -161,7 +161,7 @@ CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04�
 - **Plasma 插件**：对着 aqtinstall 装的 Qt 6.6.3 编，产物不在就让这一步失败（打包时没有产物只告警）。
 - **检查**：打包后解开 deb，主程序、helper 与 `libcef.so` 的 `GLIBC_` 上限不得超过 2.35、不得引用 `__isoc23_*`（同「验证」），
   插件的 `metadata.json` 要在包里。
-- 系统盘只剩二十几 GB，开头删掉 runner 预装的 .NET、Android SDK、GHC、CodeQL 等。
+- 不用腾磁盘：runner 的系统盘 146 GB、开始时可用 87 GB（2026-12-08），删预装工具链那一步只会白白多花几分钟。
 
 ## rpm 包
 
