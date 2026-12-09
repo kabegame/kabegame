@@ -1,8 +1,8 @@
 name: Publish to AUR (kabegame-bin)
 
+# 没有 release: published 触发器：接力由 release.yml 在 publish 之后显式 workflow_call 调过来，
+# 调用顺序写死，不依赖「谁建的 Release、事件发不发得出去」。
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -50,9 +50,6 @@ permissions:
 
 jobs:
   publish:
-    if: >-
-      github.event_name != 'release' ||
-      (github.event.release.prerelease == false && github.event.release.draft == false)
     runs-on: ubuntu-latest
     container: archlinux:base-devel
 
@@ -69,20 +66,14 @@ jobs:
         id: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PKGREL: ${{ inputs.pkgrel }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
 
-          if [[ "${EVENT_NAME}" == "release" ]]; then
-            TAG="${RELEASE_TAG}"
-            PKGREL="1"
-          else
-            TAG="${INPUT_TAG}"
-            PKGREL="${INPUT_PKGREL:-1}"
-          fi
+          # 两个入口（workflow_call / workflow_dispatch）都从 inputs 取；tag 为空时下面取 latest
+          TAG="${INPUT_TAG}"
+          PKGREL="${INPUT_PKGREL:-1}"
 
           if [[ -z "${TAG}" ]]; then
             TAG=$(curl -fsSL \

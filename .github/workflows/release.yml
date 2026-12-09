@@ -12,7 +12,12 @@ name: Release
 # 与平台 token（win `…x64-setup.exe` / mac `…aarch64.dmg` / linux `…amd64.deb`），
 # release-plugin.ts 产出的名字已经满足，所以这里原样挂上去即可。
 #
-# 用 GITHUB_TOKEN 建的 Release 不会触发其他 workflow 的 release: published，所以在 publish 之后显式通过 workflow_call 调 aur-publish.yml。
+# AUR 的接力在 publish 之后显式 workflow_call 调 aur-publish.yml（它那边已经去掉 release:
+# published 触发器）：调用顺序写死，不依赖「谁建的 Release、事件发不发得出去」。
+#
+# publish job 全程用专用 App kabegame-release-bot 的安装 token——建 Release 与两次 git push 同一个
+# 身份。必须是它而不是 GITHUB_TOKEN：main 上的 ruleset（main-protect）带「Restrict updates」规则，
+# 只放行 bypass 名单里的身份，GITHUB_TOKEN 不在其中，推上去会被 GH013 拒掉。
 on:
   push:
     tags:
@@ -40,16 +45,33 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.ctx.outputs.tag }}
-      release_created: ${{ steps.release.outputs.created }}
-    env:
-      GH_TOKEN: ${{ github.token }}
+      # 重跑时 Release 已存在、create 那步被跳过，这时取 existing 的结果，AUR 照样发
+      release_created: ${{ steps.release.outputs.created || steps.existing.outputs.exists }}
 
     steps:
+      # 这个 job 里的 gh 与 git push 都用它。App 的权限只有 contents:write + pull_requests:write，
+      # token 一小时后失效。job 级 env 取不到 steps 上下文，所以 GH_TOKEN 写在用到的步骤上。
+      - name: Mint a token for the release bot
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
       # 要完整历史：后面要在版本分支上提交、并把它合进 main
       - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # 让后面两次 git push 走 App 的身份
+          token: ${{ steps.app-token.outputs.token }}
+
+      # 归档与合并两个提交共用。366952607 是 kabegame-release-bot[bot] 的账号 id，带上它提交才会
+      # 链到那个 bot 账号。
+      - name: Configure the git identity
+        run: |
+          git config user.name "kabegame-release-bot[bot]"
+          git config user.email "366952607+kabegame-release-bot[bot]@users.noreply.github.com"
 
       - name: Resolve version and branch
         id: ctx
@@ -161,9 +183,28 @@ jobs:
           echo "..."
           echo "notes=$notes" >> "$GITHUB_ENV"
 
+      # 幂等：上一次跑到一半挂掉时 Release 可能已经建好，这次不重建、只把 asset 重传一遍
+      - name: Reuse an existing Release
+        id: existing
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.ctx.outputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists - re-uploading the assets"
+            gh release upload "$tag" artifacts/* --clobber
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # 不是 draft、不是 prerelease：应用内更新会跳过那两种
       - name: Create the GitHub Release
         id: release
+        if: ${{ steps.existing.outputs.exists != 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           gh release create "${{ steps.ctx.outputs.tag }}" \
@@ -180,8 +221,11 @@ jobs:
           set -euo pipefail
           version="${{ steps.ctx.outputs.version }}"
           branch="${{ steps.ctx.outputs.branch }}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 幂等：归档提交已经在版本分支上了就跳过（上一次跑到一半挂掉、这次是重跑）
+          if git rev-parse --verify --quiet "origin/$branch:versions/v$version" >/dev/null; then
+            echo "versions/v$version is already on origin/$branch - nothing to archive"
+            exit 0
+          fi
           git checkout -B "$branch" "origin/$branch"
 
           # latest -> v<版本>，用 git mv 让历史能追踪这次改名
@@ -224,11 +268,18 @@ jobs:
       - name: Merge the version branch into main
         run: |
           set -euo pipefail
+          tag="${{ steps.ctx.outputs.tag }}"
           branch="${{ steps.ctx.outputs.branch }}"
-          git fetch origin main
+          git fetch origin "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/$branch:refs/remotes/origin/$branch"
+          # 幂等：main 已经包含这个标签就跳过（比如这次发布的尾巴是人工收的）
+          if git merge-base --is-ancestor "$tag" origin/main; then
+            echo "origin/main already contains $tag - nothing to merge"
+            exit 0
+          fi
           git checkout -B main origin/main
+          # 合并 origin/<分支> 而不是本地分支：归档那步被跳过时本地分支并不存在
           # --no-ff：让每次发布在 main 上留下一个合并点
-          if ! git merge --no-ff "$branch" -m "chore: merge $branch into main (${{ steps.ctx.outputs.tag }})"; then
+          if ! git merge --no-ff "origin/$branch" -m "chore: merge $branch into main ($tag)"; then
             git merge --abort || true
             echo "::error::merging $branch into main hit conflicts - resolve it by hand"
             exit 1
