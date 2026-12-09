@@ -13,7 +13,9 @@ Kabegame 面向 Windows、macOS、Linux 桌面与 Android 发布。桌面端是�
 |---|---|---|
 | Windows | `Windows-Kabegame-standard_<版本>_x64-setup.exe` | `kabegame-cli-standard_<版本>_windows_x64.exe` |
 | macOS | `MacOS-Kabegame-standard_<版本>_aarch64.dmg` | `kabegame-cli-standard_<版本>_macos_aarch64` |
-| Linux | `Linux-Kabegame-standard_<版本>_amd64.deb` | `kabegame-cli-standard_<版本>_linux_amd64` |
+| Linux（Debian / Ubuntu） | `Linux-Kabegame-standard_<版本>_amd64.deb` | `kabegame-cli-standard_<版本>_linux_amd64` |
+| Linux（Fedora / openSUSE） | `Linux-Kabegame-standard_<版本>_x86_64.rpm` | 同上 |
+| Linux（Arch） | AUR 包 [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) | 同上 |
 | Android | `Kabegame_<版本>_android-preview.apk` | 不适用 |
 
 :::note
@@ -44,6 +46,10 @@ xattr -d com.apple.quarantine /Applications/Kabegame.app
 
 ## Linux
 
+deb 与 rpm 出自同一次构建、同一份二进制，文件布局相同，按发行版选一个即可。
+
+### Debian / Ubuntu
+
 下载 `Linux-Kabegame-standard_<版本>_amd64.deb`，在终端执行：
 
 ```bash
@@ -56,7 +62,25 @@ sudo dpkg -i ./Linux-Kabegame-standard_*_amd64.deb
 sudo apt-get install -f
 ```
 
-最低支持 Ubuntu 24.04。
+最低支持 Ubuntu 22.04 / Debian 12：发行包在 Ubuntu 22.04 上做最终链接，glibc 下限是 2.35。
+
+### Fedora / openSUSE
+
+下载 `Linux-Kabegame-standard_<版本>_x86_64.rpm`，在终端执行：
+
+```bash
+sudo dnf install ./Linux-Kabegame-standard_*_x86_64.rpm
+```
+
+openSUSE 上用 `sudo zypper install ./Linux-Kabegame-standard_*_x86_64.rpm`。依赖按库名能力（`lib*.so*()(64bit)`）解析，由包管理器自动补齐。
+
+### Arch Linux
+
+AUR 上有 [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin)，每次发版自动同步，内容就是上面那个 deb 解包出来的文件，不用手动下载：
+
+```bash
+paru -S kabegame-bin
+```
 
 :::note
 在 Wayland 下 Kabegame 会自动设置 `GDK_BACKEND=x11`，以 X11 渲染方式运行。这是为规避兼容性问题采取的默认行为，不是异常。

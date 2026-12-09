@@ -138,9 +138,12 @@ The desktop version is the primary release; `kabegame-cli` is a separate, option
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows x64 | `Windows-Kabegame-standard_<version>_x64-setup.exe` | Double-click to install. |
-| macOS Apple silicon | `MacOS-Kabegame-standard_<version>_aarch64.dmg` | Supports macOS 11 and later; the installer is not yet signed. |
-| Linux amd64 | `Linux-Kabegame-standard_<version>_amd64.deb` | Install with `apt`. |
+| Windows 10 / 11 x64 | `Windows-Kabegame-standard_<version>_x64-setup.exe` | Double-click to install. |
+| macOS Apple silicon | `MacOS-Kabegame-standard_<version>_aarch64.dmg` | Supports macOS 11 and later; the installer is not yet signed, see the note below. |
+| Debian / Ubuntu amd64 | `Linux-Kabegame-standard_<version>_amd64.deb` | `sudo apt install ./<filename>` |
+| Fedora / openSUSE x86_64 | `Linux-Kabegame-standard_<version>_x86_64.rpm` | `sudo dnf install ./<filename>` |
+| Arch Linux | AUR package [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) | `paru -S kabegame-bin`, synced on every release |
+| Command-line tool (optional) | `kabegame-cli-standard_<version>_<platform>` | Headless CLI for automation and plugin development, **not needed for normal use**; one per desktop platform |
 | Android | `Kabegame_<version>_android-preview.apk` | Android 8.0 and later |
 
 > [!WARNING]
@@ -155,7 +158,14 @@ The desktop version is the primary release; `kabegame-cli` is a separate, option
 Linux installation:
 
 ```bash
+# Debian / Ubuntu
 sudo apt install ./Linux-Kabegame-standard_*_amd64.deb
+
+# Fedora / openSUSE
+sudo dnf install ./Linux-Kabegame-standard_*_x86_64.rpm
+
+# Arch Linux: the AUR package wraps the same deb, so there is nothing to download by hand
+paru -S kabegame-bin
 ```
 
 Images are saved by default in `Pictures/Kabegame` under your user Pictures directory, and uninstalling the app will not delete them. See the [installation docs](https://kabegame.com/guide/installation/) for fuller platform requirements, data directories, and troubleshooting.

@@ -138,9 +138,12 @@ V8 插件是自包含的 ES Module，适合使用 HTTP 请求、API 和 HTML 解
 
 | 平台 | 下载文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `Windows-Kabegame-standard_<版本>_x64-setup.exe` | 双击安装。 |
-| macOS Apple 芯片 | `MacOS-Kabegame-standard_<版本>_aarch64.dmg` | 支持 macOS 11 及以上；安装包暂未签名。 |
-| Linux amd64 | `Linux-Kabegame-standard_<版本>_amd64.deb` | 使用 `apt` 安装。 |
+| Windows 10 / 11 x64 | `Windows-Kabegame-standard_<版本>_x64-setup.exe` | 双击安装。 |
+| macOS Apple 芯片 | `MacOS-Kabegame-standard_<版本>_aarch64.dmg` | 支持 macOS 11 及以上；安装包暂未签名，见下方说明。 |
+| Debian / Ubuntu amd64 | `Linux-Kabegame-standard_<版本>_amd64.deb` | `sudo apt install ./<文件名>` |
+| Fedora / openSUSE x86_64 | `Linux-Kabegame-standard_<版本>_x86_64.rpm` | `sudo dnf install ./<文件名>` |
+| Arch Linux | AUR 包 [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) | `paru -S kabegame-bin`，每次发版自动同步 |
+| 命令行工具（可选） | `kabegame-cli-standard_<版本>_<平台>` | 无界面的 CLI，给自动化与插件开发用，**平常使用不需要**；三个桌面平台各一个 |
 | Android | `Kabegame_<版本>_android-preview.apk` | Android 8.0 及以上 |
 
 > [!WARNING]
@@ -155,7 +158,14 @@ V8 插件是自包含的 ES Module，适合使用 HTTP 请求、API 和 HTML 解
 Linux 安装：
 
 ```bash
+# Debian / Ubuntu
 sudo apt install ./Linux-Kabegame-standard_*_amd64.deb
+
+# Fedora / openSUSE
+sudo dnf install ./Linux-Kabegame-standard_*_x86_64.rpm
+
+# Arch Linux：AUR 包装的就是上面那个 deb 里的文件，不用自己下载
+paru -S kabegame-bin
 ```
 
 图片默认保存在用户图片目录的 `Pictures/Kabegame`，卸载应用不会删除这里的图片。更完整的平台要求、数据目录和排障方法见[安装文档](https://kabegame.com/guide/installation/)。

@@ -138,9 +138,12 @@ V8 プラグインは自己完結した ES Module で、HTTP リクエスト、A
 
 | プラットフォーム | ダウンロードファイル | 説明 |
 | --- | --- | --- |
-| Windows x64 | `Windows-Kabegame-standard_<バージョン>_x64-setup.exe` | ダブルクリックでインストールします。 |
-| macOS Apple シリコン | `MacOS-Kabegame-standard_<バージョン>_aarch64.dmg` | macOS 11 以降に対応。インストーラーはまだ署名されていません。 |
-| Linux amd64 | `Linux-Kabegame-standard_<バージョン>_amd64.deb` | `apt` でインストールします。 |
+| Windows 10 / 11 x64 | `Windows-Kabegame-standard_<バージョン>_x64-setup.exe` | ダブルクリックでインストールします。 |
+| macOS Apple シリコン | `MacOS-Kabegame-standard_<バージョン>_aarch64.dmg` | macOS 11 以降に対応。インストーラーはまだ署名されていません（下記の説明を参照）。 |
+| Debian / Ubuntu amd64 | `Linux-Kabegame-standard_<バージョン>_amd64.deb` | `sudo apt install ./<ファイル名>` |
+| Fedora / openSUSE x86_64 | `Linux-Kabegame-standard_<バージョン>_x86_64.rpm` | `sudo dnf install ./<ファイル名>` |
+| Arch Linux | AUR パッケージ [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) | `paru -S kabegame-bin`。リリースごとに自動で同期されます |
+| コマンドラインツール（任意） | `kabegame-cli-standard_<バージョン>_<プラットフォーム>` | 自動化やプラグイン開発向けの CLI で、**通常の利用には不要**です。デスクトップ 3 プラットフォームに 1 つずつあります |
 | Android | `Kabegame_<バージョン>_android-preview.apk` | Android 8.0 以降 |
 
 > [!WARNING]
@@ -155,7 +158,14 @@ V8 プラグインは自己完結した ES Module で、HTTP リクエスト、A
 Linux へのインストール：
 
 ```bash
+# Debian / Ubuntu
 sudo apt install ./Linux-Kabegame-standard_*_amd64.deb
+
+# Fedora / openSUSE
+sudo dnf install ./Linux-Kabegame-standard_*_x86_64.rpm
+
+# Arch Linux：AUR パッケージは上の deb の中身をそのまま使うため、手動でのダウンロードは不要です
+paru -S kabegame-bin
 ```
 
 画像はデフォルトでユーザーのピクチャディレクトリの `Pictures/Kabegame` に保存され、アプリをアンインストールしてもここにある画像は削除されません。より詳しいプラットフォーム要件、データディレクトリ、トラブルシューティングは[インストールドキュメント](https://kabegame.com/guide/installation/)を参照してください。
