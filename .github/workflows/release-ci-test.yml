@@ -7,7 +7,8 @@ name: Release (CI test)
 # 丢掉（v4.7.1-ci-test.1 当成 4.7.1），发了就会提示用户升级到测试包。跳过 prerelease 是 4.7.1
 # 起才有的，见 cocs/updater/AUTO_UPDATE_FLOW.md。
 #
-# 正式发布走 release.yml（同一套构建，另加发布、changelog 归档与合并 main）。
+# 正式发布走 release.yml（同一套构建，另加打 tag、建 Release 与 changelog 归档）。它的触发器
+# 已经从 tag 换成 push main，本工作流仍然由测试标签触发，照常能读到 main 上的构建缓存。
 on:
   push:
     tags:
@@ -23,3 +24,5 @@ concurrency:
 jobs:
   build:
     uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ github.ref_name }}

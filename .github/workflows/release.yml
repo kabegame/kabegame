@@ -1,11 +1,18 @@
 name: Release
 
-# 正式发布：只认不带后缀的 `v<版本>` 标签（如 v4.7.1）。构建与 release-ci-test.yml 完全是
-# 同一套（build.yml），之后多三件事，严格按顺序：
+# 正式发布。触发器是「推到 main」——也就是把版本分支 v<版本>/main 合进 main 的那一刻。
 #
-#   1. 建 GitHub Release，body 取 versions/latest/changelog.md 的全文，三个平台的安装包挂上去；
-#   2. changelog 归档：versions/latest -> versions/v<版本>，单独一个提交；
-#   3. 把版本分支合进 main。
+# 为什么不是 tag 触发：GitHub 的缓存按 ref 隔离，一个 run 只能读「自己这个 ref」与「默认分支」
+# 两个作用域。tag 触发的 run 写出的缓存落在 refs/tags/<tag> 里，而每个版本的 tag 只跑一次，
+# 于是那份缓存永远没有第二个 run 能读到——实测结论见 versions/latest/regression.md。跑在 main 上
+# 则读写都在默认分支作用域，之后所有 run（含 release-ci-test.yml 的测试标签）都吃得到。
+# 顺带一提，pull_request / pull_request_target 的 closed 事件虽然 ref 也是 refs/heads/main，
+# 但拿到的是只读 cache token（`cache write denied: token has no writable scopes`），写不进去。
+#
+# 于是 tag 从「触发器」变成了「产物」：gate job 判断这次合并算不算发布，算就构建、打 tag、
+# 建 Release、归档 changelog。判据是 Cargo.toml 的版本号对应的 tag 还不存在。由此得到一个好性质：
+# 任何一步失败之后，推一个修复提交到 main 就会自动重跑，不需要人工收尾；归档提交自己推回 main
+# 触发的那一次，也会因为 tag 已存在而在 gate 处几秒结束。
 #
 # 为什么 Release 既不是 draft 也不是 prerelease：应用内更新会跳过这两种（见
 # cocs/updater/AUTO_UPDATE_FLOW.md），发成那样等于不发。asset 名必须含模式 token `-standard_`
@@ -15,15 +22,12 @@ name: Release
 # AUR 的接力在 publish 之后显式 workflow_call 调 aur-publish.yml（它那边已经去掉 release:
 # published 触发器）：调用顺序写死，不依赖「谁建的 Release、事件发不发得出去」。
 #
-# publish job 全程用专用 App kabegame-release-bot 的安装 token——建 Release 与两次 git push 同一个
-# 身份。必须是它而不是 GITHUB_TOKEN：main 上的 ruleset（main-protect）带「Restrict updates」规则，
-# 只放行 bypass 名单里的身份，GITHUB_TOKEN 不在其中，推上去会被 GH013 拒掉。
+# publish job 全程用专用 App kabegame-release-bot 的安装 token——建 Release、打 tag 与推 main
+# 同一个身份。必须是它而不是 GITHUB_TOKEN：main 上的 ruleset（main-protect）带「Restrict updates」
+# 规则，只放行 bypass 名单里的身份，GITHUB_TOKEN 不在其中，推上去会被 GH013 拒掉。
 on:
   push:
-    tags:
-      - "v*.*.*"
-      # 测试标签（v4.7.1-ci-test.1）也能匹配上面那条 glob，排掉它们，交给 release-ci-test.yml
-      - "!v*-ci-test.*"
+    branches: [main]
 
 permissions:
   contents: write
@@ -33,24 +37,84 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 几秒钟的闸门：绝大多数推到 main 的提交都不是发布，到这里就结束了
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.gate.outputs.release }}
+      version: ${{ steps.gate.outputs.version }}
+      tag: ${{ steps.gate.outputs.tag }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Decide whether this push is a release
+        id: gate
+        run: |
+          set -euo pipefail
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          tag="v$version"
+          echo "Cargo.toml version: $version  ->  $tag"
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+          # 判据：这个版本的 tag 还不存在 = 这次合并是一次发布。
+          # 发布之后 tag 就在了，所以归档提交推回 main 触发的那一次会在这里结束。
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "tag $tag already exists - this push is not a release"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # 从这里起版本号已经变了，意味着「本来就打算发这一版」。所以下面任何不一致都要报错，
+          # 不能静悄悄跳过——静悄悄跳过会让人以为发过了。
+          log="versions/latest/changelog.md"
+          test -f "$log"
+          head -1 "$log"
+          if ! head -1 "$log" | grep -qF "$tag"; then
+            echo "::error::$log does not start with $tag (run deno task set-version $tag first)"
+            exit 1
+          fi
+          test -s versions/latest/regression.md
+          if [ -d "versions/$tag" ]; then
+            echo "::error::versions/$tag already exists but the tag does not - inconsistent state"
+            exit 1
+          fi
+
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: gate
+    if: ${{ needs.gate.outputs.release == 'true' }}
     uses: ./.github/workflows/build.yml
+    with:
+      # build.yml 用它给 artifact 命名并校验 Cargo.toml 版本。以前它读 github.ref_name，
+      # 那时触发器是 tag；现在触发器是 main，必须显式传。
+      tag: ${{ needs.gate.outputs.tag }}
 
   publish:
     name: Publish
-    needs: build
+    needs: [gate, build]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
     outputs:
-      tag: ${{ steps.ctx.outputs.tag }}
+      tag: ${{ needs.gate.outputs.tag }}
       # 重跑时 Release 已存在、create 那步被跳过，这时取 existing 的结果，AUR 照样发
       release_created: ${{ steps.release.outputs.created || steps.existing.outputs.exists }}
 
     steps:
-      # 这个 job 里的 gh 与 git push 都用它。App 的权限只有 contents:write + pull_requests:write，
-      # token 一小时后失效。job 级 env 取不到 steps 上下文，所以 GH_TOKEN 写在用到的步骤上。
+      # 这个 job 里的 gh、git push 与打 tag 都用它。App 的权限只有 contents:write +
+      # pull_requests:write，token 一小时后失效。job 级 env 取不到 steps 上下文，
+      # 所以 GH_TOKEN 写在用到的步骤上。
       - name: Mint a token for the release bot
         id: app-token
         uses: actions/create-github-app-token@v2
@@ -58,71 +122,25 @@ jobs:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-      # 要完整历史：后面要在版本分支上提交、并把它合进 main
+      # 要完整历史：后面要打 tag 并在 main 上追加归档提交
       - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          # 让后面两次 git push 走 App 的身份
+          # 让后面的 git push 走 App 的身份
           token: ${{ steps.app-token.outputs.token }}
 
-      # 归档与合并两个提交共用。366952607 是 kabegame-release-bot[bot] 的账号 id，带上它提交才会
+      # 打 tag 与归档提交共用。366952607 是 kabegame-release-bot[bot] 的账号 id，带上它提交才会
       # 链到那个 bot 账号。
       - name: Configure the git identity
         run: |
           git config user.name "kabegame-release-bot[bot]"
           git config user.email "366952607+kabegame-release-bot[bot]@users.noreply.github.com"
 
-      - name: Resolve version and branch
-        id: ctx
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          version="${tag#v}"
-          cargo=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
-          echo "tag=$tag  version=$version  Cargo.toml=$cargo"
-          if [ "$version" != "$cargo" ]; then
-            echo "::error::Tag $tag does not match Cargo.toml version $cargo (run deno task set-version v<version> first)"
-            exit 1
-          fi
-          # 标签所在的版本分支：分支按版本归组，形如 v4.7.1/main（见 AGENTS.md「分支命名」）
-          branch="v$version/main"
-          if ! git rev-parse --verify --quiet "origin/$branch" >/dev/null; then
-            echo "::error::Branch origin/$branch not found; the tag should sit on the version branch"
-            exit 1
-          fi
-          # 标签必须是那个分支上的提交，否则归档与合并会把无关的东西带进 main
-          if ! git merge-base --is-ancestor "$tag" "origin/$branch"; then
-            echo "::error::Tag $tag is not an ancestor of origin/$branch"
-            exit 1
-          fi
-          {
-            echo "tag=$tag"
-            echo "version=$version"
-            echo "branch=$branch"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Check the changelog exists
-        run: |
-          set -euo pipefail
-          log="versions/latest/changelog.md"
-          test -f "$log"
-          head -1 "$log"
-          # 标题必须是这个版本的，否则说明 latest 还没跟上（或者已经归档过了）
-          if ! head -1 "$log" | grep -qF "v${{ steps.ctx.outputs.version }}"; then
-            echo "::error::$log does not start with v${{ steps.ctx.outputs.version }}"
-            exit 1
-          fi
-          test -s versions/latest/regression.md
-          if [ -d "versions/v${{ steps.ctx.outputs.version }}" ]; then
-            echo "::error::versions/v${{ steps.ctx.outputs.version }} already exists - already archived?"
-            exit 1
-          fi
-
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: kabegame-${{ steps.ctx.outputs.tag }}-*
+          pattern: kabegame-${{ needs.gate.outputs.tag }}-*
           path: artifacts
           merge-multiple: true
 
@@ -183,6 +201,23 @@ jobs:
           echo "..."
           echo "notes=$notes" >> "$GITHUB_ENV"
 
+      # tag 是发布的产物而不是触发器。打在触发这次 run 的那个 main 提交上（= build job 构建的
+      # 那一棵树），所以 main 天然包含它，不需要再把谁合进 main。
+      # 这次 tag 推送不会触发别的流水线：release.yml 已经不听 tag，release-ci-test.yml 只认
+      # `v*.*.*-ci-test.*`。
+      - name: Create and push the tag
+        run: |
+          set -euo pipefail
+          tag="${{ needs.gate.outputs.tag }}"
+          # 幂等：上一次跑到一半挂掉时 tag 可能已经打了
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "tag $tag already exists on origin - nothing to do"
+            exit 0
+          fi
+          git tag -a "$tag" -m "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+          echo "tagged $GITHUB_SHA as $tag"
+
       # 幂等：上一次跑到一半挂掉时 Release 可能已经建好，这次不重建、只把 asset 重传一遍
       - name: Reuse an existing Release
         id: existing
@@ -190,7 +225,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
-          tag="${{ steps.ctx.outputs.tag }}"
+          tag="${{ needs.gate.outputs.tag }}"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists - re-uploading the assets"
             gh release upload "$tag" artifacts/* --clobber
@@ -207,26 +242,25 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
-          gh release create "${{ steps.ctx.outputs.tag }}" \
-            --title "${{ steps.ctx.outputs.tag }}" \
-            --notes-file "$notes" \
-            --verify-tag \
-            artifacts/*
-          gh release view "${{ steps.ctx.outputs.tag }}" --json isDraft,isPrerelease,assets \
-            --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease) assets=\(.assets | length)"'
+          tag="${{ needs.gate.outputs.tag }}"
+          gh release create "$tag" --title "$tag" --notes-file "$notes" --verify-tag artifacts/*
+          gh release view "$tag" --json isDraft,isPrerelease,assets --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease) assets=\(.assets | length)"'
           echo "created=true" >> "$GITHUB_OUTPUT"
 
+      # 归档直接落在 main 上。这次 push 会再触发一次本工作流，但那时 tag 已经存在，gate 会判成
+      # 「不是发布」，几秒结束——防递归靠的是 gate，不是 [skip ci] 这种约定。
       - name: Archive the changelog (its own commit)
         run: |
           set -euo pipefail
-          version="${{ steps.ctx.outputs.version }}"
-          branch="${{ steps.ctx.outputs.branch }}"
-          # 幂等：归档提交已经在版本分支上了就跳过（上一次跑到一半挂掉、这次是重跑）
-          if git rev-parse --verify --quiet "origin/$branch:versions/v$version" >/dev/null; then
-            echo "versions/v$version is already on origin/$branch - nothing to archive"
+          version="${{ needs.gate.outputs.version }}"
+          git fetch origin "+refs/heads/main:refs/remotes/origin/main"
+          # 幂等：归档提交已经在 main 上了就跳过（上一次跑到一半挂掉、这次是重跑）
+          if git rev-parse --verify --quiet "origin/main:versions/v$version" >/dev/null; then
+            echo "versions/v$version is already on origin/main - nothing to archive"
             exit 0
           fi
-          git checkout -B "$branch" "origin/$branch"
+          # 在 main 的当前顶端上追加，而不是在触发这次 run 的提交上——期间 main 可能已经动过
+          git checkout -B main origin/main
 
           # latest -> v<版本>，用 git mv 让历史能追踪这次改名
           git mv versions/latest "versions/v$version"
@@ -261,40 +295,17 @@ jobs:
 
           versions/latest 归档到 versions/v$version（由 release.yml 在发布 $version 时自动提交），
           latest 起 v$next 的空骨架。下一个版本不是 v$next 时用 deno task set-version 改标题。"
-          git push origin "$branch"
-          git log --oneline -1
-
-      # 放在最后：前面任一步失败都不该动 main
-      - name: Merge the version branch into main
-        run: |
-          set -euo pipefail
-          tag="${{ steps.ctx.outputs.tag }}"
-          branch="${{ steps.ctx.outputs.branch }}"
-          git fetch origin "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/$branch:refs/remotes/origin/$branch"
-          # 幂等：main 已经包含这个标签就跳过（比如这次发布的尾巴是人工收的）
-          if git merge-base --is-ancestor "$tag" origin/main; then
-            echo "origin/main already contains $tag - nothing to merge"
-            exit 0
-          fi
-          git checkout -B main origin/main
-          # 合并 origin/<分支> 而不是本地分支：归档那步被跳过时本地分支并不存在
-          # --no-ff：让每次发布在 main 上留下一个合并点
-          if ! git merge --no-ff "origin/$branch" -m "chore: merge $branch into main ($tag)"; then
-            git merge --abort || true
-            echo "::error::merging $branch into main hit conflicts - resolve it by hand"
-            exit 1
-          fi
           git push origin main
-          git log --oneline -3
+          git log --oneline -1
 
       - name: Summary
         run: |
           {
-            echo "## ${{ steps.ctx.outputs.tag }} published"
+            echo "## ${{ needs.gate.outputs.tag }} published"
             echo ""
-            echo "- Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ steps.ctx.outputs.tag }}"
-            echo "- changelog archived to \`versions/v${{ steps.ctx.outputs.version }}\`"
-            echo "- \`${{ steps.ctx.outputs.branch }}\` merged into \`main\`"
+            echo "- Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.gate.outputs.tag }}"
+            echo "- tag \`${{ needs.gate.outputs.tag }}\` created at \`${{ github.sha }}\`"
+            echo "- changelog archived to \`versions/v${{ needs.gate.outputs.version }}\` on \`main\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish-aur:

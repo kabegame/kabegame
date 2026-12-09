@@ -4,14 +4,20 @@ name: Build
 # 抽成 reusable workflow 是为了避免两个入口各存一份 500 行的 job 定义——那必然腐化。
 #
 # 产物：各 job 把 .kabegame/release/* 挂成名为 kabegame-<tag>-<平台> 的 artifact。
-# reusable workflow 里 github.ref_name 仍然是触发调用方的那个 tag，所以 artifact 名与
-# Cargo.toml 版本校验的行为都和以前一样。
+# tag 由调用方显式传入（inputs.tag）：release-ci-test.yml 传它那个测试标签，release.yml 由
+# 触发器从 tag 换成 push main 之后，传的是 gate job 从 Cargo.toml 推出来的版本标签。以前这里
+# 读 github.ref_name，那只在 tag 触发时才对。
 #
 # CEF 不在 CI 里编（几个小时、约 90 GB）：`build:chromium --prebuilt` 按 third/cef 打好补丁的
 # 源码算出 cef@<提交>，从 kabegame/kabegame-cef-builds 的 Releases 取对应的预编译包。
 # 改了 third-patches/cef 之后要先在本机编好 CEF、发到那个仓库，这里才找得到包。
 on:
   workflow_call:
+    inputs:
+      tag:
+        description: "Version tag these artifacts belong to (e.g. v4.7.2 or v4.7.2-ci-test.3)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -34,11 +40,13 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Check tag against Cargo.toml version
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
-          echo "tag: $GITHUB_REF_NAME, Cargo.toml: $version"
-          if [ "${GITHUB_REF_NAME%%-ci-test.*}" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version (run deno task set-version v<version> first)"
+          echo "tag: $TAG, Cargo.toml: $version"
+          if [ "${TAG%%-ci-test.*}" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match Cargo.toml version $version (run deno task set-version v<version> first)"
             exit 1
           fi
 
@@ -89,6 +97,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # 只让默认分支写：缓存按 ref 隔离，tag 触发的 run 写出的那份谁也读不到，却照样占满
+          # 仓库 10 GB 的配额、把 main 的那份挤掉。恢复仍然在所有 ref 上进行。
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # ninja：cef-dll-sys 用 Ninja 编 libcef_dll wrapper；pkgconf：FFmpeg configure 与 rusty_ffmpeg；
       # zstd：解预编译 CEF；llvm + lld：build:wpefont 要带 wasm32 目标的 clang（Apple clang 没有），
@@ -154,7 +165,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kabegame-${{ github.ref_name }}-macos-aarch64
+          name: kabegame-${{ inputs.tag }}-macos-aarch64
           path: .kabegame/release/*
           if-no-files-found: error
           retention-days: 14
@@ -181,11 +192,13 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Check tag against Cargo.toml version
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
-          echo "tag: $GITHUB_REF_NAME, Cargo.toml: $version"
-          if [ "${GITHUB_REF_NAME%%-ci-test.*}" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version (run deno task set-version v<version> first)"
+          echo "tag: $TAG, Cargo.toml: $version"
+          if [ "${TAG%%-ci-test.*}" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match Cargo.toml version $version (run deno task set-version v<version> first)"
             exit 1
           fi
 
@@ -248,6 +261,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # 只让默认分支写：缓存按 ref 隔离，tag 触发的 run 写出的那份谁也读不到，却照样占满
+          # 仓库 10 GB 的配额、把 main 的那份挤掉。恢复仍然在所有 ref 上进行。
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Linux 的预编译包按 Chromium 的 sysroot 编，glibc 下限 2.25
       - name: Install prebuilt CEF
@@ -340,7 +356,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kabegame-${{ github.ref_name }}-linux-x86_64
+          name: kabegame-${{ inputs.tag }}-linux-x86_64
           path: .kabegame/release/*
           if-no-files-found: error
           retention-days: 14
@@ -384,11 +400,13 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Check tag against Cargo.toml version
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
-          echo "tag: $GITHUB_REF_NAME, Cargo.toml: $version"
-          if [ "${GITHUB_REF_NAME%%-ci-test.*}" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version (run deno task set-version v<version> first)"
+          echo "tag: $TAG, Cargo.toml: $version"
+          if [ "${TAG%%-ci-test.*}" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match Cargo.toml version $version (run deno task set-version v<version> first)"
             exit 1
           fi
 
@@ -436,6 +454,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # 只让默认分支写：缓存按 ref 隔离，tag 触发的 run 写出的那份谁也读不到，却照样占满
+          # 仓库 10 GB 的配额、把 main 的那份挤掉。恢复仍然在所有 ref 上进行。
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # build-ffmpeg 用 gendef + lib.exe 给 libav* DLL 出 MSVC 导入库，lib.exe 是按 PATH 找的
       # （findWindowsProgram），所以要把 x64 Native Tools 的环境铺到后面各步
@@ -551,7 +572,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kabegame-${{ github.ref_name }}-windows-x86_64
+          name: kabegame-${{ inputs.tag }}-windows-x86_64
           path: .kabegame/release/*
           if-no-files-found: error
           retention-days: 14
