@@ -467,11 +467,23 @@ jobs:
             make
             diffutils
 
-      # ninja：cef-dll-sys 用它编 libcef_dll wrapper；llvm：上面 WPEFONT_CLANG 指的那一份
+      # ninja：cef-dll-sys 用它编 libcef_dll wrapper（runner 通常已预装，choco 会直接跳过）。
+      # llvm：上面 WPEFONT_CLANG 指的那一份。必须钉版本并带 --force——runner 预装的是 20.1.8，
+      # choco 认它"已安装"就跳过，而 clang 20 编不过 wasi-sdk 34 的 libc++（它的
+      # `#pragma clang attribute` 用了 __visibility__，20 不支持，报
+      # `attribute '__visibility__' is not supported by '#pragma clang attribute'`）。
+      # 钉 21 是和 Linux job 的 LLVM 21 同一个主版本，那边已验过能编 wpefont。
       - name: Install build tools
         run: |
-          choco install -y --no-progress ninja llvm
-          "$WPEFONT_CLANG" --version | head -1
+          choco install -y --no-progress ninja
+          choco install -y --no-progress --force llvm --version=21.1.8
+          version=$("$WPEFONT_CLANG" --version | head -1)
+          echo "$version"
+          major=$(printf '%s\n' "$version" | sed -n 's/.*version \([0-9][0-9]*\).*/\1/p')
+          if [ -z "$major" ] || [ "$major" -lt 21 ]; then
+            echo "::error::wasi-sdk 34 的 libc++ 需要 clang 21 以上，实际是 $version"
+            exit 1
+          fi
 
       - name: Install prebuilt CEF
         run: deno task build:chromium --prebuilt
