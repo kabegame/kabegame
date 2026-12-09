@@ -5,7 +5,7 @@
       :align="align"
       :side-offset="sideOffset"
       :align-offset="alignOffset"
-      :collision-padding="8"
+      :collision-padding="popperCollisionPadding"
       :reference="reference"
       class="box-border max-h-[var(--reka-popover-content-available-height)] overflow-y-auto rounded-kb-lg bg-kb-surface-raised p-1.5 text-kb-fg shadow-kb-pop outline-none origin-[var(--reka-popover-content-transform-origin)] data-[state=open]:animate-[kb-pop-in_140ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_100ms_ease-in]"
       :style="width ? { zIndex, width: `${width}px` } : { zIndex }"
@@ -20,6 +20,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { PopoverContent, PopoverPortal, injectPopoverRootContext } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { useLayerZIndex, keepOpenOnToast } from "./layer";
 
 const props = withDefaults(

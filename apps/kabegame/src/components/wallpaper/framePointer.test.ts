@@ -4,6 +4,7 @@ import {
   FOCUS_RETURN_DELAY_MS,
   keepFocusOutOfFrames,
   startWindowPointerFeed,
+  startWindowViewportFeed,
   type WindowPointer,
 } from "./framePointer";
 
@@ -98,6 +99,31 @@ describe("startWindowPointerFeed", () => {
     pointer("pointermove", { clientX: 7, clientY: 5 });
     runFrames();
     expect(sent.at(-1)).toMatchObject({ x: 7, present: true });
+  });
+
+  it("左键按着拖出窗口不算离开，在窗口外松开后补一次离开", () => {
+    start();
+    pointer("pointerdown", { clientX: 5, clientY: 5, button: 0, buttons: 1 });
+    // X11：光标一出窗口就有 mouseout，窗口抓着指针，移动照样来
+    pointer("mouseout", { clientX: -3, clientY: 5, buttons: 1, relatedTarget: null });
+    pointer("pointermove", { clientX: -40, clientY: 5, buttons: 1 });
+    runFrames();
+    expect(sent.map((p) => [p.x, p.leftDown, p.present])).toEqual([
+      [5, true, true],
+      [-40, true, true],
+    ]);
+    pointer("pointerup", { clientX: -40, clientY: 5, button: 0, buttons: 0 });
+    expect(sent.slice(2).map((p) => [p.x, p.leftDown, p.present])).toEqual([
+      [-40, false, true],
+      [-40, false, false],
+    ]);
+    // 松开后晚到的离开不再发第二次
+    pointer("mouseout", { clientX: -40, clientY: 5, buttons: 0, relatedTarget: null });
+    expect(sent).toHaveLength(4);
+    // 在窗口里松开不补离开
+    pointer("pointerdown", { clientX: 5, clientY: 5, button: 0, buttons: 1 });
+    pointer("pointerup", { clientX: 6, clientY: 5, button: 0, buttons: 0 });
+    expect(sent.at(-1)).toMatchObject({ x: 6, leftDown: false, present: true });
   });
 
   it("停止后不再发", () => {
@@ -196,5 +222,28 @@ describe("keepFocusOutOfFrames", () => {
     stop();
     vi.advanceTimersByTime(FOCUS_RETURN_DELAY_MS);
     expect(blur).not.toHaveBeenCalled();
+  });
+});
+
+describe("startWindowViewportFeed", () => {
+  it("reports the viewport at start and on resize, and never the pointer", () => {
+    const sent: WindowPointer[] = [];
+    const stop = startWindowViewportFeed((pointer) => sent.push(pointer));
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    expect(sent).toEqual([{ x: 0, y: 0, ...viewport, leftDown: false, present: false }]);
+
+    // 鼠标事件不报：桌面上的鼠标由 GNOME Shell 扩展发给应用
+    for (const type of ["pointermove", "pointerdown", "pointerup", "mouseout"]) {
+      window.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 40, clientY: 30, buttons: 1 }));
+    }
+    expect(sent).toHaveLength(1);
+
+    window.dispatchEvent(new Event("resize"));
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ ...viewport, present: false });
+
+    stop();
+    window.dispatchEvent(new Event("resize"));
+    expect(sent).toHaveLength(2);
   });
 });

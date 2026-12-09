@@ -35,3 +35,22 @@
 .kb-hscroll-fade--end::after {
   opacity: 1;
 }
+
+/* 遮罩变体（宿主再加 kb-hscroll-fade-mask）：不叠灰色渐变层，让内容自己在两缘淡出。
+   给纯文字的一行用（忙碌卡片的明细）：灰色渐变层压在一行小字上像一块色块。 */
+.kb-hscroll-fade-mask::before,
+.kb-hscroll-fade-mask::after {
+  display: none;
+}
+
+.kb-hscroll-fade-mask.kb-hscroll-fade--end {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.kb-hscroll-fade-mask.kb-hscroll-fade--start {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+
+.kb-hscroll-fade-mask.kb-hscroll-fade--start.kb-hscroll-fade--end {
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}

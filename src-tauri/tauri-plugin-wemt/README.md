@@ -2,6 +2,9 @@
 
 把 Tauri 2 窗口挂到 Windows 桌面图标层后方（Wallpaper Engine 式的桌面壁纸挂载）。macOS 上 `mount_to_desktop` 把窗口放到桌面层
 （图标下方）并铺满一块屏（`src/macos.rs`，原 Kabegame 的 `wallpaper/window_mount_macos.rs`）。
+窗口设成 Borderless（直角）；CEF runtime 下 `+[CefNSWindow frameViewClassForStyleMask:]` 不看 styleMask、一律给带标题栏的
+`CefThemeFrame`，改 Borderless 后仍是标题栏窗口的圆角遮罩（macOS 26 上约 24 pt，外接屏四角露出系统桌面），所以挂载前在进程内把它换成
+「带 Titled 走 CEF、不带交给父类 `NativeWidgetMacNSWindow`」（Chromium 自己的无边框 frame），带 Titled 的其它窗口不受影响。
 
 目标是 **Tauri 2.12.x**；插件本身不依赖 Wallpaper Engine，也不复用它的任何二进制。
 

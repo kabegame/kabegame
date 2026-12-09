@@ -36,7 +36,7 @@
       <ComboboxContent
         position="popper"
         :side-offset="4"
-        :collision-padding="8"
+        :collision-padding="popperCollisionPadding"
         class="kb-menu-panel max-h-[min(var(--reka-combobox-content-available-height),320px)] min-w-[var(--reka-combobox-trigger-width)] overflow-y-auto"
         :style="{ zIndex }"
         @focus-outside="keepOpenOnToast"
@@ -86,6 +86,7 @@ import {
   ComboboxTrigger,
   ComboboxViewport,
 } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { Check, ChevronDown, Search, X } from "@lucide/vue";
 import { useI18n } from "@kabegame/i18n";
 import { useModalBack } from "@/composables/useModalBack";

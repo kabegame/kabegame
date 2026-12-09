@@ -1,6 +1,6 @@
 //! 插件模式的壁纸推流：每个离屏壁纸窗口一个 PipeWire `Video/Source` 节点，Plasma 壁纸插件按节点属性找到它、
 //! 用插件自己的消费端 `KabegameStreamItem` 显示（约定见 `.claude/plans/plasma-pipewire/README.md` 点 7；插件修订 2 起
-//! 不再用 KPipeWire 的 `PipeWireSourceItem`，原因见 `src-plasma-wallpaper-plugin/README.md`「显示」）。
+//! 不再用 KPipeWire 的 `PipeWireSourceItem`，原因见 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/README.md`「显示」）。
 //!
 //! 帧来自离屏 browser 的帧接收器（`tauri_runtime_kbcef::OffscreenFrameSink`），在 CEF UI 线程上同步调用：持着
 //! 本流的 `pw_thread_loop` 锁取一个空缓冲、拷进去、入队，再 `trigger_process` 让图跑一轮（本流是驱动方，有新帧才出帧）。

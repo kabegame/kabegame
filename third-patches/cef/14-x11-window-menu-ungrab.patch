@@ -1,0 +1,45 @@
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 052df1ba10359be5589b25a9b13d9aba6445d7ee..206e2f3a4fa47056ff4a2feb2c6a15f9a5d7b5f0 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -948,5 +948,15 @@ patches = [
+     # off-screen) views have no native view and got the 1.0 fallback, ignoring
+     # CefRenderHandler::GetScreenInfo(). Skip the override for such views.
+     'name': 'kabegame_osr_device_scale',
++  },
++  {
++    # kabegame: X11Window::ShowWindowControlsMenu() sent _GTK_SHOW_WINDOW_MENU
++    # while still holding the pointer grab from the button press. mutter then
++    # shows the window menu without a grab and the next click freezes the
++    # pointer. Ungrab first, like DoWMMoveResize() does.
++    #
++    # x11_window.cc is also modified by views_widget.patch (a different
++    # function); this patch applies with or without it.
++    'name': 'kabegame_x11_window_menu_ungrab',
+   }
+ ]
+diff --git a/patch/patches/kabegame_x11_window_menu_ungrab.patch b/patch/patches/kabegame_x11_window_menu_ungrab.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..00d71a241dce379d6f763c4dfe9b800dddcf6736
+--- /dev/null
++++ b/patch/patches/kabegame_x11_window_menu_ungrab.patch
+@@ -0,0 +1,19 @@
++diff --git ui/ozone/platform/x11/x11_window.cc ui/ozone/platform/x11/x11_window.cc
++index 7f3275d011..72253bf8f6 100644
++--- ui/ozone/platform/x11/x11_window.cc
+++++ ui/ozone/platform/x11/x11_window.cc
++@@ -812,6 +812,14 @@ void X11Window::ShowWindowControlsMenu(c
++   const uint32_t x = static_cast<uint32_t>(point_in_pixels.x());
++   const uint32_t y = static_cast<uint32_t>(point_in_pixels.y());
++ 
+++  // Kabegame: this is reached from a button press on the caption, while this
+++  // client still holds the pointer grab. The window manager grabs the pointer
+++  // for its menu when it receives the message below. If that grab fails
+++  // (mutter), the menu is shown without a grab and the next click outside of
+++  // it leaves the pointer frozen for the whole session. Drop the grab first,
+++  // like DoWMMoveResize() does before _NET_WM_MOVERESIZE.
+++  connection_->UngrabPointer({x11::Time::CurrentTime});
+++
++   SendClientMessage(xwindow_, x_root_window_,
++                     x11::GetAtom("_GTK_SHOW_WINDOW_MENU"),
++                     {/*device_id=*/0, x, y, 0, 0});

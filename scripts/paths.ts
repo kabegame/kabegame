@@ -118,10 +118,27 @@ export const WPEFONT_TOOLCHAIN_DIR: string = path.join(
   "toolchain",
 );
 
-/** 插件模式（Linux）的 Plasma 壁纸插件源码，见 src-plasma-wallpaper-plugin/README.md。 */
+/**
+ * Android Studio 工程相对 tauri 目录（`src-tauri/kabegame/`）的位置。stock Tauri 写死 `gen/android`，
+ * fork 的 cargo-tauri 认环境变量 `TAURI_ANDROID_PROJECT_DIR`（tauri 补丁 22），由 mode-plugin 在安卓模式下设成它。
+ */
+export const ANDROID_PROJECT_DIR_REL = "packages/kabegame-android";
+
+/** Android Studio 工程目录（手工维护、git 跟踪）。 */
+export const ANDROID_PROJECT_DIR: string = path.join(
+  ROOT,
+  "src-tauri",
+  "kabegame",
+  ...ANDROID_PROJECT_DIR_REL.split("/"),
+);
+
+/** 插件模式（Linux）的 Plasma 壁纸插件源码，见 src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/README.md。 */
 export const PLASMA_WALLPAPER_SOURCE_DIR: string = path.join(
   ROOT,
-  "src-plasma-wallpaper-plugin",
+  "src-tauri",
+  "kabegame",
+  "packages",
+  "kabegame-plasma-wallpaper-plugin",
 );
 
 /**

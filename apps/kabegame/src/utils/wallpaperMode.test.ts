@@ -5,6 +5,7 @@ import { preparePluginMode, setWallpaperByImageIdWithModeFallback, setWallpaperO
 const invoke = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 const alert = vi.hoisted(() => vi.fn());
+const toastInfo = vi.hoisted(() => vi.fn());
 const env = vi.hoisted(() => ({ web: false, linux: false }));
 /** 模拟后端：壁纸模式、显示器模式，以及哪些图要窗口模式 */
 const backend = vi.hoisted(() => ({
@@ -32,6 +33,7 @@ vi.mock("@/env", () => ({
   },
 }));
 vi.mock("@/components/ui/messageBox", () => ({ messageBox: { confirm, alert } }));
+vi.mock("@/components/ui/toast", () => ({ toast: { info: toastInfo } }));
 vi.mock("@kabegame/i18n", () => ({ i18n: { global: { t: (key: string) => key } } }));
 
 const screen = (id: string, primary: boolean) => ({
@@ -50,7 +52,11 @@ const screens = { value: [screen("A", true), screen("B", false)] };
 vi.mock("@/composables/useWallpaperScreens", () => ({ useWallpaperScreens: () => screens }));
 
 const store = reactive({
-  values: { wallpaperDefaultScreen: null as string | null, wallpaperTargets: {} as Record<string, unknown> },
+  values: {
+    wallpaperDefaultScreen: null as string | null,
+    wallpaperTargets: {} as Record<string, unknown>,
+    wallpaperMode: "native",
+  },
   save: vi.fn(async (key: string, value: unknown) => {
     (store.values as Record<string, unknown>)[key] = value;
   }),
@@ -73,7 +79,9 @@ beforeEach(() => {
   backend.activeTargets = () => (backend.displayMode === "single" ? ["screen:A", "screen:B"] : [backend.displayMode]);
   store.values.wallpaperDefaultScreen = null;
   store.values.wallpaperTargets = {};
+  store.values.wallpaperMode = "native";
   store.save.mockClear();
+  toastInfo.mockReset();
   confirm.mockReset().mockResolvedValue("confirm");
   invoke.mockReset().mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     if (command === "set_wallpaper_by_image_id") {
@@ -254,5 +262,110 @@ describe("preparePluginMode", () => {
       expect.anything(),
     );
     expect(invoke).toHaveBeenCalledWith("set_wallpaper_mode", { mode: "plasma-plugin" });
+  });
+});
+
+describe("GNOME Shell 扩展的版本和应用对不上", () => {
+  const installed = () => invoke.mock.calls.some(([command]) => command === "install_gnome_shell_extension");
+  const outdated = { status: "gnomeExtensionOutdated", version: "42.9", installed: false };
+  /** 设壁纸之后的检查不等结果：让它跑完 */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  beforeEach(() => {
+    env.linux = true;
+    store.values.wallpaperMode = "plasma-plugin";
+    backend.mode = "plasma-plugin";
+    backend.readiness = outdated;
+  });
+
+  it("插件模式下设壁纸：壁纸照常设好，之后问要不要装对的版本，确认就安装并提示重新登录", async () => {
+    await expect(setWallpaperByImageIdWithModeFallback("img")).resolves.toBeNull();
+    expect(setCalls()).toEqual([{ imageId: "img" }]);
+    await vi.waitFor(() => expect(installed()).toBe(true));
+    expect(confirm).toHaveBeenCalledWith(
+      "settings.gnomeExtensionOutdatedConfirm",
+      "settings.gnomeExtensionTitle",
+      expect.objectContaining({ confirmButtonText: "settings.gnomeExtensionUpdateOk" }),
+    );
+    await vi.waitFor(() =>
+      expect(alert).toHaveBeenCalledWith("settings.gnomeExtensionUpdated", "settings.gnomeExtensionTitle", {
+        type: "success",
+      }),
+    );
+    expect(toastInfo).not.toHaveBeenCalled();
+  });
+
+  it("用户取消：不安装，提示之后切换壁纸模式或再设壁纸会再检测", async () => {
+    confirm.mockRejectedValue("cancel");
+    await expect(setWallpaperByImageIdWithModeFallback("img")).resolves.toBeNull();
+    await vi.waitFor(() => expect(toastInfo).toHaveBeenCalledWith("settings.gnomeExtensionOutdatedSkipped"));
+    expect(installed()).toBe(false);
+    // 再设一次壁纸：再问一次
+    await setWallpaperByImageIdWithModeFallback("img");
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+  });
+
+  it("询问还开着时又设了一张：不叠第二个对话框", async () => {
+    let answer: (value: string) => void = () => {};
+    confirm.mockImplementation(() => new Promise<string>((resolve) => (answer = resolve)));
+    await setWallpaperByImageIdWithModeFallback("img");
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await setWallpaperByImageIdWithModeFallback("img2");
+    await settle();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    answer("confirm");
+    await vi.waitFor(() => expect(installed()).toBe(true));
+  });
+
+  it("原生模式、扩展版本对得上、不是 Linux：设壁纸后都不问", async () => {
+    store.values.wallpaperMode = "native";
+    await setWallpaperByImageIdWithModeFallback("img");
+    await settle();
+    expect(invoke).not.toHaveBeenCalledWith("get_plugin_mode_readiness");
+
+    store.values.wallpaperMode = "plasma-plugin";
+    backend.readiness = { status: "ready", gnome: true };
+    await setWallpaperByImageIdWithModeFallback("img");
+    await settle();
+
+    env.linux = false;
+    backend.readiness = outdated;
+    await setWallpaperByImageIdWithModeFallback("img");
+    await settle();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(toastInfo).not.toHaveBeenCalled();
+  });
+
+  it("切到插件模式前：问过之后不管装没装都可以切", async () => {
+    await expect(preparePluginMode()).resolves.toEqual({ gnome: true });
+    expect(installed()).toBe(true);
+
+    invoke.mockClear();
+    confirm.mockRejectedValue("cancel");
+    await expect(preparePluginMode()).resolves.toEqual({ gnome: true });
+    expect(installed()).toBe(false);
+    expect(toastInfo).toHaveBeenCalledWith("settings.gnomeExtensionOutdatedSkipped");
+  });
+
+  it("引导切到插件模式时已经问过：切完再设壁纸不重复问", async () => {
+    store.values.wallpaperMode = "native";
+    backend.mode = "native";
+    await expect(setWallpaperByImageIdWithModeFallback("wpe")).resolves.toBeNull();
+    await settle();
+    // 一次是更新扩展，一次是确认切模式
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls.filter(([command]) => command === "get_plugin_mode_readiness")).toHaveLength(1);
+  });
+
+  it("新扩展已经在磁盘上、只差重新登录：不问，每次运行只提醒一次", async () => {
+    backend.readiness = { ...outdated, installed: true };
+    await setWallpaperByImageIdWithModeFallback("img");
+    await vi.waitFor(() => expect(toastInfo).toHaveBeenCalledWith("settings.gnomeExtensionReloginPending"));
+    await setWallpaperByImageIdWithModeFallback("img");
+    await expect(preparePluginMode()).resolves.toEqual({ gnome: true });
+    await settle();
+    expect(toastInfo).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(installed()).toBe(false);
   });
 });

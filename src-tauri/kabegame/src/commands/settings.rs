@@ -57,11 +57,6 @@ pub fn get_download_interval_ms() -> u32 {
 }
 
 #[tauri::command]
-pub fn get_image_click_action() -> String {
-    Settings::global().get_image_click_action()
-}
-
-#[tauri::command]
 pub fn get_gallery_image_aspect_ratio() -> Option<String> {
     Settings::global().get_gallery_image_aspect_ratio()
 }
@@ -94,6 +89,11 @@ pub fn get_surf_freeze_page() -> bool {
 #[tauri::command]
 pub fn get_wallpaper_paused() -> bool {
     Settings::global().get_wallpaper_paused()
+}
+
+#[tauri::command]
+pub fn get_wallpaper_muted() -> bool {
+    Settings::global().get_wallpaper_muted()
 }
 
 #[tauri::command]
@@ -280,11 +280,6 @@ pub fn set_download_interval_ms(interval_ms: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn set_image_click_action(action: String) -> Result<(), String> {
-    Settings::global().set_image_click_action(action)
-}
-
-#[tauri::command]
 pub fn set_gallery_image_aspect_ratio(aspect_ratio: Option<String>) -> Result<(), String> {
     Settings::global().set_gallery_image_aspect_ratio(aspect_ratio)
 }
@@ -380,6 +375,13 @@ pub fn set_wpe_fps(value: serde_json::Value) -> Result<(), String> {
 #[tauri::command]
 pub fn set_wallpaper_paused(paused: bool) -> Result<(), String> {
     Settings::global().set_wallpaper_paused(paused)
+}
+
+/// 桌面上的壁纸静音：只改开关、不动 `wallpaperVolume`，取消静音就回到原来的音量。壁纸窗口经 `setting-change` 收到，
+/// 交给内容的音量按 `muted ? 0 : volume` 算（`WallpaperWindow.vue` 的 `stageVolume`），网页垫片与场景宿主不用改。
+#[tauri::command]
+pub fn set_wallpaper_muted(muted: bool) -> Result<(), String> {
+    Settings::global().set_wallpaper_muted(muted)
 }
 
 /// 场景壁纸「强制渲染」（桌面）：有暂不支持的特性也照常渲染。写设置并广播 `setting-change`，壁纸窗口经场景设置消息

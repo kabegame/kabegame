@@ -1,9 +1,12 @@
 <template>
   <!-- 排序下拉里「颜色」一行的展开区：色桶色块 + 末尾的「其它颜色」。
        只报「用户要按哪个颜色排序」，用色桶段还是现算段由外面的 colorSortFor 定。
-       宽度固定：取色面板展开前后色块不跳动。 -->
-  <div class="flex w-[260px] max-w-full flex-col gap-2.5">
-    <div class="grid grid-cols-6 gap-1.5">
+       宽度跟着下拉走、不向外要宽度：contain: inline-size 让内容（色块、提示文字、按钮）
+       不计入下拉按内容定宽的那一步，展开这一行、打开取色面板时下拉都不变宽。
+       260px 上限给紧凑布局：那时下拉放在对话框里，一行 6 个色块。 -->
+  <div class="flex w-full max-w-[260px] flex-col gap-2.5 [contain:inline-size]">
+    <!-- 色块固定 38×28（h-7）、间距 5px：下拉展开区 168px 的内宽里一行 4 个（4×38 + 3×5 = 167），放不下换行 -->
+    <div class="grid grid-cols-[repeat(auto-fill,38px)] gap-[5px]">
       <div v-for="bucket in buckets" :key="bucket.hex" class="group relative">
         <button
           type="button"
@@ -58,7 +61,8 @@
     <div v-if="pickerOpen" class="flex flex-col gap-2">
       <ColorPickerPanel v-model="pickerColor" :disabled="saving" />
       <p class="m-0 text-[11.5px] leading-snug text-kb-fg-muted" data-color-hint>{{ hintText }}</p>
-      <div class="flex justify-end gap-2">
+      <!-- 宽度跟着下拉，两个按钮并排放不下时折行 -->
+      <div class="flex flex-wrap justify-end gap-2">
         <Button size="sm" :disabled="!pickedHex || saving" data-color-sort @click="sortByPicked">
           {{ t("gallery.colorSortByThis") }}
         </Button>
@@ -141,14 +145,22 @@ const otherTitle = computed(() =>
   otherColor.value ? `${t("gallery.colorOther")} · #${otherColor.value}` : t("gallery.colorOther"),
 );
 
-const pickerOpen = ref(false);
-const pickerColor = ref<string | null>(DEFAULT_PICKER_COLOR);
+/**
+ * 取色面板开不开：用户点过「其它颜色」就按用户的；没点过时，当前排序的颜色就是「其它颜色」则开着，
+ * 停在那个颜色上，方便接着微调。色桶表没读到时（正常至少有基本色桶）不判定，免得把色桶颜色当成其它颜色闪一下。
+ * 面板随「颜色」一行展开而挂载，每次打开下拉都重新判定。
+ */
+const pickerToggled = ref<boolean | null>(null);
+const pickerOpen = computed(() => pickerToggled.value ?? (props.buckets.length > 0 && otherColor.value !== null));
+const initialPickerColor = () => (props.selected ? `#${props.selected}` : DEFAULT_PICKER_COLOR);
+const pickerColor = ref<string | null>(initialPickerColor());
 const pickedHex = computed(() => normalizeColorHex(pickerColor.value));
 
 function togglePicker() {
-  pickerOpen.value = !pickerOpen.value;
+  const open = !pickerOpen.value;
+  pickerToggled.value = open;
   // 每次打开从当前排序的颜色起步
-  if (pickerOpen.value) pickerColor.value = props.selected ? `#${props.selected}` : DEFAULT_PICKER_COLOR;
+  if (open) pickerColor.value = initialPickerColor();
 }
 
 function sortByPicked() {

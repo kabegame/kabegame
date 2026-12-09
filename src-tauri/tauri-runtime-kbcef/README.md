@@ -42,6 +42,7 @@ Windows/Linux 使用 `Ctrl+Shift+D`。
 | Raw window handle | Linux 返回 Xlib window，Windows 返回 Win32 HWND（+HINSTANCE）；macOS CEF Views 暂不暴露 NSView，返回 unavailable |
 | 文档标题回调 | 仅在注册 `on_document_title_changed` 时挂载 `TauriCefDisplayHandler`，将 CEF `on_title_change` 转给 Tauri；过滤 `browser.is_popup()`，真实弹窗（`NEW_POPUP`）和 DevTools 的标题不会覆盖 opener 窗口。未注册回调的窗口不挂载 `DisplayHandler`。 |
 | 文件拖放 | `TauriCefDragHandler` 同时负责落点侧与起手侧。落点侧把 CEF 回调翻成 Tauri 的四态 `WindowEvent::DragDrop`（Enter/Over/Drop/Leave），前端 `onDragDropEvent` 因此可用；挂载与否遵循 `webview_attributes.drag_drop_handler_enabled`（默认 true），关掉即回落 CEF 默认行为。**依赖 `third-patches/cef/02`**：上游 CEF 只有 `OnDragEnter`，它唯一的能力是取消整个拖放，既拿不到落点也无法在保留拖放的前提下抑制 Chromium 默认的「导航到被拖入的文件」；patch 补出 `OnDragOver`/`OnDragLeave`/`OnDrop`，`OnDrop` 返回 true 即中止投递给渲染进程。起手侧在三个桌面平台上读取前端声明的图片 id，经 app resolver 授权后注入真实本地文件（Linux / Windows 走 aura 推模型，Windows 落地为 `CF_HDROP`；macOS 走 `WebDragSource` 拉模型），**依赖带 Chromium 内层 patch 的 `third-patches/cef/03`**。语义对齐 wry 的 `with_drag_drop_handler`。Enter 回调不带坐标，按原点上报（紧随的首个 Over 会带来真实位置）；Drop 不带坐标，沿用最后一次 Over 的位置 |
+| 自绘标题栏（公开 API） | `custom_titlebar(label, height_dip)`：建窗前登记，该 label 的 webview 把页面的拖动区（CSS `app-region`）转给所在窗口，CEF 的无边框框架视图把它答成标题栏；没登记的 webview 不转发。无边框本身用 Tauri 的 `decorations(false)`。登记的高度报给 CEF：Linux 上换客户端装饰的窗口框架（补丁 15），macOS 上保留红绿灯并居中在标题栏里。见下「自绘标题栏」 |
 | 文件访问：两项能力与文档闸门 | 建窗前按 label 登记 `allow_file_documents`（CEF 04）和 `allow_app_local_resources`（05/06）；CEF 07 在建工厂时捕获文档与父文档 URL。应用页主 frame 的图库媒体子资源免检；`file:` 文档按自身路径、应用页发起的子 frame 导航按目标路径向应用注册的 `set_file_scope_resolver` 取访问范围。未知归属拒绝；worker 的 `file:` 工厂已由 07 移除。 |
 | `file:` 文档的 IPC 来源 | `GetResourceRequestHandler` 读取 07 文档头，按 initiator 与文档 URL 经 `ipc_origin` 算一次 `Origin`，`IpcResourceRequestHandler::GetResourceHandler` 直接交出 Tauri 协议 handler；认不出为 `null`。scheme factory 只兜底未归属 IPC，并以 `null` 失败关闭；`cef-ipc` 不合法 Origin 用 `kabegame-unattributed://ipc/` 交给 ACL 拒绝。 |
 | 子 frame IPC（tauri 补丁 18–19） | CEF 给每个子 frame 注入 Tauri 桥，请求带 `IpcFrame::Sub` 与 `SubframeId`，响应、监听、事件与 Channel 送回调用方；销毁时清监听。回退通道 `Origin` 不合法时所有 frame 使用 `kabegame-unattributed://ipc/`，由 ACL 拒绝。 |
@@ -49,6 +50,86 @@ Windows/Linux 使用 `Ctrl+Shift+D`。
 | 截图（公开 API） | `capture_screenshot(label)`：经 `CefBrowserHost::ExecuteDevToolsMethod` 调 `Page.captureScreenshot`，返回整个内容区的 JPEG，不依赖远程调试端口，10 s 超时；WebGPU 画布与跨源 iframe 都在合成结果里。故意不提供 `clip`：Chromium 靠临时改视口实现它，改动画在屏幕正在显示的表面上，整个窗口跳变约 150 ms，`scale: 1` 也一样，要局部就截完自己裁。iframe target 不能截（`Command can only be executed on top-level targets`） |
 | 系统媒体集成（关闭） | `runtime.rs` 以 `--disable-features=HardwareMediaKeyHandling`（`SYSTEM_MEDIA_DISABLED_FEATURES`）关掉 Chromium 的媒体键监听器，同 WPE 的 `webwallpaper64.exe`。三个平台都不再登记系统媒体会话（Windows SMTC、macOS「正在播放」、Linux MPRIS），媒体键也不控制应用。原因：壁纸里的 `<audio>` 会被登记成应用自己的会话，壁纸的媒体集成又读到它，会形成自激（见 `cocs/wpe/WPE_IMPORT.md`「音频与媒体集成」） |
 | 渲染进程看门狗 | `TauriCefRequestHandler` 对所有 webview 无条件挂载（导航闸门为可选字段）。`on_render_process_unresponsive`（渲染进程 5s 未回执输入、再 1s 主线程 ping 无应答；`runtime.rs` 以 `--enable-features=RendererHangWatcher:delay/5s` 把 Chromium 桌面默认的 15s 改为 5s）直接 `terminate()`；只对可见窗口、且有待回执输入时计时，DevTools / CDP 附着期间 Chromium 会忽略；`on_render_process_terminated`（含真崩溃）自动 `browser.reload()` 恢复。`crawler-*` 标签的隐藏爬虫窗口在两个回调中均被排除——其卡死由 kabegame-core 调度器的 60s/120s 心跳看门狗判定并结束任务（见 `cocs/crawler/CRAWLER_JS_FLOW.md` 3.6） |
+
+## 自绘标题栏
+
+主窗口在三个桌面平台上都是无边框窗口，标题栏由应用页自己画（前端的约定见 `cocs/ui/COMPONENT_LIBRARY.md`「窗口标题栏」）。
+畅游 / 爬虫窗口仍是系统标题栏；壁纸窗口无边框但不登记标题栏，不受这一节影响。runtime 做三件事：把页面声明的拖动区交给窗口；
+把登记的标题栏高度报给 CEF（Linux 上换窗口框架，macOS 上摆红绿灯）；Windows 上把 Chromium 摘掉的系统菜单补回来。
+
+- **登记**：`tauri_runtime_kbcef::custom_titlebar(label, height_dip)`（`titlebar.rs`，label → 高度的进程内表），必须在建窗前调，
+  写法同 `allow_app_local_resources` / `disable_wheel_zoom`。key 是 webview 的 label；主窗口的 window 与 webview 同名 `main`。
+  无边框本身照常用 Tauri 的 `decorations(false)`，`is_decorated()` 照实返回 false。`height_dip` 经窗口 delegate 的 `titlebar_height`
+  报给 CEF（只对登记了的无边框窗口），两个平台上含义不同：Linux 上是「这个无边框窗口是自己画标题栏的应用窗口」的标志（见下「窗口框架」）；
+  macOS 上是系统标题栏的高度（见下「macOS：红绿灯」）。Windows 上 CEF 只拿它算查找栏 / 对话框的让位，不报。
+- **拖动区转发**：页面里计算样式 `app-region` 为 `drag` / `no-drag` 的盒子由 Blink 汇总成列表报给浏览器进程
+  （`CefDragHandler::OnDraggableRegionsChanged`）。CEF 不会自己把它交给 Views 窗口，`TauriCefDragHandler::on_draggable_regions_changed`
+  对登记过的 label 把每个区域从 BrowserView 坐标换成窗口坐标（`convert_point_to_window`；主窗口的 BrowserView 铺满客户区，换算是恒等的），
+  再调 `CefWindow::SetDraggableRegions`。runtime 不存状态：布局变了 Blink 重报整份列表，原样转发。
+  CEF 的框架视图在命中测试里先答缩放边，再把拖动区答成 `HTCAPTION`，之后的移动、缩放、双击最大化、右键窗口菜单都由系统处理。
+- **只转发登记过的 webview**：有边框窗口的框架视图同样认拖动区。畅游、爬虫窗口里的外部网页可以写 `app-region: drag`，
+  不能让它们决定窗口哪里可拖，所以按 label 登记而不是全局转发。
+- **handler 的挂载**：`TauriCefDragHandler` 在「开了文件拖放」或「登记了标题栏」时创建（`drop_enabled` / `forward_drag_regions`）；
+  只为标题栏创建时，文件拖入与拖出的回调按 `drop_enabled` 早退，行为同没有 handler。
+- **为什么不实现 `startDragging()` / `data-tauri-drag-region`**：CEF 没有「开始移动窗口」的接口，这两个在本 runtime 里仍是空操作。
+  拖动区走系统命中测试，双击、右键菜单、窗口管理器的规则都是原生行为，不用按平台各模拟一遍。
+- **Linux 依赖 CEF 补丁 13**：CEF 只在 Windows 上给无边框窗口设 `remove_standard_frame`，Chromium 在 Linux 上仍按原生帧初始化窗口，
+  Wayland 上会向混成器请求服务端装饰，KWin 在无边框窗口外面再画一层标题栏。补丁 13 把无边框顶层窗口的帧类型改成自定义
+  （见 `third-patches/cef/README.md`）。没带这个补丁的 libcef 上，窗口会同时有 KWin 的标题栏和应用自己画的标题栏。
+  改成客户端装饰后混成器不再给窗口阴影，阴影和圆角由补丁 15 的窗口框架给（下一条）。
+- **窗口框架：阴影、圆角、窗口外的缩放带（CEF 补丁 15）**：登记了标题栏的无边框窗口不用 CEF 的 `CaptionlessFrameView`，
+  而是 Chromium 客户端装饰框架 `FrameViewLinux` 的子类（没有标题栏、没有按钮，客户区铺满）。Chromium 在 Linux 上给自绘窗口的东西
+  全认这个类，于是一并生效：
+  - 阴影（激活与非激活两档）和四个 8 DIP 的圆角；窗口是带 alpha 通道的，网页内容与窗口背景各自按圆角裁；
+  - 缩放带在窗口外面的 10 DIP 阴影区里，不占页面（角上是离窗口角 16 DIP 以内）；阴影的其余部分不拦鼠标；
+  - 向窗口管理器报真实的窗口范围（X11 `_GTK_FRAME_EXTENTS`，Wayland window geometry），贴边、最大化都按看得见的矩形算；
+  - 窗口按钮（最小化 / 最大化 / 关闭）是 Chromium 自己的 `FrameCaptionButton`，叠在页面标题栏上面，顺序与数量跟桌面的按钮布局
+    设置（`gtk-decoration-layout`，可以在左边、可以只有关闭）；全屏时没有。按钮没占的那一段经 Window Controls Overlay
+    （`navigator.windowControlsOverlay`、CSS `env(titlebar-area-*)`）告诉页面，runtime 不经手；图标颜色取页面
+    `<meta name="theme-color">` 的反差色。
+
+  **没有阴影就没有圆角，也没有边距**：最大化、全屏、平铺（贴边半屏）、没有混成器或窗口管理器不认 `_GTK_FRAME_EXTENTS` 时，
+  窗口是直角矩形，缩放带退回页面边缘里的 4 DIP（同补丁 15 之前）。没登记标题栏的无边框窗口（壁纸窗口）不变。
+- **窗口尺寸的换算（`FrameInsets`，只 Linux）**：有阴影时 CEF 的窗口 bounds 比看得见的窗口每边大出一圈（阴影边距），客户区才是
+  看得见的窗口。runtime 用 `bounds` 与 `client_area_bounds_in_screen` 的差得到边距：`inner_size` / `inner_position` / `Resized`
+  给客户区，`outer_size` / `outer_position` 给 bounds，`set_size` 设的是客户区（加上边距再交给 CEF）；建窗时的初始尺寸由 CEF 当作
+  看得见的窗口。边距不为 0 就表示此刻有阴影和圆角，前端据此（`outerSize` 比 `innerSize` 大）让自己画的 1 px 窗口边线跟着弯。
+  其它窗口边距恒为 0，这几个值和以前一样；Windows / macOS 不换算。
+- **macOS：红绿灯（不需要 CEF 补丁）**：CEF 给无边框窗口建的 `NSWindow` 仍是带标题栏样式的系统窗口，只是标题栏透明、标题隐藏、
+  内容铺满整个窗口（`CefNSWindow` 的 `contentRectForFrameRect` 返回整个窗口），所以边框、阴影、圆角、缩放边都是系统的，窗口 bounds 就是
+  看得见的窗口。runtime 对登记了标题栏的无边框窗口做两件事：`with_standard_window_buttons` 返回 1，保留红绿灯（CEF 只在 macOS 上看
+  这个回调）；`titlebar_height` 报登记的高度，CEF 的 `CefThemeFrame` 拿它覆盖系统标题栏的高度（`_titlebarHeight`，全屏时不覆盖），
+  无边框窗口的红绿灯居中在这么高的一条里（`_shouldCenterTrafficLights`）。红绿灯的水平位置是系统的，不给调（Tauri 的
+  `traffic_light_position` 仍是空操作），也不经 Window Controls Overlay 报给页面，页面按实测宽度留位。
+  拖动区一路照常：CEF 的框架视图把拖动区答成 `HTCAPTION`，Chromium 的 `BridgedContentView` 在那里 `hitTest:` 返回 nil，事件落到框架视图，
+  `performWindowDragWithEvent:` 交给系统移动；双击按系统设置「连按窗口标题栏以…」（`AppleActionOnDoubleClick`，未设置时缩放）。
+  macOS 26.6 上用系统级鼠标事件（`CGEventPost`）实测：
+  - 36 px 的标题栏里，红绿灯三个按钮各 14 px，左起 20、43、66，纵向 11–25，正好居中；进出全屏后位置逐像素不变。
+  - 系统标题栏的高度被改成了 36，但这一行里页面声明 `no-drag` 的元素照样收到真实点击（AppKit 的标题栏视图不截走），拖动区里按下时页面收不到事件。
+  - 拖空白处移动窗口；双击放大到铺满可见区域、`is_maximized` 为真，再双击还原；右键空白处什么都不发生（macOS 没有窗口菜单，页面也收不到
+    `contextmenu`）；红灯走 `CloseRequested`（主窗口隐藏到托盘），黄灯最小化，绿灯进全屏（全屏时页面不画标题栏）。
+- **Windows：原生帧 + 补回系统菜单（不需要 CEF 补丁）**：CEF 只在 Windows 上给无边框窗口设 `remove_standard_frame`
+  （Linux 上设了有缩放残影，见补丁 13），窗口因此走 CEF 的 `CaptionlessFrameView`：命中测试先答边缘 4 DIP / 角 16 DIP 的
+  缩放方向（最大化与全屏时取消），再把拖动区答成 `HTCAPTION`，之后的移动、Aero Snap、双击最大化、右键系统菜单都是系统行为。
+  阴影、Win11 的圆角、最大化时向外扩的 7 px 都由 DWM 给，runtime 不做任何事（`client_frame_insets` 恒为 0，
+  `inner_size` 与 `outer_size` 相同）。这个框架视图没有自己的窗口按钮，也不报 Window Controls Overlay，所以三个窗口按钮
+  由页面自己画。
+  要补的只有**系统菜单**：Chromium 建窗时对 `remove_standard_frame` 的窗口一律摘掉
+  `WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CAPTION | WS_SYSMENU`（`ui/views/widget/widget_hwnd_utils.cc` 的
+  `CalculateWindowStylesFromInitParams`），之后 `HWNDMessageHandler::SizeConstraintsChanged()` 按 delegate 把前三个加了回来，
+  唯独不碰 `WS_SYSMENU`。没有这一位 `GetSystemMenu()` 返回 NULL，右键标题栏与 Alt+Space 最终走到
+  `ShowSystemMenuAtScreenPixelLocation()` 里的 `TrackPopupMenu(NULL, …)`，什么都不弹（表现就是「右键标题栏没反应」）。
+  Chrome 自己不受影响：它不用原生菜单，走 Views 版的 `ShowCustomSystemMenu()`，而 CEF 的窗口没有那一套
+  （`DesktopWindowTreeHostWin::ShowCustomSystemMenu()` 是空实现、`UsesNativeSystemMenu()` 恒为真）。runtime 因此在建窗后给
+  登记了标题栏的无边框窗口补回这一位（`restore_frameless_system_menu`）：它只决定有没有系统菜单，非客户区仍由 `WM_NCCALCSIZE`
+  吃掉、标准帧不画；实测最大化之后这一位仍在（`SizeConstraintsChanged` 不碰它）。
+- **几条实测到的行为**（KDE Plasma Wayland，缩放 1.45）：
+  - 子 frame 里的 `app-region` 不上报，只有主文档的盒子上报。
+  - 拖动区只看布局，不看遮挡、`z-index` 与 `pointer-events`；列表没变时 Blink 不回调（开关一层遮罩不产生报告）。
+  - `app-region` 是继承属性：拖动元素里要能点的子元素必须自己写 `no-drag`；CEF 按报告顺序（布局树先序）逐个并 / 减。
+  - 区域换算成 DIP 时向内取整，非整数缩放下 36 px 高的标题栏报成 35 高，最下面 1 DIP 不可拖。
+  - 页面重载时先报一次空列表，新页面布局出来后才是完整列表，这中间窗口没有拖动区；全屏时页面不画标题栏，列表为空。
+  - 拖动区里按下鼠标时页面收不到事件：开着的下拉菜单不会因为拖标题栏而关闭。
 
 ## 平台门控
 
@@ -63,10 +144,11 @@ Android 不会把 CEF 放入 Kabegame 的依赖树。
 ## macOS 运行模型
 
 - libcef 由**构建期直链**（`third/cef-rs` 的 cef-dll-sys，经 `third-patches/cef-rs/01`）：framework 的 install_name `@executable_path/../Frameworks/Chromium Embedded Framework.framework/...` 写入 exe 的 LC_LOAD_DYLIB，dev 经 cef-dll-sys build.rs 创建的 `target/Frameworks` 符号链接（→ `$CEF_PATH`）解析，release 经 bundle `Contents/Frameworks/` 解析。dyld 在 `main` 前完成绑定——不存在 `LibraryLoader` 加载顺序问题，`cef_load_library` 在 fork 里是 no-op stub。
-- browser 主进程 dev 下直接裸跑 `target/debug/kabegame`（不再生成 `gen/Kabegame.app`）；release 打包仍是 `.app`。裸跑时 `src-tauri/kabegame/macos/embedded-Info.plist` 经 `-sectcreate __TEXT __info_plist` 内嵌进 exe，提供 Retina/进程名/GPU 切换元数据（bundle 内运行时以 bundle 的 Info.plist 为准）。
+- browser 主进程 dev 下直接裸跑 `target/debug/kabegame`（不再生成 `gen/Kabegame.app`）；release 打包仍是 `.app`。裸跑时 `src-tauri/kabegame/packaging/macos/embedded-Info.plist` 经 `-sectcreate __TEXT __info_plist` 内嵌进 exe，提供 Retina/进程名/GPU 切换元数据（bundle 内运行时以 bundle 的 Info.plist 为准）。
 - `dispatch_cef_subprocess()` 创建实现 `CefAppProtocol` 的 `KabegameCefApplication`。macOS browser 主进程不调用 `execute_process`。
 - `Settings.browser_subprocess_path` 指向 exe 旁的扁平 `kabegame-cef-helper`（与 Linux/Windows 相同布局）；renderer/GPU/utility 全部由它承载，helper 与 browser 复用 runtime 内唯一的 `CefRuntimeApp` 和 renderer initialization-script handler。Chromium 156 起 `ChildProcessHost::GetChildPath()` 读到显式 `--browser-subprocess-path` 就原样返回、不做 macOS helper `.app` 变体改写，release（bundled）与 dev 裸跑都不再需要补丁（149 时靠已删除的 CEF 补丁 01）。
 - runtime 使用 `external_message_pump=1`，每轮非阻塞排空 NSApplication event queue，再执行 `do_message_loop_work()`。
+- 隐藏原生全屏的窗口：Chromium 的隐藏只做 `orderOut:`、不管全屏（`native_widget_ns_window_bridge.mm` 的 `SetVisibilityState`），窗口没了、它独占的全屏 Space 却留着，整块屏黑屏（真关闭窗口时 AppKit 会拆掉 Space，没有这个问题）。所以 windowed 窗口的 `hide` 在全屏时先 `set_fullscreen(0)`、记下 `hide_after_fullscreen_exit`，等 `on_window_fullscreen_transition` 报过渡完成且已不在全屏才真正 `hide`；过渡期间又 `show` 或再进全屏会撤销这次待办。再显示时窗口是非全屏的。
 - `framework_dir_path` 仍显式设为 canonicalize 后的真实路径（dev 的 `target/Frameworks` 是符号链接），与 dyld 实际加载路径一致；留空或不一致会导致 GPU 合成黑屏（JS/输入正常、画面全黑）。
 - 裸跑时 Chromium 到 exe 旁找 ANGLE，`chrome_debug.log` 里缺库表现为 `Failed to load .../libGLESv2.dylib` 与 `Exiting GPU process`，随后退回软件合成，`webgl`、`webgpu` 都是 `disabled_off`。`OSPlugin` 在 dev / start 前把 `libEGL.dylib`、`libGLESv2.dylib` 软链到 `target/<profile>`；GPU 进程只加载这两个，`libvk_swiftshader` 与 `libcef_sandbox` 不用链。打包版是 `.app`，走 framework 的 `Libraries`。
 
@@ -78,7 +160,7 @@ Android 不会把 CEF 放入 Kabegame 的依赖树。
   cargo 默认 exe 会让 GPU 进程 `CreateWindowEx` 失败 → NOTREACHED 崩溃循环
   （CEF #3765）。`kabegame` package 的 build.rs 通过 tauri-build
   `WindowsAttributes::app_manifest` 同时为主程序、helper 和 Cargo example target 注入
-  `src-tauri/kabegame/windows-app.manifest`。
+  `src-tauri/kabegame/packaging/windows/windows-app.manifest`。
 - CEF 子进程 = exe 旁的独立 `kabegame-cef-helper.exe`（`browser_subprocess_path`，三平台统一），
   `dispatch_cef_subprocess()` 必须在 `main` 最早期调用（与 Linux 相同）。Windows 无
   zygote，`no-zygote` 开关仅 Linux 追加。
@@ -104,6 +186,15 @@ Android 不会把 CEF 放入 Kabegame 的依赖树。
   「`file:` 文档的 IPC 来源」）。**不要用 `frame.url()` 判来源**：它是 UI 线程缓存，到 `DidFinishNavigation` 才刷新，
   IO 线程上主 frame 的请求还会换成浏览器当前的主 frame，新文档最早的请求读到空串或上一个文档的地址（CEF #4034）。
   `request_initiator` 与 07 文档头在建工厂时固定，没有这个竞态。
+- **模态循环期间 CEF 停摆，要用定时器补**（`install_modal_pump_subclass`）：拖标题栏、拖边缩放、弹系统菜单时，Windows 在
+  `DefWindowProc` 里跑自己的模态消息循环，主循环卡在 `DispatchMessageW` 这一行里，直到松手才返回。CEF 以
+  `external_message_pump` 模式运行，UI 线程全靠主循环调 `do_message_loop_work()`（见「Runtime 模型」），于是这段时间里
+  CEF 的 UI 线程一次都不被推进：窗口尺寸被系统改了（Aero Snap、从最大化拖下来）页面也不重新布局，松手才一次性重绘。
+  `WM_TIMER` 是少数在模态循环里照样派发的消息，runtime 因此给**每个**顶层窗口挂 `SetWindowSubclass`：
+  `WM_ENTERSIZEMOVE` / `WM_ENTERMENULOOP` 起一个 10 ms 定时器，`WM_TIMER` 里调 `do_message_loop_work()`，
+  `WM_EXITSIZEMOVE` / `WM_EXITMENULOOP` 停掉，`WM_NCDESTROY` 里摘子类。同 cefclient 的 `root_window_win.cc`；
+  CEF Views 的窗口过程在 CEF 里，只能子类化、不能替换。注意 CEF 的 `OnScheduleMessagePumpWork` 在本 runtime 里是空实现
+  （主循环的轮询比它勤快），它也救不了模态循环——调用方还是被卡住的那个主循环。
 - `WindowBuilder::owner` / `parent` 通过创建后的 `SetWindowLongPtrW(GWLP_HWNDPARENT)` /
   `SetParent` 尽力实现（CEF Views 不暴露创建参数）；kabegame 当前无调用方。
   `shadow` 无运行时等价物，no-op。`no_redirection_bitmap` 必须在 CEF 创建 HWND 时设置，
@@ -146,8 +237,8 @@ macOS 适配的硬性要点(实测踩坑,移植主 runtime 时同样适用):
 4. **framework_dir_path 与符号链接**:`target/Frameworks`(dev)是符号链接,`Settings.framework_dir_path` 必须显式设为 canonicalize 后的真实路径,与 dyld 实际加载路径一致;留空或不一致会导致 GPU 合成黑屏(JS/输入正常、画面全黑)。发布打包时框架整份拷入 bundle 则无此问题。
 5. **裸跑 exe 的 Info.plist**:`kabegame/build.rs` 按 binary 分别嵌入主程序/example plist 与带 `LSUIElement` 的 helper plist(`-sectcreate __TEXT __info_plist`);bundle id 一致性见第 6 点。
 6. **MachPortRendezvous 的 bundle id 一致性**(实测踩坑,症状是窗口壳正常但内容全空/黑屏):Chromium 子进程通过 bootstrap 服务 `<BaseBundleID>.MachPortRendezvousServer.<browser pid>` 从 browser 拿 Mojo/共享内存句柄;不一致时子进程 `bootstrap_look_up ... Unknown service name (1102)`、起来即退、"Network service crashed" 循环。**browser 注册名与子进程查找名必须完全相同**,而这个 id 有四处来源,全部必须等于 `tauri.conf.json.handlebars` 的桌面 `identifier`(当前 `Kabegame`,也即 release `.app/Contents/Info.plist` 的 `CFBundleIdentifier`,是 release 下 browser 的注册名):
-   - `kabegame/macos/embedded-Info.plist`(主程序 / example 裸跑内嵌 plist);
-   - `kabegame/macos/kabegame-cef-helper-Info.plist`(helper 内嵌 plist;**实测子进程即使位于 `.app` 内也优先取内嵌 `__info_plist` 而非 bundle 的 Info.plist**,这是 release 黑屏的直接原因);
+   - `kabegame/packaging/macos/embedded-Info.plist`(主程序 / example 裸跑内嵌 plist);
+   - `kabegame/packaging/macos/kabegame-cef-helper-Info.plist`(helper 内嵌 plist;**实测子进程即使位于 `.app` 内也优先取内嵌 `__info_plist` 而非 bundle 的 Info.plist**,这是 release 黑屏的直接原因);
    - `runtime.rs` 的 `macos_unbundled_main_bundle` 生成的 `<exe>/kabegame-main-bundle/Contents/Info.plist`(仅裸跑,配合 `settings.main_bundle_path` 令 browser 注册名对齐);
    - 上述 tauri 桌面 `identifier` 本身。
 
@@ -160,7 +251,7 @@ cef-rs `wrap_window_delegate!` 的宏默认值坑(未实现的方法一律返回
 ## 打包
 
 - **Linux**：`bin/linux/` 收集 `libcef.so` + 资源 + locales 白名单，注入 deb 到 `/usr/lib/kabegame/`（见 `cocs/build/PLATFORM_SHARED_LIBS.md`）。
-- **Windows**：`scripts/plugins/os-plugin.ts` 的 `collectWindowsCefRuntime()` 把 `WINDOWS_CEF_RUNTIME_FILES` + locales 白名单收进 `src-tauri/kabegame/resources/cef/`，随 `resources/**/*` 进 NSIS 安装包；`nsis/installer-hooks.nsh` 的 POSTINSTALL 再把它们搬到 `$INSTDIR`（exe 同目录）与 `$INSTDIR\locales\`。
+- **Windows**：`scripts/plugins/os-plugin.ts` 的 `collectWindowsCefRuntime()` 把 `WINDOWS_CEF_RUNTIME_FILES` + locales 白名单收进 `src-tauri/kabegame/resources/cef/`，随 `resources/**/*` 进 NSIS 安装包；`packaging/windows/nsis/installer-hooks.nsh` 的 POSTINSTALL 再把它们搬到 `$INSTDIR`（exe 同目录）与 `$INSTDIR\locales\`。
 - **macOS dev**：`deno task dev -c kabegame` 的 ComponentPlugin `beforeBuild` 先构建 `kabegame-cef-helper`，再直接运行裸 `target/debug/kabegame`。CEF framework 经 `target/Frameworks` 符号链接由 dyld 解析，helper 在同目录。
 - **macOS release**：Tauri 在打 dmg 前通过原生 `macOS.frameworks` 注入 CEF framework 到 `Contents/Frameworks/`，`macOS.files` 把单一扁平 `kabegame-cef-helper` 放进 `Contents/MacOS/`；扁平 helper 靠 Chromium 156 起 `GetChildPath()` 原样使用显式子进程路径。
 
@@ -333,6 +424,12 @@ CEFBUILD=~/kabegame-cefbuild deno task build:chromium
 ## 当前限制
 
 - CEF Views 对部分 Tauri window API 没有等价能力；运行时对这些 API 返回保守值或 no-op。
+  窗口图标是实现了的：建窗时的 `icon` 与运行中的 `Window::set_icon` 走同一个 `apply_window_icon`
+  （`CefWindow::SetWindowIcon` + `SetWindowAppIcon`，RGBA 原样交给 CEF）。Linux 上 X11 写 `_NET_WM_ICON`，
+  Wayland 要混成器支持 `xdg_toplevel_icon_v1`（KWin 6.3 起），不支持时窗口图标跟 app id 的 `.desktop` 走、设置无效；
+  macOS 的窗口没有图标。
+  Wayland 上图标挂在只在窗口显示时才存在的 `xdg_toplevel` 上，Chromium 原本会把显示之前、隐藏期间设的图标丢掉
+  （窗口显示成 Chromium 的默认图标），CEF 补丁 16 让它记住并在每次显示时设上，runtime 不用管设的时机。
 - Linux CEF 的 GL 后端固定 ANGLE/GL；ozone 后端由 `linux_ozone_platform()` 按会话探测（`WAYLAND_DISPLAY` 有值走原生 Wayland，否则 X11），`GDK_BACKEND` 与 `--ozone-platform` 取同一个值，`KABEGAME_OZONE_PLATFORM=x11|wayland` 可强制覆盖。**不要在别处另行判断后端。**
 - 三个桌面平台在 **CEF standard** 模式下都安装拖出 resolver；当使用已重编且包含
   `third-patches/cef/03-drag-source-filenames.patch` 的 CEF 时，图库拖出会交付真实本地

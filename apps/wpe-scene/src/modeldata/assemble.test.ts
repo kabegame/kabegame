@@ -429,9 +429,19 @@ describe("modelMaterialCheck：建模型数据时的材质检查（宿主与探�
   const bundle = {
     programs: [
       // 只读位置与 uv
-      { attributes: [{ name: "a_Position", type: "vec3", location: 0 }, { name: "a_TexCoord", type: "vec2", location: 1 }] },
+      {
+        attributes: [
+          { name: "a_Position", type: "vec3", location: 0 },
+          { name: "a_TexCoord", type: "vec2", location: 1 },
+        ],
+      },
       // 另读法线：格式没有法线时缺属性
-      { attributes: [{ name: "a_Position", type: "vec3", location: 0 }, { name: "a_Normal", type: "vec3", location: 1 }] },
+      {
+        attributes: [
+          { name: "a_Position", type: "vec3", location: 0 },
+          { name: "a_Normal", type: "vec3", location: 1 },
+        ],
+      },
     ],
     modelMaterials: {
       "materials/ok.json": { passes: [{ program: 0 }], usable: true },

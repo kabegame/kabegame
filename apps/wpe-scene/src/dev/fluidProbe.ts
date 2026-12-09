@@ -1,9 +1,10 @@
 /**
  * 流体 effect 的单步隔离与长程回放（P7d 步骤 3 验收，dev 专用，经 `window.__kabegameSceneProbe.fluid` 调用）。
  *
- * 和 `renderFrame` 的区别：`renderFrame` 的回放只步进粒子、最后编码一帧；流体的模拟在 effect 的 fbo 里，跨帧保留，所以这里
- * **每帧完整编码一次**（`sync` → `stepParticles` → `setCamera` → `setParallax` → `update` → `encode` → 提交，同渲染器与
- * `renderFrame` 的 profile 帧），逐帧的 `g_Frametime` / `g_Time` / 指针由调用方给（取自 WPE 抓帧的常量缓冲）。
+ * 每帧完整编码一次（`sync` → `stepParticles` → `setCamera` → `setParallax` → `update` → `encode` → 提交，同渲染器）：流体的模拟
+ * 在 effect 的 fbo 里、跨帧保留，所以逐帧都要真的画。`renderFrame` 给了 `particles.dts` 时同样每帧都画（`replayReadback` 的
+ * `encodeFrame`），这里的区别是能把 fbo 换成指定内容（`inject`）、读回 fbo 本身而不是场景目标，且逐帧的 `g_Frametime` /
+ * `g_Time` / 指针由调用方给（取自 WPE 抓帧的常量缓冲）。
  *
  * 用法：
  * - **单步隔离**：建好场景后把图层 effect 的 fbo 换成 WPE 这一帧开始时的内容（`inject`，RenderDoc 存的 DDS，经 `fetch(file:)` 读，

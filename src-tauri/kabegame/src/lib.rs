@@ -189,6 +189,9 @@ fn init_pre(
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
     // AppPaths 此时已就绪（桌面 / Android 由 pathes 插件 setup 初始化，web 在 init 里先初始化）。
     crate::logging_setup::attach_log_dir();
+    if let Some(note) = kabegame_core::crawler::proxy::desktop_proxy_note() {
+        tracing::info!("没有代理环境变量，按桌面的代理设置走代理（{note}）");
+    }
     crate::core_init::init_fast_globals()?;
     kabegame_core::kb_debug!(
         std::env::var("KABEGAME_DEBUG_SESSION_ID").unwrap_or_else(|_| "backend".to_string()),
@@ -215,6 +218,10 @@ fn init_pre(
     if let Err(e) = crate::wallpaper::wpe_scene_host::register_capability(app_handle) {
         tracing::warn!("场景宿主 capability 注册失败: {e}");
     }
+
+    // 托盘有没有地方显示：托盘本身到 init_post 才建，但启动页阶段关闭主窗口就要按它判断（隐藏还是退出）
+    #[cfg(all(not(target_os = "android"), not(feature = "web")))]
+    tray::detect_tray_host();
 
     // 命令行带 --minimized 时不创建主窗口，避免窗口闪现；托盘/IPC 显示时由 ensure_main_window 再创建
     #[cfg(all(not(target_os = "android"), not(feature = "web")))]
@@ -598,15 +605,37 @@ pub(crate) fn configure_app(
                     let _ = window.hide();
                     api.prevent_close();
                 }
-                // 主窗口关闭一律只隐藏、保活在托盘（三平台一致，不询问也不退出）。
-                // 退出走托盘菜单「退出」/ macOS Cmd+Q / `exit_app`。
+                // 主窗口关闭：有托盘就只隐藏、保活在托盘（退出走托盘菜单「退出」/ macOS Cmd+Q / `exit_app`）。
+                // 没有托盘（Linux 原版 GNOME 等）时隐藏了就退不出去：主界面起来了交给页面问要不要退出，
+                // 还在启动页（问不了）就直接退出。见 `tray::main_window_close_action`。
                 if window.label() == "main" {
                     api.prevent_close();
-                    if let Err(e) = commands::window::hide_main_window(window.app_handle().clone())
-                    {
-                        tracing::warn!("关闭主窗口时隐藏失败: {e}");
+                    let app = window.app_handle().clone();
+                    let ready = matches!(
+                        kabegame_core::storage::startup_state::snapshot(),
+                        kabegame_core::storage::startup_state::StartupPhase::Ready
+                    );
+                    match tray::main_window_close_action(tray::tray_available(), ready) {
+                        tray::MainWindowClose::Hide => {
+                            if let Err(e) = commands::window::hide_main_window(app) {
+                                tracing::warn!("关闭主窗口时隐藏失败: {e}");
+                            }
+                        }
+                        tray::MainWindowClose::Ask => {
+                            if let Err(e) =
+                                app.emit_to("main", tray::MAIN_WINDOW_CLOSE_REQUESTED_EVENT, ())
+                            {
+                                tracing::warn!("没有托盘，通知主窗口问要不要退出失败: {e}");
+                            }
+                        }
+                        tray::MainWindowClose::Exit => commands::exit_app(app),
                     }
                 }
+            }
+            // 主窗口得失焦点时把托盘切换项的文字对一遍（最小化、还原等没有专门的事件）
+            #[cfg(not(feature = "web"))]
+            tauri::WindowEvent::Focused(_) if window.label() == "main" => {
+                tray::sync_window_item(window.app_handle(), None);
             }
             tauri::WindowEvent::Destroyed => {
                 // 窗口没了：它的网页壁纸音频 / 媒体订阅随之作废（frame 级的释放见 on_webview_event）
@@ -817,8 +846,6 @@ pub(crate) fn configure_app(
             set_download_interval_ms,
             get_network_retry_count,
             set_network_retry_count,
-            get_image_click_action,
-            set_image_click_action,
             get_gallery_image_aspect_ratio,
             set_gallery_image_aspect_ratio,
             get_gallery_image_object_position,
@@ -833,6 +860,8 @@ pub(crate) fn configure_app(
             set_surf_freeze_page,
             get_wallpaper_paused,
             set_wallpaper_paused,
+            get_wallpaper_muted,
+            set_wallpaper_muted,
             get_wpe_media_integration,
             set_wpe_media_integration,
             get_wpe_scene_force_render,
@@ -931,6 +960,8 @@ pub(crate) fn configure_app(
             open_file_folder,
             // --- Misc ---
             exit_app,
+            get_tray_available,
+            hide_main_window_to_background,
             get_startup_state,
             #[cfg(not(target_os = "android"))]
             check_for_updates,
@@ -1036,6 +1067,11 @@ pub(crate) fn configure_app(
             set_wpe_preview_settings,
             #[cfg(feature = "wpe")]
             get_wpe_follow_available,
+            // 开发期的 WPE 对照工具：让 WPE 从头放同一张壁纸，和预览同步起跑
+            #[cfg(all(debug_assertions, feature = "wpe"))]
+            wpe_dev_open_in_wpe,
+            #[cfg(all(debug_assertions, feature = "wpe"))]
+            wpe_dev_sync_start,
             #[cfg(feature = "wpe")]
             get_display_max_refresh_rate,
             #[cfg(feature = "wpe")]

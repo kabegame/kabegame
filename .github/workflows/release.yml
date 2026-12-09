@@ -1,180 +1,258 @@
-name: Release (cross-platform build and publish)
+name: Release
 
+# 正式发布：只认不带后缀的 `v<版本>` 标签（如 v4.7.1）。构建与 release-ci-test.yml 完全是
+# 同一套（build.yml），之后多三件事，严格按顺序：
+#
+#   1. 建 GitHub Release，body 取 versions/latest/changelog.md 的全文，三个平台的安装包挂上去；
+#   2. changelog 归档：versions/latest -> versions/v<版本>，单独一个提交；
+#   3. 把版本分支合进 main。
+#
+# 为什么 Release 既不是 draft 也不是 prerelease：应用内更新会跳过这两种（见
+# cocs/updater/AUTO_UPDATE_FLOW.md），发成那样等于不发。asset 名必须含模式 token `-standard_`
+# 与平台 token（win `…x64-setup.exe` / mac `…aarch64.dmg` / linux `…amd64.deb`），
+# release-plugin.ts 产出的名字已经满足，所以这里原样挂上去即可。
+#
+# 用 GITHUB_TOKEN 建的 Release 不会触发其他 workflow 的 release: published，所以在 publish 之后显式通过 workflow_call 调 aur-publish.yml。
 on:
   push:
     tags:
-      - "v*.*.*-ci"
+      - "v*.*.*"
+      # 测试标签（v4.7.1-ci-test.1）也能匹配上面那条 glob，排掉它们，交给 release-ci-test.yml
+      - "!v*-ci-test.*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Build ${{ matrix.platform.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        platform:
-          - name: windows
-            os: windows-latest
-          - name: macos
-            os: macos-latest
-          - name: linux
-            os: ubuntu-24.04
-    runs-on: ${{ matrix.platform.os }}
+    uses: ./.github/workflows/build.yml
 
-    steps:
-      - name: Checkout code (with submodules)
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          submodules: recursive
-
-      # CI 直接使用官方 deno 二进制；third-patches/deno 只补 libs/core，不影响 CLI 行为。
-      - name: Setup Deno 2.9.0
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: "2.9.0"
-
-      - name: Setup Rust 1.92.0
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: "1.92.0"
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt update && sudo apt install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            webkit2gtk-driver \
-            xvfb \
-            libgtk-3-dev \
-            libsoup-3.0-dev \
-            patchelf \
-            pkg-config \
-            nasm \
-            libx264-dev
-
-      - name: macOS x264 (for FFmpeg/rsmpeg)
-        if: runner.os == 'macOS'
-        run: |
-          brew install x264 nasm
-
-      # Windows：FFmpeg 须用 MinGW 编出动态库（libav* DLL），并用 gendef + MSVC lib.exe 生成导入库。
-      # 主程序仍是 windows-msvc，经导入库链接这些 DLL。
-      - name: Setup MSYS2 (MinGW x264 + gendef) [Windows]
-        if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          # 继承 Windows PATH，使 msvc-dev-cmd 设置的 lib.exe 在 MSYS2 shell 中可用
-          path-type: inherit
-          install: >-
-            base-devel
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-x264
-            mingw-w64-x86_64-tools-git
-            nasm
-            make
-            pkgconf
-
-      - name: Setup MSVC environment (lib.exe for import libs) [Windows]
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Install JavaScript dependencies (frozen lockfile)
-        run: deno install --frozen
-
-      - name: Install tauri-cli 2.10.0
-        run: cargo install tauri-cli --version 2.10.0
-
-      # 构建 libav*（rsmpeg 链接所需）。须在 cargo 构建之前执行：
-      #   - Unix：静态库 bin/{macos|linux}/{arm64|x86_64}/FFmpeg-build/install/lib/*.a
-      #   - Windows：动态库 bin/windows/x86_64/FFmpeg-build/install/bin/*.dll
-      #     + install/lib/*.lib 导入库（MSYS2 + lib.exe），打包阶段再收集到 bin/windows/
-      - name: Build FFmpeg libraries (rsmpeg) [Unix]
-        if: runner.os != 'Windows'
-        run: deno task build:ffmpeg
-
-      - name: Build FFmpeg libraries (rsmpeg) [Windows]
-        if: runner.os == 'Windows'
-        # 保持 MSYS2 shell，确保 deno 继承 MinGW autotools 与 MSVC lib.exe 所需的 PATH。
-        shell: msys2 {0}
-        run: deno run -A scripts/build-ffmpeg.ts
-
-      - name: Build CLI (required before main packaging)
-        run: deno task b -c kabegame-cli
-
-      - name: Build main standard release package
-        run: deno task b -c kabegame --mode standard --release
-
-      - name: Build main light release package
-        run: deno task b -c kabegame --mode light --release
-
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ matrix.platform.name }}
-          # 构建产物汇集目录，单一来源见 scripts/utils.ts 的 RELEASE_DIR
-          path: .kabegame/release/*
-          if-no-files-found: error
-
-  release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
+  publish:
+    name: Publish
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.ctx.outputs.tag }}
+      release_created: ${{ steps.release.outputs.created }}
+    env:
+      GH_TOKEN: ${{ github.token }}
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      # 要完整历史：后面要在版本分支上提交、并把它合进 main
+      - name: Checkout
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: release-*
-          path: release
-          merge-multiple: true
-
-      - name: Generate changelog
-        id: changelog
-        shell: bash
+      - name: Resolve version and branch
+        id: ctx
         run: |
-          CURRENT_TAG="${GITHUB_REF_NAME}"
-          PREV_TAG=$(git tag --sort=-version:refname | awk -v current="$CURRENT_TAG" '$0 != current {print; exit}')
-
-          if [ -z "$PREV_TAG" ]; then
-            CHANGES=$(git log --pretty=format:"- %s (%h)" --no-merges 2>/dev/null || echo "- no changes")
-          else
-            CHANGES=$(git log "${PREV_TAG}..${CURRENT_TAG}" --pretty=format:"- %s (%h)" --no-merges 2>/dev/null || echo "- no changes")
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          cargo=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          echo "tag=$tag  version=$version  Cargo.toml=$cargo"
+          if [ "$version" != "$cargo" ]; then
+            echo "::error::Tag $tag does not match Cargo.toml version $cargo (run deno task set-version v<version> first)"
+            exit 1
           fi
-
+          # 标签所在的版本分支：分支按版本归组，形如 v4.7.1/main（见 AGENTS.md「分支命名」）
+          branch="v$version/main"
+          if ! git rev-parse --verify --quiet "origin/$branch" >/dev/null; then
+            echo "::error::Branch origin/$branch not found; the tag should sit on the version branch"
+            exit 1
+          fi
+          # 标签必须是那个分支上的提交，否则归档与合并会把无关的东西带进 main
+          if ! git merge-base --is-ancestor "$tag" "origin/$branch"; then
+            echo "::error::Tag $tag is not an ancestor of origin/$branch"
+            exit 1
+          fi
           {
-            echo "changelog<<EOF"
-            echo "## Changes"
-            echo ""
-            echo "$CHANGES"
-            echo "EOF"
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "branch=$branch"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+      - name: Check the changelog exists
+        run: |
+          set -euo pipefail
+          log="versions/latest/changelog.md"
+          test -f "$log"
+          head -1 "$log"
+          # 标题必须是这个版本的，否则说明 latest 还没跟上（或者已经归档过了）
+          if ! head -1 "$log" | grep -qF "v${{ steps.ctx.outputs.version }}"; then
+            echo "::error::$log does not start with v${{ steps.ctx.outputs.version }}"
+            exit 1
+          fi
+          test -s versions/latest/regression.md
+          if [ -d "versions/v${{ steps.ctx.outputs.version }}" ]; then
+            echo "::error::versions/v${{ steps.ctx.outputs.version }} already exists - already archived?"
+            exit 1
+          fi
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Kabegame ${{ github.ref_name }}
-          body: ${{ steps.changelog.outputs.changelog }}
-          draft: false
-          prerelease: false
-          files: release/*
+          pattern: kabegame-${{ steps.ctx.outputs.tag }}-*
+          path: artifacts
+          merge-multiple: true
+
+      # 三个平台的包必须齐，而且名字要能被应用内更新认出来（见文件头注释）
+      - name: Verify release assets
+        run: |
+          set -euo pipefail
+          ls -la artifacts
+          for pattern in '*-standard_*_x64-setup.exe' '*-standard_*_aarch64.dmg' '*-standard_*_amd64.deb'; do
+            # shellcheck disable=SC2086
+            found=$(find artifacts -maxdepth 1 -name "$pattern" | head -1)
+            if [ -z "$found" ]; then
+              echo "::error::no asset matching $pattern - the updater would not find it"
+              exit 1
+            fi
+            echo "  ok: $(basename "$found")"
+          done
+
+      # Release body = 产物说明表格 + changelog。加表格是因为用户面对 exe / dmg / deb / rpm /
+      # cli 一堆文件时常不知道该下哪个。表格按 artifacts 里**实际存在**的文件生成，不写死清单，
+      # 这样哪天少出一种包也不会列出不存在的文件。
+      - name: Build the release notes
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "## 下载哪个"
+            echo ""
+            echo "| 文件 | 适用 | 怎么用 |"
+            echo "| --- | --- | --- |"
+          } > "$notes"
+
+          row() {   # row <glob> <适用> <怎么用>
+            local f
+            f=$(find artifacts -maxdepth 1 -name "$1" -printf '%f\n' | sort | head -1)
+            [ -n "$f" ] || return 0
+            printf '| `%s` | %s | %s |\n' "$f" "$2" "$3" >> "$notes"
+          }
+          row 'Windows-*-setup.exe' 'Windows 10 / 11（64 位）' '双击安装'
+          row 'MacOS-*.dmg' 'macOS（Apple 芯片）' '打开后把 Kabegame 拖进「应用程序」'
+          row 'Linux-*.deb' 'Debian / Ubuntu（64 位）' '`sudo apt install ./<文件名>`'
+          row 'Linux-*.rpm' 'Fedora / openSUSE（64 位）' '`sudo dnf install ./<文件名>`'
+          # CLI 三个平台各一个、说明相同，合成一行
+          cli=$(find artifacts -maxdepth 1 -name 'kabegame-cli-*' | wc -l)
+          if [ "$cli" -gt 0 ]; then
+            printf '| `kabegame-cli-standard_*`（%s 个） | 三个桌面平台 | 无界面的命令行版，给自动化与插件开发用；**平常使用不需要** |\n' \
+              "$cli" >> "$notes"
+          fi
+
+          # changelog 的第一行是 `# v<版本> changelog`，与 Release 标题重复，跳掉它
+          {
+            echo ""
+            tail -n +2 versions/latest/changelog.md
+          } >> "$notes"
+
+          echo "--- release notes ---"
+          head -20 "$notes"
+          echo "..."
+          echo "notes=$notes" >> "$GITHUB_ENV"
+
+      # 不是 draft、不是 prerelease：应用内更新会跳过那两种
+      - name: Create the GitHub Release
+        id: release
+        run: |
+          set -euo pipefail
+          gh release create "${{ steps.ctx.outputs.tag }}" \
+            --title "${{ steps.ctx.outputs.tag }}" \
+            --notes-file "$notes" \
+            --verify-tag \
+            artifacts/*
+          gh release view "${{ steps.ctx.outputs.tag }}" --json isDraft,isPrerelease,assets \
+            --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease) assets=\(.assets | length)"'
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      - name: Archive the changelog (its own commit)
+        run: |
+          set -euo pipefail
+          version="${{ steps.ctx.outputs.version }}"
+          branch="${{ steps.ctx.outputs.branch }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch" "origin/$branch"
+
+          # latest -> v<版本>，用 git mv 让历史能追踪这次改名
+          git mv versions/latest "versions/v$version"
+
+          # 再给 latest 起一份空骨架。下一个版本号在这里还不知道，按 patch 递增猜一个；
+          # 实际发的不是这个号时，`deno task set-version` 会改掉标题。
+          next=$(printf '%s\n' "$version" | awk -F. '{ printf "%s.%s.%d", $1, $2, $3 + 1 }')
+          mkdir -p versions/latest
+          cat > versions/latest/changelog.md <<EOF
+          # v$next changelog
+
+          ## 用户侧
+
+          ### Added
+
+          ### Changed
+
+          ### Fixed
+
+          ## 开发侧
+
+          ### Added
+
+          ### Changed
+
+          ### Fixed
+          EOF
+          printf '# v%s regression\n' "$next" > versions/latest/regression.md
+
+          git add versions
+          git commit -m "chore: archive v$version versions
+
+          versions/latest 归档到 versions/v$version（由 release.yml 在发布 $version 时自动提交），
+          latest 起 v$next 的空骨架。下一个版本不是 v$next 时用 deno task set-version 改标题。"
+          git push origin "$branch"
+          git log --oneline -1
+
+      # 放在最后：前面任一步失败都不该动 main
+      - name: Merge the version branch into main
+        run: |
+          set -euo pipefail
+          branch="${{ steps.ctx.outputs.branch }}"
+          git fetch origin main
+          git checkout -B main origin/main
+          # --no-ff：让每次发布在 main 上留下一个合并点
+          if ! git merge --no-ff "$branch" -m "chore: merge $branch into main (${{ steps.ctx.outputs.tag }})"; then
+            git merge --abort || true
+            echo "::error::merging $branch into main hit conflicts - resolve it by hand"
+            exit 1
+          fi
+          git push origin main
+          git log --oneline -3
+
+      - name: Summary
+        run: |
+          {
+            echo "## ${{ steps.ctx.outputs.tag }} published"
+            echo ""
+            echo "- Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ steps.ctx.outputs.tag }}"
+            echo "- changelog archived to \`versions/v${{ steps.ctx.outputs.version }}\`"
+            echo "- \`${{ steps.ctx.outputs.branch }}\` merged into \`main\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-aur:
+    name: Publish to AUR
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.outputs.release_created == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/aur-publish.yml
+    with:
+      tag: ${{ needs.publish.outputs.tag }}
+    secrets: inherit

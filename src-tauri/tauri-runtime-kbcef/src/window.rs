@@ -720,9 +720,12 @@ mod imp {
             self.send_set(runtime::WindowSet::Focusable(focusable))
         }
         fn set_icon(&self, icon: Icon) -> Result<()> {
-            let icon = TaoIcon::from_rgba(icon.rgba.into_owned(), icon.width, icon.height)
+            let (width, height) = (icon.width, icon.height);
+            let rgba = icon.rgba.into_owned();
+            // 与建窗时的 `icon` 同一条校验（长度与宽高是否相符）
+            TaoIcon::from_rgba(rgba.clone(), width, height)
                 .map_err(|e| Error::InvalidIcon(Box::new(e)))?;
-            self.send_set(runtime::WindowSet::Icon(icon))
+            self.send_set(runtime::WindowSet::Icon(rgba, width, height))
         }
         fn set_skip_taskbar(&self, skip: bool) -> Result<()> {
             self.send_set(runtime::WindowSet::SkipTaskbar(skip))

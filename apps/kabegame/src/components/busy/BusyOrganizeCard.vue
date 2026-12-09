@@ -7,10 +7,10 @@
     cancellable
     @cancel="organizeService.cancel()"
   >
-    <span class="shrink-0">
+    <span>
       {{ store.progress.processedGlobal.toLocaleString() }} / {{ store.progress.libraryTotal.toLocaleString() }}
     </span>
-    <span class="ml-auto min-w-0 truncate">
+    <template #detail>
       {{
         showPalettes
           ? t("gallery.organizingDetailWithPalette", {
@@ -23,7 +23,7 @@
               regenerated: store.progress.regenerated,
             })
       }}
-    </span>
+    </template>
   </BusyTaskCard>
 </template>
 

@@ -19,7 +19,7 @@ deno task dev:frontend            # 仅启动前端（不含 Tauri，端口 1420
 
 场景宿主 `apps/wpe-scene`（P3-0）：桌面 dev / build 不带 `--skip vue` 时由 `WpeSceneHostPlugin` 先构建（宿主的 vite build 与 vitest 开始前先确保 wpesl2wgsl / wpefont 两个 wasm 是最新的并拷进 `src/`，见 `apps/wpe-scene/wasmDeps.ts`）；Android / Web 不构建，Android 还会删掉 `resources/wpe-scene` 的 prod 残留，免得被注入 APK。dev 用 `--mode development` 直接写进 `<target>/debug/resources/wpe-scene`（不经 tauri-build 复制，改宿主后跑 `deno task --cwd apps/wpe-scene build --mode development` 或带同一 mode 的 `watch`、重载 iframe 即生效，不重编 Rust），并删掉 `src-tauri/kabegame/resources/wpe-scene` 的 prod 残留；build 写进 `src-tauri/kabegame/resources/wpe-scene` 随安装包分发。见 `cocs/wpe/scene/HOST.md`「场景宿主」。
 
-Plasma 壁纸插件 `src-plasma-wallpaper-plugin/`（Linux 插件模式）：`deno task build:plasma-plugin` 用 cmake 构建 C++ QML 模块、拼出 KPackage 到 `bin/linux/<arch>/plasma-wallpaper-plugin-build/package/org.kabegame.wallpaper`（架构子目录，OSPlugin 清暂存目录时不删）。Linux standard 的 dev / build 由 `PlasmaWallpaperPlugin` 拷进 resources（dev 直接写 `<target>/debug/resources/plasma-wallpaper` 并删掉 prod 残留，build 写 `src-tauri/kabegame/resources/plasma-wallpaper`）；其它平台与 Android 删掉 prod 残留；没有产物只告警。改了插件要加 `REVISION`；用户的 Qt 不能比构建时的旧，出货要对着 Qt 6.6 构建：`--qt <Qt 安装前缀>` 指向 Qt 官方二进制装的 6.6（如 `~/Qt/6.6.3/gcc_64`），不带时用系统 Qt、只适合开发；CMake 构建目录按系统与 Qt 分开（`cmake-r<修订>-<系统>-<Qt>`），见插件 README「构建与分发」。
+Plasma 壁纸插件 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/`（Linux 插件模式）：`deno task build:plasma-plugin` 用 cmake 构建 C++ QML 模块、拼出 KPackage 到 `bin/linux/<arch>/plasma-wallpaper-plugin-build/package/org.kabegame.wallpaper`（架构子目录，OSPlugin 清暂存目录时不删）。Linux standard 的 dev / build 由 `PlasmaWallpaperPlugin` 拷进 resources（dev 直接写 `<target>/debug/resources/plasma-wallpaper` 并删掉 prod 残留，build 写 `src-tauri/kabegame/resources/plasma-wallpaper`）；其它平台与 Android 删掉 prod 残留；没有产物只告警。改了插件要加 `REVISION`；用户的 Qt 不能比构建时的旧，出货要对着 Qt 6.6 构建：`--qt <Qt 安装前缀>` 指向 Qt 官方二进制装的 6.6（如 `~/Qt/6.6.3/gcc_64`），不带时用系统 Qt、只适合开发；CMake 构建目录按系统与 Qt 分开（`cmake-r<修订>-<系统>-<Qt>`），见插件 README「构建与分发」。
 
 ### 构建
 ```bash
@@ -29,7 +29,7 @@ deno task b -c kabegame --skip cargo       # 仅构建 Vue
 deno task b -c kabegame --skip vue         # 仅构建 Cargo
 deno task b --release                  # 将产物复制到 release/
 deno task b -c kabegame --mode android     # 构建 Android APK/AAB（除非传入 --target/-t，
-                                       # 否则 mode-plugin 会注入 --target aarch64；gen/android RustPlugin.kt 仅有 arm64 flavor）
+                                       # 否则 mode-plugin 会注入 --target aarch64；packages/kabegame-android 的 RustPlugin.kt 仅有 arm64 flavor）
 deno task build:web                    # Web 发布版（demo.kabegame.com）：宿主机负责构建全部 JS（Vite 的 dist-kabegame-web
                                        # + 插件 .kgpg），docker（linux/amd64）通过 --skip vue 仅构建 Rust。
                                        # 前端输出目录按模式区分，必须保持独立：web →
@@ -204,6 +204,15 @@ CEFBUILD=~/kabegame-cefbuild deno task build:chromium  # 从 third/cef 构建 CE
                                  # 预检保护会拒绝默认 CHROMIUM_DIR（third/chromium/）；
                                  # 参见 src-tauri/tauri-runtime-kbcef/README.md。请用同卷 mv 移动现有 checkout
                                  # （即时重命名，无需复制 60GB）。
+deno task build:chromium --prebuilt  # 不编：按 third/cef 打好补丁的源码算出 cef@<提交>（与真编时固化到
+                                 # kabegame-build 分支的提交同一个值，见 cefBuildCommit），从
+                                 # kabegame/kabegame-cef-builds 的 Releases 找宿主三元组的同名包，
+                                 # 按附件 digest 校验 sha256 后解压替换 bin/{platform}/{arch}/cef-build/。
+                                 # 只看提交与三元组、不看包名里的 Kabegame 版本；找不到就报已发的包并提示自己编。
+                                 # 包格式按本机有什么工具挑：有 zstd + tar 就取更小的 .tar.zst，否则取内容相同的
+                                 # .zip（unzip / bsdtar / Windows 的 Expand-Archive），所以 CI 上不必为它装 zstd。
+                                 # 有 GH_TOKEN / GITHUB_TOKEN 就带上（放宽 API 限流）。
+                                 # .github/workflows/release.yml 用它取 CEF。
 deno task build:wpesl2wgsl       # 把 src-tauri/wpesl2wgsl（WPE 着色器 → WGSL）编成 wasm，
                                  # 输出 bin/wasm/wpesl2wgsl/wpesl2wgsl.wasm（已被 git 忽略，与平台无关）。
                                  # 需要 rustup 目标 wasm32-unknown-unknown（缺失时报错并给出 rustup target add 命令）；

@@ -25,8 +25,23 @@
       </Tooltip>
     </div>
     <Progress v-if="progress !== undefined" :value="progress" />
-    <div v-if="$slots.default" class="flex min-w-0 items-center gap-2.5 text-[12px] tabular-nums text-kb-fg-muted">
+    <!-- 明细一行：左边默认插槽（进度计数）固定不动；右边 #detail 靠右，放不下时不截断、横向滚动查看。
+         滚轮也能横滚，文字在两缘淡出提示还有内容（v-hscroll-fade 的遮罩变体）；不用 ScrollArea：它悬停时浮出的
+         滚动条会压在这一行 12px 的字上，原生滚动条也藏掉；overscroll-x-contain：横滑到头不把手势传给外层
+         （外层若能横滚会跟着动，macOS 触控板还会触发「后退」）。靠右用 ml-auto 而不是 justify-end：后者溢出到左边、滚不到。 -->
+    <div
+      v-if="$slots.default || $slots.detail"
+      class="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-[12px] tabular-nums text-kb-fg-muted"
+    >
       <slot />
+      <div v-if="$slots.detail" v-hscroll-fade class="kb-hscroll-fade-mask min-w-0 flex-1">
+        <div
+          data-kb-hscroll-viewport
+          class="flex overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
+        >
+          <span class="ml-auto flex-none"><slot name="detail" /></span>
+        </div>
+      </div>
     </div>
   </article>
 </template>
@@ -34,7 +49,8 @@
 <script setup lang="ts">
 /**
  * 后台任务卡片的共用外壳（整理、清理隐藏、文件夹同步、元数据迁移、回填、下载更新）：
- * 图标 + 标题 / 副标题 + 右侧百分比 + 取消，下面一条进度，再下面一行明细（默认插槽）。
+ * 图标 + 标题 / 副标题 + 右侧百分比 + 取消，下面一条进度，再下面一行明细：
+ * 默认插槽在左（进度计数，固定），`#detail` 在右（补充说明，放不下时横向滚动）。
  * 各卡片只管取数；中性底色，进行中的进度用强调色。
  */
 import type { Component } from "vue";

@@ -4,14 +4,14 @@
     <DialogPortal>
       <DialogOverlay
         data-kb-motion
-        class="fixed inset-0 bg-[var(--kb-overlay)] data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
+        class="fixed inset-app bg-[var(--kb-overlay)] data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
         :style="{ zIndex }"
       />
       <DialogContent
         data-kb-trap
         data-kb-motion
         v-bind="description ? {} : NO_DESCRIPTION"
-        class="fixed inset-0 m-auto box-border flex h-fit max-h-[min(85vh,calc(100vh-32px))] w-[calc(100vw-32px)] flex-col rounded-kb-lg bg-kb-surface-raised text-kb-fg shadow-kb-lg outline-none data-[state=open]:animate-[kb-pop-in_180ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_120ms_ease-in]"
+        class="fixed inset-app m-auto box-border flex h-fit max-h-[min(85vh,calc(100vh_-_var(--kb-titlebar-h,0px)_-_32px))] w-[calc(100vw-32px)] flex-col rounded-kb-lg bg-kb-surface-raised text-kb-fg shadow-kb-lg outline-none data-[state=open]:animate-[kb-pop-in_180ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_120ms_ease-in]"
         :style="contentStyle"
         @pointer-down-outside="onPointerDownOutside"
         @focus-outside="keepOpenOnToast"
@@ -93,7 +93,7 @@ const props = withDefaults(
     bodyClass?: string;
     /** 固定高度（默认随内容、最高 85vh）：正文自己管内部滚动的工作台类对话框用 */
     height?: number | string;
-    /** 铺满窗口、去掉圆角（紧凑档的大对话框） */
+    /** 铺满窗口（自绘标题栏之下）、去掉圆角（紧凑档的大对话框） */
     fullscreen?: boolean;
     /** 打开方标记（如看板娘自己的对话框传 "kamechan"），常驻浮层排层级时据此排除自己打开的，见 layer.ts */
     layerOwner?: string;
@@ -114,7 +114,7 @@ const contentStyle = computed(() => {
       zIndex: zIndex.value,
       width: "100vw",
       maxWidth: "none",
-      height: "100vh",
+      height: "calc(100vh - var(--kb-titlebar-h, 0px))",
       maxHeight: "none",
       borderRadius: 0,
     };

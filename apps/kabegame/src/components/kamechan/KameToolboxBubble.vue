@@ -120,6 +120,9 @@ const bubbleStyle = computed(() => ({
   gap: 2px;
   max-height: min(52vh, 420px);
   overflow-y: auto;
+  /* 只竖向滚：工具列表的分隔线用 -mx-1.5 往两侧伸 6px（为侧栏浮层的内边距设计），这里没有内边距，
+     overflow-y: auto 又让横向也成了 auto，整个正文区会横着滚 6px（在忙碌卡片明细行上横滑到头时最明显）。 */
+  overflow-x: hidden;
 }
 
 .kame-bubble-enter-active,

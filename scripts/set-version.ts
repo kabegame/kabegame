@@ -8,7 +8,8 @@
  *   1. 设置新版本并同步: deno task set-version 3.0.1
  *   2. 从 Cargo.toml 同步: deno task set-version --sync
  *
- * 会同步 README.md / README.en-US.md / README.ja.md / README.ko.md 中 GitHub Release 直链里的版本号。
+ * 会同步 README.md / README.en-US.md / README.ja.md / README.ko.md 中 GitHub Release 直链里的版本号，
+ * 以及 AUR 包（src-tauri/kabegame/packaging/linux/aur/kabegame-bin 的 PKGBUILD 与 .SRCINFO）的版本号。
  */
 
 import fs from "fs";
@@ -117,6 +118,58 @@ function updateMainEnvVersion(newVersion: string): void {
   console.log(`✓ Updated apps/kabegame/.env to ${newVersion}`);
 }
 
+const AUR_PACKAGE_DIR = "src-tauri/kabegame/packaging/linux/aur/kabegame-bin";
+
+/**
+ * 同步 AUR 包的版本号：PKGBUILD 的 `pkgver` 与 .SRCINFO 里对应的几行（.SRCINFO 是 `makepkg --printsrcinfo`
+ * 的产物，这里只做同样的文本替换，免得两个文件对不上）。
+ *
+ * 版本变了的时候另外做两件事：
+ * - `pkgrel` 归 1（它是「同一个版本的第几次打包」）；
+ * - 校验和换成 `SKIP`：它是上一个版本那个 deb 的，新版本的 deb 要发版后才有。发布到 AUR 时
+ *   `.github/workflows/aur-publish.yml` 会按 Release 上的 deb 填真实的版本号、`pkgrel` 与校验和，
+ *   仓库里这份只是模板；留着旧校验和只会让人以为它对得上。
+ * 版本没变时什么都不动（手改过的 `pkgrel`、校验和保留）。
+ */
+function updateAurPackageVersion(newVersion: string): void {
+  const pkgbuildPath = path.join(ROOT, AUR_PACKAGE_DIR, "PKGBUILD");
+  if (!fs.existsSync(pkgbuildPath)) {
+    return;
+  }
+  const pkgbuild = fs.readFileSync(pkgbuildPath, "utf8");
+  const oldVersion = pkgbuild.match(/^pkgver=(.*)$/m)?.[1]?.trim();
+  if (!oldVersion) {
+    throw new Error(`Could not find pkgver in ${AUR_PACKAGE_DIR}/PKGBUILD`);
+  }
+  if (oldVersion === newVersion) {
+    return;
+  }
+  fs.writeFileSync(
+    pkgbuildPath,
+    pkgbuild
+      .replace(/^pkgver=.*$/m, `pkgver=${newVersion}`)
+      .replace(/^pkgrel=.*$/m, "pkgrel=1")
+      .replace(/^sha256sums_x86_64=.*$/m, "sha256sums_x86_64=('SKIP')"),
+  );
+  console.log(`✓ Updated ${AUR_PACKAGE_DIR}/PKGBUILD to ${newVersion}`);
+
+  const srcinfoPath = path.join(ROOT, AUR_PACKAGE_DIR, ".SRCINFO");
+  if (!fs.existsSync(srcinfoPath)) {
+    return;
+  }
+  const srcinfo = fs.readFileSync(srcinfoPath, "utf8");
+  fs.writeFileSync(
+    srcinfoPath,
+    srcinfo
+      .replace(/^(\tpkgver = ).*$/m, (_line, prefix) => `${prefix}${newVersion}`)
+      .replace(/^(\tpkgrel = ).*$/m, (_line, prefix) => `${prefix}1`)
+      // source 行里版本出现三次：本地文件名、tag、资产名
+      .replace(/^(\tsource_x86_64 = ).*$/m, (line) => line.split(oldVersion).join(newVersion))
+      .replace(/^(\tsha256sums_x86_64 = ).*$/m, "$1SKIP"),
+  );
+  console.log(`✓ Updated ${AUR_PACKAGE_DIR}/.SRCINFO to ${newVersion}`);
+}
+
 const README_RELEASE_FILES = [
   "README.md",
   "README.en-US.md",
@@ -206,6 +259,7 @@ function setVersion(newVersion: string): void {
     updatePackageJsonVersions(newVersion);
     updateAllTauriConfs(newVersion);
     updateMainEnvVersion(newVersion);
+    updateAurPackageVersion(newVersion);
     updateReadmeKabegameReleaseLinks(previousVersion, newVersion);
     console.log(`\n🎉 Version successfully set to ${newVersion}!`);
   } catch (error) {
@@ -225,6 +279,7 @@ function syncVersion(): void {
     updatePackageJsonVersions(version);
     updateAllTauriConfs(version);
     updateMainEnvVersion(version);
+    updateAurPackageVersion(version);
     const readmeReleaseVer = readReadmeKabegameReleaseVersion();
     if (readmeReleaseVer) {
       updateReadmeKabegameReleaseLinks(readmeReleaseVer, version);

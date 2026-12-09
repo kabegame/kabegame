@@ -177,6 +177,11 @@ defineExpose({
     background: rgba(255, 255, 255, 0.2);
   }
 
+  /* 开着的开关类按钮（如开发期的「对齐到桌面」）：玻璃条上的高亮同样走白色系 */
+  &.is-active {
+    background: rgba(255, 255, 255, 0.36);
+  }
+
   svg {
     width: 18px;
     height: 18px;

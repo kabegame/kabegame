@@ -255,6 +255,18 @@ the frame that made the call. Design and app usage: the "子 frame IPC" section 
   Windows still gets `webview2-com` from `tauri-runtime` (pure Rust bindings, no system
   packages). Re-check on bump: the `default` list, and that no workspace crate relies on
   `tauri::Wry` outside Android (`cargo tree -e features -i tauri` shows who enables `default`).
+- `22-tauri-cli-android-project-dir.patch` — lets the Android Studio project live somewhere other
+  than `gen/android`. Upstream never fills cargo-mobile2's `project_dir`, so it falls back to that
+  default, and two more places spell the path out themselves. With `TAURI_ANDROID_PROJECT_DIR`
+  set (relative to the Tauri directory, e.g. kabegame's `packages/kabegame-android`):
+  `get_config` passes it as `project_dir` (cargo-mobile2 validates that it is inside the Tauri
+  directory and has no spaces), the CLI ↔ Gradle options-server file is written under
+  `<project dir>/.tauri/`, and `tauri icon` writes Android icons into that project. Unset or empty
+  keeps upstream behavior. Everything else already follows the CLI: tauri-build, tauri, wry and
+  plugin build scripts read `TAURI_ANDROID_PROJECT_PATH` / `WRY_ANDROID_KOTLIN_FILES_OUT_DIR`,
+  which the CLI derives from the config. Not covered: the dev watcher's built-in ignore list only
+  knows `gen/`, so the new directory must be listed in `.taurignore`. Re-check on bump: new
+  hard-coded `gen/android` in `crates/tauri-cli/src` (`grep -rn 'gen/android\|"gen"'`).
 
 The CEF runtime side of 18–19 (not a patch): `protocol::attach_request_frame` also inserts
 `SubframeId(frame.identifier())` for subframes, `ipc::post_message_request` carries it and accepts

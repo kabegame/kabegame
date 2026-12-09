@@ -19,29 +19,33 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "@kabegame/i18n";
 import { Upload } from "@lucide/vue";
-import { useModal } from "@/composables/useModal";
+import { useLayerZIndex } from "@/components/ui/layer";
+import { titlebarHeight } from "@/utils/windowFrame";
 
 const { t } = useI18n();
-const fileDropModal = useModal();
 
 const visible = ref(false);
 const label = ref(t("common.dragDropText"));
 const hint = ref<string | undefined>(undefined);
 const overlayRect = ref<DOMRect | null>(null);
 
-watch(visible, (v) => (v ? fileDropModal.open() : fileDropModal.close()));
+// 非模态层：每次显示向全局计数器取新号，拖到打开着的对话框上时浮层画在对话框之上
+const zIndex = useLayerZIndex(visible);
 
 const overlayStyle = computed(() => {
   const rect = overlayRect.value;
+  // 热区（如挂在 body 上的应用层根热区）可能伸进自绘标题栏：浮层只画标题栏以下的部分
+  const top = Math.max(rect?.top ?? 0, titlebarHeight.value);
+  const bottom = Math.max(rect?.bottom ?? 0, top);
   return {
-    zIndex: String(fileDropModal.zIndex.value),
-    top: `${rect?.top ?? 0}px`,
+    zIndex: String(zIndex.value),
+    top: `${top}px`,
     left: `${rect?.left ?? 0}px`,
     width: `${rect?.width ?? 0}px`,
-    height: `${rect?.height ?? 0}px`,
+    height: `${bottom - top}px`,
   };
 });
 

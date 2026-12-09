@@ -50,7 +50,7 @@
         side="bottom"
         align="start"
         :side-offset="sideOffset"
-        :collision-padding="8"
+        :collision-padding="popperCollisionPadding"
         :reference="anchorRef ?? undefined"
         :class="
           contentClass ??
@@ -96,6 +96,7 @@
  */
 import { computed, ref, watch } from "vue";
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot, useId } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { X } from "@lucide/vue";
 import { useI18n } from "@kabegame/i18n";
 import { useModalBack } from "@/composables/useModalBack";

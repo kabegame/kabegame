@@ -33,7 +33,7 @@ sudo apt install build-essential pkg-config cmake ninja-build git curl file nasm
   libpipewire-0.3-dev libspa-0.2-dev
 ```
 
-包名按 Ubuntu 22.04。PipeWire 是插件模式推流和音频频谱要用的，会真的链接进程序（deb 也声明了 `libpipewire-0.3-0` 依赖）。
+包名按 Ubuntu 22.04。PipeWire 是插件模式推流和音频频谱要用的，会真的链接进程序（deb 与 rpm 也都声明了对它的依赖）。
 22.04 自带的 PipeWire 开发包是 0.3.48，Rust 绑定 pipewire-rs 原本对着它编不过，靠 [pipewire-rs 补丁](./third-patches/pipewire-rs/README.md)
 补上，所以要先做完 [三方补丁](#三三方补丁) 再编译 Kabegame，不需要另找新版的 PipeWire 开发包。
 要开发 Plasma 壁纸插件的话，再装 Qt ≥ 6.6 的开发包（`qt6-base-dev qt6-declarative-dev`，Ubuntu 24.10 起 apt 才有 6.6），
@@ -72,14 +72,20 @@ deno task build:v8
 
 cef 是最重的（official build + PGO，第一次要编好几个小时）。官方预编译版不带 H.264 / AAC，而且 Kabegame 要给 CEF 打补丁，所以要用 Kabegame 自己编的。
 
-**直接下载**：不改 CEF 补丁的话，到 [kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds/releases) 下载和你的 Kabegame 版本对应的包（目前只有 Linux x86_64），解压到 `bin/<平台>/<架构>/`：
+**直接下载**：不改 CEF 补丁的话，用 [kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds/releases) 的预编译包（目前有 Linux x86_64 与 macOS Apple Silicon）。打完 [三方补丁](#三三方补丁) 后运行：
+
+```sh
+deno task build:chromium --prebuilt
+```
+
+包名里的 `cef@<提交>` 由上游 CEF 版本和 `third-patches/cef` 决定，与自己编时固化的提交是同一个值。脚本按 `third/cef` 打好补丁的源码算出它，到 Releases 里找当前平台的同名包，校验 sha256 后解压成 `bin/<平台>/<架构>/cef-build/`（替换已有的），也就是下面自己编导出的那个目录，下面的步骤都可以跳过。需要 `zstd` 与 `tar`。找不到对应的包，说明补丁改过或这个平台还没发，就要自己编。
+
+也可以手动下载，解压到 `bin/<平台>/<架构>/`：
 
 ```sh
 mkdir -p bin/linux/x86_64
 tar --zstd -xf kabegame-4.7.0-x86_64-unknown-linux-gnu-cef@5d98bc9d3.tar.zst -C bin/linux/x86_64
 ```
-
-解压出的 `bin/linux/x86_64/cef-build/` 就是下面自己编导出的那个目录，下面的步骤都可以跳过。包名里的 `cef@<提交>` 由上游 CEF 版本和 `third-patches/cef` 决定，改过补丁就对不上了，要自己编。
 
 **自己编**：要准备两样东西：
 
@@ -96,7 +102,7 @@ CEFBUILD=~/kabegame-cefbuild deno task build:chromium
 
 编好的 CEF 运行时导出到 `bin/<平台>/<架构>/cef-build/`，之后 dev、check、打包都自动从这里找，不用设环境变量。
 
-以后改了 CEF 补丁，再跑同一条命令就是增量编译。网络不好时加 `DEPOT_TOOLS_UPDATE=0`，跳过 depot_tools 的自更新（增量编译不需要联网，不加的话可能一直卡在更新上）。加 `--clean` 是从头编。
+以后改了 CEF 补丁，再跑同一条命令就是增量编译。增量编译不需要联网：depot_tools 已经停在 CEF 钉住的版本上时，脚本自动跳过它的自更新（首次与升级 CEF 之后才更新一次；要强制更新加 `DEPOT_TOOLS_UPDATE=1`，要强制跳过加 `DEPOT_TOOLS_UPDATE=0`）。加 `--clean` 是从头编。
 
 平台前提：macOS 要完整的 Xcode（Xcode 27 起自带的 SDK 比 Chromium 支持的新，脚本会自动退到机器上的 26.x SDK，也可以用 `MAC_SDK_PATH` 指定）；Windows 要在 MSYS2 里跑，从 VS x64 Native Tools 环境启动，构建根放在 NTFS 盘。更多见 [tauri-runtime-kbcef 的 README](./src-tauri/tauri-runtime-kbcef/README.md)。
 
@@ -111,7 +117,7 @@ deno task build:wpesl2wgsl
 
 ### Plasma 壁纸插件（Linux）
 
-KDE Plasma 桌面的插件模式要一个 Plasma 6 壁纸插件（C++ QML 模块，源码在 [src-plasma-wallpaper-plugin](./src-plasma-wallpaper-plugin/)）。开发时用系统的 Qt 就行：
+KDE Plasma 桌面的插件模式要一个 Plasma 6 壁纸插件（C++ QML 模块，源码在 [src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin](./src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/)）。开发时用系统的 Qt 就行：
 
 ```sh
 deno task build:plasma-plugin
@@ -131,7 +137,7 @@ deno task build:plasma-plugin --qt ~/Qt/6.6.3/gcc_64
 那就用 `pipx run --spec aqtinstall aqt install-qt …` 或者开一个 venv。
 
 脚本最后会打印用到的 Qt 版本，不是 6.6 时会提醒只适合开发。没有插件产物时 dev 和打包只告警，照常进行，只是没有插件模式。
-细节见 [插件 README](./src-plasma-wallpaper-plugin/README.md)「构建与分发」。
+细节见 [插件 README](./src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/README.md)「构建与分发」。
 
 ## 五、开发运行
 
@@ -162,13 +168,25 @@ deno task dev -c kabegame
 deno task b -c kabegame --release
 ```
 
-这会构建 dmp（macos）、installer exe（windows）、deb（ubuntu 22）。
+这会构建 dmg（macos）、installer exe（windows）、deb 与 rpm（linux）。
 
-Linux 的 deb 要在 Ubuntu 22.04 里构建：程序对 glibc 的要求取决于构建机，22.04 的 glibc 2.35 能覆盖 22.04、Debian 12 以后的系统。
-打包前先按上面用 Qt 6.6 编好 Plasma 壁纸插件，再紧接着打包。虚拟机怎么搭、完整步骤与验证见 [Linux 构建工作流](./cocs/build/LINUX_BUILD_WORKFLOW.md)。
+Linux 一次构建同时出两个包，内容相同、只是包装不同：
 
-构建安卓用 `deno task b -c kabegame --android --release`
-构建web用 `deno task build:web`，这会启动一个docker容器构建，固定的 aliyun centos 分发系统。
+| 包 | 给谁 | 构建产物 | 复制到 `.kabegame/release/` 的名字 |
+| --- | --- | --- | --- |
+| deb | Ubuntu、Debian 等 | `target/release/bundle/deb/` | `Linux-Kabegame-standard_<版本>_amd64.deb` |
+| rpm | Fedora、openSUSE 等 | `target/release/bundle/rpm/` | `Linux-Kabegame-standard_<版本>_x86_64.rpm` |
+
+两个包都要在 Ubuntu 22.04 里构建：程序对 glibc 的要求取决于构建机，22.04 的 glibc 2.35 能覆盖 22.04、Debian 12 以后的系统，
+以及现在还在维护的 Fedora。rpm 不需要另找一台 Fedora 来出：打包器是纯 Rust 的，不用装 `rpmbuild`，也不用多装别的包。
+打包前先按上面用 Qt 6.6 编好 Plasma 壁纸插件，再紧接着打包。虚拟机怎么搭、完整步骤与验证见 [Linux 构建工作流](./cocs/build/LINUX_BUILD_WORKFLOW.md)
+（rpm 的依赖怎么写、卸载脚本与 deb 共用等见其中「rpm 包」一节）。
+
+程序多链接了一个系统库时，`tauri.conf.json.handlebars` 里 deb 的 `depends`（写包名）与 rpm 的 `depends`（写库名，如
+`libgtk-3.so.0()(64bit)`）要一起加，否则对应发行版上装得上却起不来。
+
+构建安卓用 `deno task b -c kabegame --mode android --release`
+构建web用 `deno task build:web`，这会启动一个docker容器构建，固定的 aliyun centos 分发系统镜像构建。
 
 当前版本通过以下命令设置，例如 4.7.0
 
@@ -176,4 +194,4 @@ Linux 的 deb 要在 Ubuntu 22.04 里构建：程序对 glibc 的要求取决于
 deno task set-version v4.7.0 
 ```
 
-这会替换几个文件里的字符串达到目的，目前没有试过alpha等实验标签。
+这会替换几个文件里的字符串达到目的（`Cargo.toml`、前端的 `.env`、Tauri 配置模板、两个 SDK 包、README 里的下载链接、AUR 包的 `PKGBUILD` 与 `.SRCINFO`），目前没有试过alpha等实验标签。

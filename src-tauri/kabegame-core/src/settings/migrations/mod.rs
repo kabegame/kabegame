@@ -34,6 +34,7 @@ mod v003_wallpaper_rotation_path;
 mod v004_wallpaper_enabled;
 mod v005_wallpaper_targets;
 mod v006_drop_album_drive;
+mod v007_drop_image_click_action;
 
 type MigrationFn = fn(&mut Value) -> Result<(), String>;
 
@@ -75,9 +76,14 @@ const MIGRATIONS: &[Migration] = &[
         name: "drop_album_drive",
         up: v006_drop_album_drive::up,
     },
+    Migration {
+        version: 7,
+        name: "drop_image_click_action",
+        up: v007_drop_image_click_action::up,
+    },
 ];
 
-pub const LATEST_VERSION: u32 = 6;
+pub const LATEST_VERSION: u32 = 7;
 pub const VERSION_KEY: &str = "schemaVersion";
 
 pub fn current_version(json: &Value) -> u32 {
@@ -150,7 +156,11 @@ mod tests {
 
     #[test]
     fn runs_from_v0_to_latest() {
-        let mut v = json!({ "wallpaperStyle": "system", "wallpaperDisabled": true });
+        let mut v = json!({
+            "wallpaperStyle": "system",
+            "wallpaperDisabled": true,
+            "imageClickAction": "open",
+        });
         assert!(run_pending(&mut v).unwrap());
         assert_eq!(current_version(&v), LATEST_VERSION);
         // v001 把 system 换成 fill、v003 生成轮播路径，v005 再一起并入 multiple 目标
@@ -163,6 +173,7 @@ mod tests {
         assert_eq!(v["wallpaperDisplayMode"], "multiple");
         assert_eq!(v["wallpaperEnabled"], false);
         assert!(v.get("wallpaperDisabled").is_none());
+        assert!(v.get("imageClickAction").is_none());
     }
 
     #[test]

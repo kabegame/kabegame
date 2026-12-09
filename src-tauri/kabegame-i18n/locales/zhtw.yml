@@ -46,6 +46,14 @@ tray:
   showWindow: 顯示視窗
   hideWindow: 隱藏視窗
   nextWallpaper: 下一張桌布
+  wallpaperEnabled: 開啟桌布
+  wallpaperMode: 桌布模式
+  displayMode: 顯示器模式
+  wallpaperStyle: 顯示方式
+  wallpaperTransition: 過渡效果
+  wallpaperRotation: 桌布輪播
+  wallpaperPaused: 暫停桌布
+  wallpaperMuted: 桌布靜音
   quit: 結束
 
 notifications:

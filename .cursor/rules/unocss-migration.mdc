@@ -72,6 +72,9 @@ shortcuts: [
   `ElMessageBox`，自己实现、渲染在 `MessageBoxHost`）、加载遮罩在 `<script setup>` 里导入 `vLoading`。
 - 浮层的 z-index 不写死：用 `components/ui/layer.ts` 的 `useLayerZIndex`（打开时向全局计数器取号），层的点外部事件接
   `keepOpenOnToast`；已有组件都接好了，直接用 Reka 原语写新弹层时照做。页面级处理给浮层让路用 `isInAnyLayer`。
+- 主窗口在 Linux 与 macOS 上自绘标题栏，标题栏在应用之外、高于所有浮层：铺满视口的浮层写 `fixed inset-app`（不写 `inset-0`），用 `100vh` 算的高度上限减
+  `var(--kb-titlebar-h,0px)`，Reka 定位浮层的 `:collision-padding` 传 `components/ui/popper.ts` 的 `popperCollisionPadding`；
+  拖动区（`app-drag`）里要能点的元素写 `app-no-drag`。
 - 表单校验用 `components/ui/form.ts` 的 `useForm()` 与 `Field` 的 `validator`（返回错误文字）；
   Reka 的 `Select` / `Combobox` 选项值不能是空字符串（需要时编码，见 `KbSelect`）。
 - 「从选项里选一个值」用 `Combobox`；值就是输入的文字、候选只是捷径（地址栏）用 `Autocomplete`（回车提交原文，方向键选中才选候选）。

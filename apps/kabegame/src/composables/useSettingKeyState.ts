@@ -45,13 +45,13 @@ const WEB_READONLY_FEATURE_KEY_MAP: Partial<Record<AppSettingKey, string>> = {
   wallpaperVolume: "wallpaperPlayback",
   wallpaperVideoPlaybackRate: "wallpaperPlayback",
   wallpaperPaused: "wallpaperPlayback",
+  wallpaperMuted: "wallpaperPlayback",
   wallpaperRotationEnabled: "wallpaperRotation",
   wallpaperRotationIntervalMinutes: "wallpaperRotation",
   wallpaperMode: "wallpaper",
   windowState: "windowState",
   autoLaunch: "autoLaunch",
   defaultDownloadDir: "defaultDownloadDir",
-  imageClickAction: "imageClickAction",
 };
 
 function webReadonlyFeatureKey(key: AppSettingKey): string {

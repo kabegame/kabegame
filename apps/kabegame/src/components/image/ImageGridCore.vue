@@ -174,10 +174,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from "vue";
-import { FolderOpen, ZoomIn } from "@lucide/vue";
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from "vue";
 import { isInAnyLayer } from "@/components/ui/layer";
-import { useI18n } from "@kabegame/i18n";
 import ImageItem from "./ImageItem.vue";
 import type { ImageInfo } from "../../types/image";
 import EmptyState from "../common/EmptyState.vue";
@@ -187,7 +185,6 @@ import ScrollButtons from "../common/ScrollButtons.vue";
 import { useSettingsStore } from "../../stores/settings";
 import { useModal } from "../../composables/useModal";
 import { useUiStore } from "../../stores/ui";
-import { resolveSettingWithPrompt } from "../../composables/useSettingChoice";
 import { IS_WEB, IS_ANDROID } from "../../env";
 import ActionRenderer from "../ActionRenderer.vue";
 import type { ActionItem, ActionContext } from "../../actions/types";
@@ -292,7 +289,7 @@ const emit = defineEmits<{
   "open-gallery-filter": [target: ImageDetailGalleryFilterTarget];
   "open-color-sort": [hex: string];
   "open-surf-record": [target: ImageDetailSurfRecordTarget];
-  "image-dblclick": [payload: { action: "preview" | "open"; image: ImageInfo }];
+  "image-dblclick": [payload: { image: ImageInfo }];
   /** 用户在预览里要求切换；由上层算出目标 id 并回设 previewImage */
   "preview-switch": [payload: { direction: "prev" | "next"; source: "manual" | "slideshow" }];
   /** 弹窗按 id 解析失败；上层弹提示并清 previewedId */
@@ -305,7 +302,6 @@ const emit = defineEmits<{
 }>();
 
 const settingsStore = useSettingsStore();
-const { t } = useI18n();
 /** 本栅格实例内的选择集，不跨页面/路由共享 */
 const selectedIds = ref<Set<string>>(new Set());
 /** 手动播放的视频 id：点击右上角按钮切换 */
@@ -834,26 +830,7 @@ const handleRootClick = (event: MouseEvent) => {
   }
 };
 
-const resolveImageClickAction = () =>
-  resolveSettingWithPrompt("imageClickAction", {
-    title: t("common.chooseImageClickAction"),
-    options: [
-      {
-        id: "preview",
-        title: t('common["imageClick.preview.title"]'),
-        desc: t('common["imageClick.preview.desc"]'),
-        icon: markRaw(ZoomIn),
-      },
-      {
-        id: "open",
-        title: t('common["imageClick.open.title"]'),
-        desc: t('common["imageClick.open.desc"]'),
-        icon: markRaw(FolderOpen),
-      },
-    ],
-  });
-
-const handleItemClick = async (image: ImageInfo, index: number, event?: MouseEvent) => {
+const handleItemClick = (image: ImageInfo, index: number, event?: MouseEvent) => {
   if (!event) return;
   focusGrid();
 
@@ -863,17 +840,9 @@ const handleItemClick = async (image: ImageInfo, index: number, event?: MouseEve
     return;
   }
 
-  // 紧凑模式非选择模式下，单击直接预览
+  // 紧凑模式非选择模式下，单击直接预览（用系统程序打开走右键菜单）
   if ((isCompact.value || IS_ANDROID) && !androidSelectionMode.value) {
-    const action = await resolveImageClickAction();
-    if (action === "preview") {
-      openPreview(index);
-      return;
-    }
-    if (action === "open") {
-      void dispatchContextCommand(buildContextPayload("open", image));
-      return;
-    }
+    openPreview(index);
     return;
   }
 
@@ -900,26 +869,14 @@ function openPreview(index: number) {
   emit("preview-open", { image: img });
 }
 
-const handleItemDblClick = async (image: ImageInfo, index: number) => {
+/** 双击一律打开应用内预览；用系统程序打开走右键菜单的「打开」。 */
+const handleItemDblClick = (image: ImageInfo, index: number) => {
   // 紧凑模式选择中：快速连点会触发 dblclick，避免误开预览（单击已由 handleItemClick 处理）
   if ((isCompact.value || IS_ANDROID) && androidSelectionMode.value) {
     return;
   }
-  if (isCompact.value || IS_ANDROID || IS_WEB) {
-    emit("image-dblclick", { action: "preview", image });
-    openPreview(index);
-    return;
-  }
-  const action = await resolveImageClickAction();
-  if (action === "preview") {
-    emit("image-dblclick", { action: "preview", image });
-    openPreview(index);
-    return;
-  }
-  if (action === "open") {
-    emit("image-dblclick", { action: "open", image });
-    void dispatchContextCommand(buildContextPayload("open", image));
-  }
+  emit("image-dblclick", { image });
+  openPreview(index);
 };
 
 const handleItemContextMenu = (image: ImageInfo, index: number, event: MouseEvent) => {

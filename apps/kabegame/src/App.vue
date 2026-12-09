@@ -32,54 +32,60 @@
     </div>
     <!-- 全局文件拖拽提示层（仅非安卓平台，按热区定位，不遮挡交互） -->
     <FileDropOverlay ref="fileDropOverlayRef" />
-    <!-- 非紧凑布局：侧边栏 + 主内容 -->
-    <aside v-if="!uiStore.isCompact" class="app-sidebar">
-      <div class="flex h-16 flex-none items-center justify-center">
-        <img :src="appLogoUrl" alt="Logo" class="size-9 object-contain" title="Kabegame" draggable="false" />
-      </div>
-      <nav class="sidebar-nav flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-1">
-        <Tooltip v-for="item in sideNavItems" :key="item.index" :content="item.label" side="right">
-          <router-link
-            :to="item.index"
-            :class="[SIDEBAR_ITEM, activeRoute === item.index ? SIDEBAR_ITEM_ACTIVE : '']"
-            :aria-label="item.label"
-            :aria-current="activeRoute === item.index ? 'page' : undefined"
-          >
-            <component :is="item.icon" />
-            <CountBadge :count="item.badge ?? 0" />
-          </router-link>
-        </Tooltip>
-      </nav>
-      <!-- kamechan 开着时它就是工具箱入口（方案 2a），底部只留空白给立绘；隐藏后才回落到这里 -->
-      <template v-if="!kamechanEnabled">
-        <UpdateButton />
-        <div
-          class="flex flex-none flex-col items-center gap-1 border-t border-solid border-kb-line px-3 pb-3.5 pt-2.5 border-x-0 border-b-0"
-        >
-          <SidebarActivityBar v-if="busyEntryVisible" />
-          <Tooltip :content="$t('route.settings')" side="right">
-            <button
-              type="button"
-              :class="[SIDEBAR_ITEM, settingsActive ? SIDEBAR_ITEM_ACTIVE : '']"
-              :aria-label="$t('route.settings')"
-              @click="openSettingsEntry()"
-            >
-              <Settings />
-            </button>
-          </Tooltip>
-          <GlobalToolsPopover variant="sidebar" @open-settings="openSettingsEntry()" />
+    <!-- 自绘标题栏（无边框的主窗口）：单独一行、横跨整个窗口；全屏时不画 -->
+    <WindowTitleBar v-if="showTitleBar" />
+    <div class="app-body">
+      <!-- 非紧凑布局：侧边栏 + 主内容 -->
+      <aside v-if="!uiStore.isCompact" class="app-sidebar">
+        <!-- 画了标题栏时 logo 在标题栏左上角，这里不重复；没有标题栏的平台与窗口、窗口全屏时仍在侧栏顶部。
+             窗口按钮在左边的桌面上，标题栏左上角是按钮，logo 也放回这里 -->
+        <div v-if="showSidebarLogo" class="flex h-16 flex-none items-center justify-center">
+          <img :src="appLogoUrl" alt="Logo" class="size-9 object-contain" title="Kabegame" draggable="false" />
         </div>
-      </template>
-      <div v-else class="h-[210px] flex-none pointer-events-none" aria-hidden="true" />
-      <UpdateButton v-if="kamechanEnabled" corner />
-    </aside>
-    <main class="app-main">
-      <router-view v-slot="{ Component }" :key="routerViewKey">
-        <!-- <keep-alive> -->
-        <component :is="Component" />
-        <!-- </keep-alive> -->
-      </router-view>
-    </main>
+        <nav class="sidebar-nav flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-1">
+          <Tooltip v-for="item in sideNavItems" :key="item.index" :content="item.label" side="right">
+            <router-link
+              :to="item.index"
+              :class="[SIDEBAR_ITEM, activeRoute === item.index ? SIDEBAR_ITEM_ACTIVE : '']"
+              :aria-label="item.label"
+              :aria-current="activeRoute === item.index ? 'page' : undefined"
+            >
+              <component :is="item.icon" />
+              <CountBadge :count="item.badge ?? 0" />
+            </router-link>
+          </Tooltip>
+        </nav>
+        <!-- kamechan 开着时它就是工具箱入口（方案 2a），底部只留空白给立绘；隐藏后才回落到这里 -->
+        <template v-if="!kamechanEnabled">
+          <UpdateButton />
+          <div
+            class="flex flex-none flex-col items-center gap-1 border-t border-solid border-kb-line px-3 pb-3.5 pt-2.5 border-x-0 border-b-0"
+          >
+            <SidebarActivityBar v-if="busyEntryVisible" />
+            <Tooltip :content="$t('route.settings')" side="right">
+              <button
+                type="button"
+                :class="[SIDEBAR_ITEM, settingsActive ? SIDEBAR_ITEM_ACTIVE : '']"
+                :aria-label="$t('route.settings')"
+                @click="openSettingsEntry()"
+              >
+                <Settings />
+              </button>
+            </Tooltip>
+            <GlobalToolsPopover variant="sidebar" @open-settings="openSettingsEntry()" />
+          </div>
+        </template>
+        <div v-else class="h-[210px] flex-none pointer-events-none" aria-hidden="true" />
+        <UpdateButton v-if="kamechanEnabled" corner />
+      </aside>
+      <main class="app-main">
+        <router-view v-slot="{ Component }" :key="routerViewKey">
+          <!-- <keep-alive> -->
+          <component :is="Component" />
+          <!-- </keep-alive> -->
+        </router-view>
+      </main>
+    </div>
     <!-- 紧凑布局：底部 Tab 栏（长按操作由 ActionRenderer 统一处理） -->
     <nav
       v-if="uiStore.isCompact"
@@ -111,7 +117,7 @@
   </div>
 
   <!-- 全局模态单例与页面布局同级，避免继承 app-container 的 flex、定位和裁剪规则 -->
-  <PluginImportDialog v-model:open="importDialogOpen" :kgpg-path="importKgpgPath" />
+  <PluginImportDialog />
   <!-- 桌面 / web 非紧凑用设置弹窗；Android（含平板宽屏、横屏手机）与紧凑布局用全屏设置页 -->
   <SettingsDialog v-if="!settingsUsesRoute" v-model:open="settingsOpen" />
   <!-- 桌面端自动更新：更新日志弹窗 + 下载进度弹窗（全局唯一，常驻以便下载中刷新存活） -->
@@ -156,6 +162,7 @@ import { useTaskDrawerStore } from "./stores/taskDrawer";
 import { storeToRefs } from "pinia";
 import FileDropOverlay from "./components/FileDropOverlay.vue";
 import PluginImportDialog from "./components/import/PluginImportDialog.vue";
+import { usePluginImportStore } from "./stores/pluginImport";
 import CollectEntryHost from "./components/collect/CollectEntryHost.vue";
 import MissedRunsDialog from "./components/scheduler/MissedRunsDialog.vue";
 import AutoConfigDialog from "./components/scheduler/AutoConfigDialog.vue";
@@ -165,7 +172,11 @@ import FrameMonitor from "./components/common/FrameMonitor.vue";
 import KamechanMascot from "./components/kamechan/KamechanMascot.vue";
 import { useActiveRoute } from "./composables/useActiveRoute";
 import { useWindowTitleSync } from "./composables/useWindowTitle";
+import { useWindowFrameState } from "./composables/useWindowFrameState";
+import WindowTitleBar from "./components/window/WindowTitleBar.vue";
+import { applyTitlebarVars, HAS_CUSTOM_TITLEBAR } from "@/utils/windowFrame";
 import { useFileDrop } from "./composables/useFileDrop";
+import { useAppFileDrop } from "./composables/useAppFileDrop";
 import { listen, emit, UnlistenFn } from "@/api/rpc";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@/api/rpc";
@@ -192,6 +203,7 @@ import * as updaterService from "@/services/updater";
 import * as organizeService from "@/services/organize";
 import * as hiddenCleanupService from "@/services/hiddenCleanup";
 import * as userMessageService from "@/services/userMessages";
+import * as mainWindowCloseService from "@/services/mainWindowClose";
 import * as folderSyncService from "@/services/folderSync";
 import * as metadataMigrationService from "@/services/metadataMigration";
 import * as backfillService from "@/services/backfill";
@@ -305,6 +317,15 @@ const downloadStateStore = useDownloadStateStore();
 const router = useRouter();
 const route = useRoute();
 useWindowTitleSync(() => (typeof route.meta.title === "string" ? t(route.meta.title) : ""));
+// 自绘标题栏：全屏时不画，浮层与布局的让位（--kb-titlebar-h）跟着归零
+const windowFrame = useWindowFrameState();
+const showTitleBar = computed(() => HAS_CUSTOM_TITLEBAR && !windowFrame.fullscreen);
+const showSidebarLogo = computed(() => !showTitleBar.value || windowFrame.controlsLeft > 0);
+watch(
+  () => windowFrame.fullscreen,
+  (fullscreen) => applyTitlebarVars(fullscreen),
+  { immediate: true },
+);
 // 桌面端设置是弹窗、不是路由目的地：打开时侧栏仍高亮当前页面，
 // 「设置」自身的按下态由侧栏底部的设置按钮表达（settingsActive）。
 // Dialog 自己接返回栈与层级（不再借 useModal）
@@ -323,9 +344,8 @@ const modalStack = useModalStackStore();
 // 文件拖拽提示层引用
 const fileDropOverlayRef = ref<any>(null);
 
-// 外部导入插件对话框
-const importDialogOpen = ref(false);
-const importKgpgPath = ref<string | null>(null);
+// 外部导入插件（双击 .kgpg、IPC、Android 回调）：显式打开，不过滤已导入的包，照常可以再次安装
+const pluginImportStore = usePluginImportStore();
 
 // 路由视图 key，用于强制刷新组件
 const routerViewKey = ref(0);
@@ -350,6 +370,8 @@ const {
 
 // 文件拖拽
 const { init: initFileDrop } = useFileDrop(fileDropOverlayRef);
+// 应用层根热区：内层热区都不接的拖入最后落到这里（本地导入弹窗 / 插件包导入弹窗）
+useAppFileDrop();
 
 // 紧凑布局信号（Android 恒紧凑；web mode 跟随视口；Tauri 桌面永不紧凑）
 const uiStore = useUiStore();
@@ -638,8 +660,7 @@ onMounted(async () => {
       // 即使失败也继续显示 dialog
     }
 
-    importKgpgPath.value = event.payload.kgpgPath;
-    importDialogOpen.value = true;
+    void pluginImportStore.request([event.payload.kgpgPath]);
   });
 
   // Android 适配：供原生代码调用的全局方法
@@ -647,8 +668,7 @@ onMounted(async () => {
     (window as any).onKabegameImportPlugin = (path: string) => {
       console.log("[Android] Received import request:", path);
       // 触发相同的逻辑
-      importKgpgPath.value = path;
-      importDialogOpen.value = true;
+      void pluginImportStore.request([path]);
     };
   }
 
@@ -657,6 +677,8 @@ onMounted(async () => {
   await Promise.all([
     // 后端给用户的提示（`user-message`），经看板娘显示
     userMessageService.init(),
+    // 没有托盘时关闭主窗口：问要不要退出（后端只在没有托盘时发）
+    mainWindowCloseService.init(),
     organizeService.init(),
     hiddenCleanupService.init(),
     folderSyncService.init(),
@@ -688,6 +710,7 @@ onUnmounted(() => {
   organizeService.dispose();
   hiddenCleanupService.dispose();
   userMessageService.dispose();
+  mainWindowCloseService.dispose();
   folderSyncService.dispose();
   metadataMigrationService.dispose();
   backfillService.dispose();
@@ -712,18 +735,23 @@ body,
 
 .app-container {
   height: 100vh;
+  // 纵向：自绘标题栏（有的话）→ 侧栏 + 主内容（.app-body）→ 紧凑布局的底部 tab
   display: flex;
+  flex-direction: column;
   position: relative;
   overflow: hidden;
   // 让窗口透明层透出（DWM blur behind 只在透明像素处可见）
   background: transparent;
 
-  &.app-container-compact {
-    flex-direction: column;
-  }
-
   // 应用背景（壁纸作底）开着时外框是毛玻璃：侧栏与底部 tab 稍实一点，内容区几乎全透
   &.has-app-background {
+    // 标题栏与侧栏同一套毛玻璃，连成一片
+    .window-titlebar {
+      background: var(--kb-glass);
+      backdrop-filter: blur(24px) saturate(1.4);
+      border-bottom-color: rgba(255, 255, 255, 0.4);
+    }
+
     .app-sidebar {
       background: var(--kb-glass);
       backdrop-filter: blur(24px) saturate(1.4);
@@ -776,40 +804,29 @@ body,
   }
 }
 
-/* 紧凑布局公共页头贴齐视口边缘：把页面的水平 gutter 下移到正文，避免全宽页头被
-   各页面的滚动/裁剪容器截断；正文仍保持原来的 20px（详情页 16px）留白。 */
-.app-container.app-container-compact {
+/* 公共页头（PageHeader）贴齐主内容区的顶边与两侧，桌面与紧凑布局同一套：各页面容器自己不留顶部与
+   左右内边距（在各页面的样式里），水平留白（gutter）下移到正文，正文仍是 20px（详情页 16px）。
+   页头在带 gutter 的滚动容器里时（ImageGrid 的 before-grid），容器经 --kb-page-header-bleed 报出留白宽度，
+   页头用负外边距伸回去。安全区由 .app-main 的内边距让开（见上），页头贴的是它的内容区。 */
+.app-container {
   --kb-page-gutter: 20px;
   --kb-detail-page-gutter: 16px;
-
-  .gallery-page,
-  .albums-page.is-compact,
-  .plugin-browser-container,
-  .settings-container:not(.settings-container--embedded),
-  .surf-images-scroll-container,
-  .auto-configs-container,
-  .tab-layout,
-  .plugin-detail,
-  .task-detail {
-    padding-top: 0;
-    padding-right: 0;
-    padding-left: 0;
-  }
 
   .gallery-page .image-grid-container,
   .albums-page.is-compact .image-grid-container,
   .surf-images-page .image-grid-container {
+    --kb-page-header-bleed: var(--kb-page-gutter);
     padding-right: var(--kb-page-gutter);
     padding-left: var(--kb-page-gutter);
   }
 
   .task-detail .image-grid-container {
+    --kb-page-header-bleed: var(--kb-detail-page-gutter);
     padding-right: var(--kb-detail-page-gutter);
     padding-left: var(--kb-detail-page-gutter);
   }
 
-  .plugin-browser-content > :not(.page-header),
-  .settings-container:not(.settings-container--embedded) .settings-layout {
+  .plugin-browser-content > :not(.page-header) {
     margin-right: var(--kb-page-gutter);
     margin-left: var(--kb-page-gutter);
   }
@@ -817,12 +834,6 @@ body,
   .plugin-detail > .detail-body {
     margin-right: var(--kb-detail-page-gutter);
     margin-left: var(--kb-detail-page-gutter);
-  }
-
-  .auto-configs-container .auto-configs-list-tabs,
-  .tab-layout .tab-layout-body {
-    padding-right: var(--kb-page-gutter);
-    padding-left: var(--kb-page-gutter);
   }
 }
 
@@ -833,13 +844,20 @@ body,
   tap-highlight-color: transparent;
 }
 
+.app-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
 .app-sidebar {
   position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
   width: 64px;
-  height: 100dvh;
+  height: calc(100dvh - var(--kb-titlebar-h, 0px));
   background: var(--kb-bg-sidebar);
   border-right: 1px solid var(--kb-line);
   // 菜单区域单独负责滚动，侧栏本体只负责裁剪溢出内容
@@ -855,6 +873,7 @@ body,
 }
 
 .app-main {
+  position: relative;
   padding: 0;
   overflow-y: auto;
   flex: 1;

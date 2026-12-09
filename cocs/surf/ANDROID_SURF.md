@@ -346,13 +346,13 @@ WebView。
 - `src-tauri/kabegame/src/commands/surf_common.rs`（label 解析、注入脚本、页内 toast）
 - `src-tauri/kabegame/src/commands/page_fs.rs`（`crawl_fs_*` / `crawl_ffmpeg_*`，全平台）
 - `src-tauri/kabegame/src/commands/surf_receive.rs`（下载入队与安卓补头）
-- `src-tauri/kabegame/gen/android/app/src/main/java/app/kabegame/SurfActivity.kt`（内容区、多窗口分流、桌面模式）
-- `src-tauri/kabegame/gen/android/app/src/main/java/app/kabegame/SurfToolbar.kt`（导航状态、进度、更多菜单）
-- `src-tauri/kabegame/gen/android/app/src/main/java/app/kabegame/SurfChromeClient.kt`（转发型 `WebChromeClient`）
-- `src-tauri/kabegame/gen/android/app/src/main/java/app/kabegame/SurfPopup.kt`（OAuth 弹窗 / 链接探针）
-- `src-tauri/kabegame/gen/android/app/src/main/java/app/kabegame/SurfUaMode.kt`（桌面 / 移动 UA、Client Hints、视口）
-- `src-tauri/kabegame/gen/android/app/src/main/java/app/kabegame/SurfTheme.kt`（工具栏与弹窗共用配色）
-- `src-tauri/kabegame/gen/android/app/src/main/java/app/kabegame/SurfPlugin.kt`
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfActivity.kt`（内容区、多窗口分流、桌面模式）
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfToolbar.kt`（导航状态、进度、更多菜单）
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfChromeClient.kt`（转发型 `WebChromeClient`）
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfPopup.kt`（OAuth 弹窗 / 链接探针）
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfUaMode.kt`（桌面 / 移动 UA、Client Hints、视口）
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfTheme.kt`（工具栏与弹窗共用配色）
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfPlugin.kt`
 - `src-tauri/kabegame-core/src/plugin/v8/ops.rs`（`android_desktop_user_agent`、`requireCookie` 的 UA 替换）
 - `src-tauri/kabegame-core/src/storage/migrations/v042_surf_record_desktop_mode.rs`
 - `apps/kabegame/src/surf-navbar.ts`（仅桌面）

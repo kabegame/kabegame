@@ -91,8 +91,6 @@ pub enum SettingKey {
     DownloadIntervalMs,
     /// 网络重试次数
     NetworkRetryCount,
-    /// 图片双击动作
-    ImageClickAction,
     /// 画廊图片宽高比
     GalleryImageAspectRatio,
     /// 画廊图片在方框内溢出时的垂直对齐（center/top/bottom），仅桌面端使用
@@ -128,6 +126,8 @@ pub enum SettingKey {
     WallpaperVideoPlaybackRate,
     /// 暂停桌面上的壁纸：视频、网页与场景共用，换壁纸后仍保持（窗口模式）
     WallpaperPaused,
+    /// 桌面上的壁纸静音：与 `WallpaperVolume` 分开存，取消静音回到原来的音量；壁纸窗口按 `muted ? 0 : volume` 交给内容
+    WallpaperMuted,
     /// 网页壁纸媒体集成：页面可读取系统正在播放的媒体信息（标题、封面、进度），仅 Windows 生效
     WpeMediaIntegration,
     /// 场景壁纸强制渲染：有暂不支持的特性也照常渲染（桌面；预览按每张壁纸的预览设置）
@@ -328,7 +328,6 @@ impl Settings {
             SettingKey::MaxConcurrentTasks => SettingValue::U32(2),
             SettingKey::DownloadIntervalMs => SettingValue::U32(500),
             SettingKey::NetworkRetryCount => SettingValue::U32(2),
-            SettingKey::ImageClickAction => SettingValue::String("unconfigured".to_string()),
             SettingKey::GalleryImageAspectRatio => SettingValue::OptionString(None),
             SettingKey::GalleryImageObjectPosition => SettingValue::String("center".to_string()),
             SettingKey::AutoDeduplicate => SettingValue::Bool(false),
@@ -348,6 +347,7 @@ impl Settings {
             SettingKey::WallpaperVolume => SettingValue::F64(1.0),
             SettingKey::WallpaperVideoPlaybackRate => SettingValue::F64(1.0),
             SettingKey::WallpaperPaused => SettingValue::Bool(false),
+            SettingKey::WallpaperMuted => SettingValue::Bool(false),
             SettingKey::WpeMediaIntegration => SettingValue::Bool(true),
             SettingKey::WpeSceneForceRender => SettingValue::Bool(false),
             SettingKey::WpeScenePostprocess => {
@@ -396,7 +396,6 @@ impl Settings {
             SettingKey::MaxConcurrentTasks,
             SettingKey::DownloadIntervalMs,
             SettingKey::NetworkRetryCount,
-            SettingKey::ImageClickAction,
             SettingKey::GalleryImageAspectRatio,
             SettingKey::GalleryImageObjectPosition,
             SettingKey::AutoDeduplicate,
@@ -414,6 +413,7 @@ impl Settings {
             SettingKey::WallpaperVolume,
             SettingKey::WallpaperVideoPlaybackRate,
             SettingKey::WallpaperPaused,
+            SettingKey::WallpaperMuted,
             SettingKey::WpeMediaIntegration,
             SettingKey::WpeSceneForceRender,
             SettingKey::WpeScenePostprocess,
@@ -534,6 +534,7 @@ impl Settings {
             | SettingKey::DedupUpdateMetadata
             | SettingKey::WallpaperRotationEnabled
             | SettingKey::WallpaperPaused
+            | SettingKey::WallpaperMuted
             | SettingKey::WebServerEnabled
             | SettingKey::WebServerLanAccess => {
                 Ok(SettingValue::Bool(json.as_bool().unwrap_or(false)))
@@ -596,9 +597,7 @@ impl Settings {
                 let v = v.clamp(0.25, 4.0);
                 Ok(SettingValue::F64(v))
             }
-            SettingKey::ImageClickAction
-            | SettingKey::GalleryImageObjectPosition
-            | SettingKey::WallpaperMode => Ok(SettingValue::String(
+            SettingKey::GalleryImageObjectPosition | SettingKey::WallpaperMode => Ok(SettingValue::String(
                 json.as_str().unwrap_or("").to_string(),
             )),
             SettingKey::WallpaperDisplayMode => Ok(SettingValue::String(
@@ -735,7 +734,6 @@ impl Settings {
             SettingKey::MaxConcurrentTasks => "maxConcurrentTasks".to_string(),
             SettingKey::DownloadIntervalMs => "downloadIntervalMs".to_string(),
             SettingKey::NetworkRetryCount => "networkRetryCount".to_string(),
-            SettingKey::ImageClickAction => "imageClickAction".to_string(),
             SettingKey::GalleryImageAspectRatio => "galleryImageAspectRatio".to_string(),
             SettingKey::GalleryImageObjectPosition => "galleryImageObjectPosition".to_string(),
             SettingKey::AutoDeduplicate => "autoDeduplicate".to_string(),
@@ -755,6 +753,7 @@ impl Settings {
             SettingKey::WallpaperVolume => "wallpaperVolume".to_string(),
             SettingKey::WallpaperVideoPlaybackRate => "wallpaperVideoPlaybackRate".to_string(),
             SettingKey::WallpaperPaused => "wallpaperPaused".to_string(),
+            SettingKey::WallpaperMuted => "wallpaperMuted".to_string(),
             SettingKey::WpeMediaIntegration => "wpeMediaIntegration".to_string(),
             SettingKey::WpeSceneForceRender => "wpeSceneForceRender".to_string(),
             SettingKey::WpeScenePostprocess => "wpeScenePostprocess".to_string(),
@@ -940,17 +939,6 @@ impl Settings {
             .unwrap_or(500)
     }
 
-    pub fn get_image_click_action(&self) -> String {
-        Self::cells()
-            .get(&SettingKey::ImageClickAction)
-            .map(|c| {
-                c.load()
-                    .as_string()
-                    .unwrap_or_else(|| "unconfigured".to_string())
-            })
-            .unwrap_or_else(|| "unconfigured".to_string())
-    }
-
     pub fn get_gallery_image_aspect_ratio(&self) -> Option<String> {
         Self::cells()
             .get(&SettingKey::GalleryImageAspectRatio)
@@ -1057,6 +1045,13 @@ impl Settings {
     pub fn get_wallpaper_paused(&self) -> bool {
         Self::cells()
             .get(&SettingKey::WallpaperPaused)
+            .map(|c| c.load().as_bool().unwrap_or(false))
+            .unwrap_or(false)
+    }
+
+    pub fn get_wallpaper_muted(&self) -> bool {
+        Self::cells()
+            .get(&SettingKey::WallpaperMuted)
             .map(|c| c.load().as_bool().unwrap_or(false))
             .unwrap_or(false)
     }
@@ -1307,16 +1302,6 @@ impl Settings {
         Ok(())
     }
 
-    pub fn set_image_click_action(&self, action: String) -> Result<(), String> {
-        let cells = Self::cells();
-        let new_value = SettingValue::String(action);
-        if let Some(cell) = cells.get(&SettingKey::ImageClickAction) {
-            cell.store(Arc::new(new_value.clone()));
-        }
-        Self::emit_setting_change(SettingKey::ImageClickAction, &new_value);
-        Ok(())
-    }
-
     pub fn set_gallery_image_aspect_ratio(
         &self,
         aspect_ratio: Option<String>,
@@ -1480,6 +1465,16 @@ impl Settings {
             cell.store(Arc::new(new_value.clone()));
         }
         Self::emit_setting_change(SettingKey::WallpaperPaused, &new_value);
+        Ok(())
+    }
+
+    pub fn set_wallpaper_muted(&self, muted: bool) -> Result<(), String> {
+        let cells = Self::cells();
+        let new_value = SettingValue::Bool(muted);
+        if let Some(cell) = cells.get(&SettingKey::WallpaperMuted) {
+            cell.store(Arc::new(new_value.clone()));
+        }
+        Self::emit_setting_change(SettingKey::WallpaperMuted, &new_value);
         Ok(())
     }
 
@@ -1663,23 +1658,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wallpaper_paused_defaults_to_false() {
-        assert_eq!(
-            Settings::default_value(SettingKey::WallpaperPaused).as_bool(),
-            Some(false)
-        );
-        for (json, expected) in [
-            (serde_json::json!(true), true),
-            (serde_json::json!(false), false),
-            (serde_json::json!("true"), false),
-        ] {
-            assert_eq!(
-                Settings::json_value_to_setting_value(SettingKey::WallpaperPaused, &json)
-                    .unwrap()
-                    .as_bool(),
-                Some(expected),
-                "{json}"
-            );
+    fn wallpaper_paused_and_muted_default_to_false() {
+        for key in [SettingKey::WallpaperPaused, SettingKey::WallpaperMuted] {
+            assert_eq!(Settings::default_value(key).as_bool(), Some(false));
+            for (json, expected) in [
+                (serde_json::json!(true), true),
+                (serde_json::json!(false), false),
+                (serde_json::json!("true"), false),
+            ] {
+                assert_eq!(
+                    Settings::json_value_to_setting_value(key, &json)
+                        .unwrap()
+                        .as_bool(),
+                    Some(expected),
+                    "{key:?} {json}"
+                );
+            }
         }
     }
 

@@ -13,9 +13,15 @@
 //! - 光标在主窗口里时，主窗口的页面把自己收到的鼠标经命令 `push_window_pointer` 交给应用，应用也发到这个 socket（[`Kind::Window`]
 //!   / [`Kind::WindowLeave`]，与插件的消息在同一条线程里依次处理）：主窗口的外部来源收「窗口」来源的样本（移动与点击，同 Windows 的
 //!   预览），桌面壁纸经 KWin 的主窗口几何换回全局坐标、只收移动。桌面与窗口两种来源交接时晚到的离开由 `tauri-plugin-cursor` 忽略。
-//! - GNOME：壁纸窗口是普通窗口，鼠标直接进窗口，壁纸页面同主窗口经 `push_window_pointer` 交给应用、发到这个 socket（[`Kind::Wallpaper`]
-//!   / [`Kind::WallpaperLeave`]）：壁纸窗口收自己的样本，主窗口经壁纸窗口的位置换成全局坐标后跟着走。窗口位置问 Kabegame 的
-//!   GNOME Shell 扩展（`manager::gnome::window_locator`），不问 KWin；主窗口里的光标换到壁纸窗口上也按壁纸窗口的位置换。
+//! - GNOME：壁纸窗口是普通窗口，但不能指望鼠标直接进窗口：桌面图标（Ubuntu 自带的 DING）是叠在它上面的另一个桌面窗口，
+//!   桌面上的输入全被它接走。所以鼠标由 Kabegame 的 GNOME Shell 扩展发过来（`src-tauri/kabegame/packages/kabegame-gnome-shell-extension/core.js`
+//!   的 `KabegamePointerReporter`，在 Shell 里轮询全局光标），用的是插件的同一套消息（[`Kind::Move`] / [`Kind::Button`] /
+//!   [`Kind::Leave`]，x, y 是光标在壁纸窗口框架里的归一化坐标）。行为同 Windows 上轮询全局光标：光标在哪都发（在别的窗口上
+//!   也发），壁纸一直跟着光标；光标下不是桌面时消息带 [`OFF_DESKTOP_BIT`]、不带按键，只有桌面上的才算点击。Plasma 的插件
+//!   只在桌面上发，没有这一位。扩展不知道页面的视口有多大，
+//!   壁纸页面经 `push_window_pointer` 把视口宽高报上来（[`Kind::WallpaperViewport`]），归一化坐标乘它得到视图坐标。
+//!   窗口位置问扩展（`manager::gnome::window_locator`），不问 KWin；主窗口里的光标换到壁纸窗口上也按壁纸窗口的位置换。
+//!   socket 的文件名与两个目录名扩展里各写了一份（[`SOCKET_FILE`]、[`SOCKET_DIRS`]，单测核对）。
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -36,6 +42,12 @@ pub const PROTOCOL_VERSION: u16 = super::plasma::pipewire::PROTOCOL_VERSION as u
 const MESSAGE_LEN: usize = 32;
 /// `buttons` 里左键的位。
 const LEFT_BUTTON_BIT: u32 = 1;
+/// `buttons` 里「光标下不是桌面」的位（GNOME Shell 扩展发，`core.js` 的 `POINTER_OFF_DESKTOP`，单测核对）：光标在别的窗口或
+/// Shell 的界面上，壁纸只跟着移动、不点击。Plasma 壁纸插件只在桌面上发，从不带这一位。
+pub const OFF_DESKTOP_BIT: u32 = 0x100;
+/// `buttons` 里「左键按着但不算数」的位（GNOME Shell 扩展发，`core.js` 的 `POINTER_FOREIGN_LEFT`，单测核对）：键是在别处按下的
+/// （或光标不在桌面上）。主窗口据此知道「在自己窗口里按下、拖到窗口外」的拖动还在继续，见 [`MainWindow::on_global`]。
+pub const FOREIGN_LEFT_BIT: u32 = 0x200;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
@@ -49,10 +61,8 @@ enum Kind {
     Window,
     /// 光标离开了主窗口（应用自己发）：dx, dy 是视口宽高。
     WindowLeave,
-    /// 光标在普通壁纸窗口里（GNOME，应用自己发）：x, y 是壁纸窗口视图坐标，dx, dy 是视口宽高，slot 是窗口在池里的序号。
-    Wallpaper,
-    /// 光标离开了普通壁纸窗口（GNOME，应用自己发）。
-    WallpaperLeave,
+    /// 普通壁纸窗口（GNOME）的页面视口（应用自己发）：dx, dy 是视口宽高，slot 是窗口在池里的序号。
+    WallpaperViewport,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -61,9 +71,10 @@ struct Message {
     slot: u32,
     x: f32,
     y: f32,
-    /// 事件之后按着的键：bit0 左、bit1 右、bit2 中。
+    /// 事件之后按着的键：bit0 左、bit1 右、bit2 中；bit8（[`OFF_DESKTOP_BIT`]）光标下不是桌面；
+    /// bit9（[`FOREIGN_LEFT_BIT`]）左键按着但不算数。
     buttons: u32,
-    /// kind = 1 / 2：光标的全局逻辑坐标；kind = 4：滚轮；kind = 5–8：窗口视口的宽高。
+    /// kind = 1 / 2：光标的全局逻辑坐标；kind = 4：滚轮；kind = 5 / 6 / 8：窗口视口的宽高。
     dx: f32,
     dy: f32,
 }
@@ -73,14 +84,16 @@ impl Message {
     ///
     /// ```text
     /// u16 version = 1
-    /// u16 kind      // 插件发：1 move, 2 button, 3 leave, 4 axis（预留）；应用自己发：5 window, 6 window-leave,
-    ///               // 7 wallpaper, 8 wallpaper-leave（GNOME 的普通壁纸窗口）
-    /// u32 slot      // 节点属性 kabegame.wallpaper.slot；7 / 8 是壁纸窗口在池里的序号；5 / 6 不用
-    /// f32 x, y      // 1 / 2：在插件壁纸 item 里的归一化坐标 0..1（可越界）；5 / 7：窗口视图坐标（CSS 像素）；3 / 6 / 8 不用
+    /// u16 kind      // 插件（Plasma 壁纸插件、GNOME Shell 扩展）发：1 move, 2 button, 3 leave, 4 axis（预留）；
+    ///               // 应用自己发：5 window, 6 window-leave, 8 wallpaper-viewport（GNOME 的普通壁纸窗口；7 已停用）
+    /// u32 slot      // 节点属性 kabegame.wallpaper.slot（GNOME：壁纸窗口标题里的序号）；8 是壁纸窗口在池里的序号；5 / 6 不用
+    /// f32 x, y      // 1 / 2：在插件壁纸 item（GNOME：壁纸窗口的框架）里的归一化坐标 0..1（可越界）；5：窗口视图坐标（CSS 像素）；
+    ///               // 3 / 6 / 8 不用
     /// u32 button    // kind = 2：变化的那个键（Linux BTN_*），这边只看 buttons
-    /// u32 buttons   // 事件之后按着的键：bit0 左、bit1 右、bit2 中
+    /// u32 buttons   // 事件之后按着的键：bit0 左、bit1 右、bit2 中；bit8 光标下不是桌面（GNOME Shell 扩展，这时不带按键）；
+    ///               // bit9 左键按着但不算数（GNOME Shell 扩展：在别处按下的，或不在桌面上）
     /// f32 dx, dy    // 1 / 2：光标的全局逻辑坐标（屏的左上角 + 桌面窗口里的位置，与 KWin 的窗口几何同一套）；4：滚轮；
-    ///               // 5 / 6 / 7 / 8：窗口视口的宽高（页面在光标不在窗口里时也以离开报视口）
+    ///               // 5 / 6 / 8：窗口视口的宽高（页面在光标不在窗口里时也以离开报视口）
     /// ```
     ///
     /// 每条消息都带按键全集（而不是只在按键消息里带变化），丢一条按键消息也不会让左键一直按着。
@@ -101,8 +114,7 @@ impl Message {
             4 => Kind::Axis,
             5 => Kind::Window,
             6 => Kind::WindowLeave,
-            7 => Kind::Wallpaper,
-            8 => Kind::WallpaperLeave,
+            8 => Kind::WallpaperViewport,
             _ => return None,
         };
         Some(Self {
@@ -114,6 +126,21 @@ impl Message {
             dx: f32_at(24),
             dy: f32_at(28),
         })
+    }
+
+    /// 光标下是桌面（没有 [`OFF_DESKTOP_BIT`]）。
+    fn on_desktop(&self) -> bool {
+        self.buttons & OFF_DESKTOP_BIT == 0
+    }
+
+    /// 左键按着，并且算数（光标下是桌面）。
+    fn left_down(&self) -> bool {
+        self.on_desktop() && self.buttons & LEFT_BUTTON_BIT != 0
+    }
+
+    /// 左键按着但不算数（[`FOREIGN_LEFT_BIT`]）。
+    fn foreign_left(&self) -> bool {
+        self.buttons & FOREIGN_LEFT_BIT != 0
     }
 
     /// 光标的全局逻辑坐标（移动与按键消息）。
@@ -129,11 +156,11 @@ struct SlotState {
     last: (f64, f64),
 }
 
-/// 消息 → 视图坐标的样本（`size` 是离屏视图的逻辑尺寸）。滚轮、坐标不是有限数时 `None`。
+/// 消息 → 视图坐标的样本（`size` 是视图的逻辑尺寸：离屏壁纸的离屏视图，普通壁纸窗口的页面视口）。滚轮、坐标不是有限数时 `None`。
 fn to_sample(state: &mut SlotState, message: &Message, size: (f64, f64)) -> Option<Sample> {
-    let left_down = message.buttons & LEFT_BUTTON_BIT != 0;
+    let left_down = message.left_down();
     match message.kind {
-        Kind::Axis | Kind::Window | Kind::WindowLeave | Kind::Wallpaper | Kind::WallpaperLeave => None,
+        Kind::Axis | Kind::Window | Kind::WindowLeave | Kind::WallpaperViewport => None,
         Kind::Leave => Some(Sample {
             view: state.last,
             inside: false,
@@ -158,12 +185,21 @@ fn to_sample(state: &mut SlotState, message: &Message, size: (f64, f64)) -> Opti
 }
 
 /// 窗口装饰最多多大（逻辑像素）：框架比主窗口视图大出这么多以内才对得上。宽多出的是两侧边框，高多出的是标题栏加上下边框。
+/// 主窗口自绘标题栏之后这个差恒为 0（见 [`window_view_point`]），上界留着是给仍然加装饰的桌面兜底；另一半作用是筛掉对不上的
+/// 候选视图尺寸（调用方按候选列表逐个试）。
 const MAX_DECORATION: (f64, f64) = (40.0, 80.0);
 /// 尺寸取整的误差（CEF 的视图尺寸与 KWin 的几何各自取整）。
 const SIZE_SLACK: f64 = 2.0;
 
-/// 全局坐标 `global` 换到主窗口视图里：`frame` 是 KWin 给的框架几何（含装饰），`view_size` 是主窗口视图的逻辑尺寸。两侧边框
-/// 各占宽度差的一半，下边框同侧边框，其余是标题栏。尺寸对不上（差得比装饰还多）时 `None`。
+/// 全局坐标 `global` 换到主窗口视图里：`frame` 是 KWin（GNOME 下是 Shell 扩展）给的框架几何，`view_size` 是主窗口视图的
+/// 逻辑尺寸。两侧边框各占宽度差的一半，下边框同侧边框，其余是标题栏。尺寸对不上（差得比装饰还多）时 `None`，调用方据此从
+/// 候选尺寸里挑出对得上的那个。
+///
+/// **主窗口自绘标题栏（无边框）之后两者的差恒为 0**：两处 `.max(0.0)` 把 `side` / `top` 压成 0，换算退化成纯平移，装饰
+/// 分解那条路走不到。实测（回归 TB46，KWin 6 Wayland、缩放 1.45）：KWin 认的 frame = client = 看得见的 1200×800，CEF
+/// 补丁 15 的阴影只在 buffer 里（左 16、上 10、右 16、下 32），不进 frame；runtime 报的视图尺寸同样按阴影边距换算过，
+/// 两边都是看得见的窗口。分解保留下来是给仍然给无边框窗口加装饰的桌面兜底，代价为零（测试里的 `borderless` 用例覆盖了
+/// 差为 0 与取整误差两种）。
 fn window_view_point(global: (f64, f64), frame: FrameGeometry, view_size: (f64, f64)) -> Option<(f64, f64)> {
     let (extra_w, extra_h) = (frame.width - view_size.0, frame.height - view_size.1);
     let fits = |extra: f64, max: f64| (-SIZE_SLACK..=max).contains(&extra);
@@ -175,7 +211,7 @@ fn window_view_point(global: (f64, f64), frame: FrameGeometry, view_size: (f64, 
     Some((global.0 - frame.x - side, global.1 - frame.y - top))
 }
 
-/// [`window_view_point`] 的反方向：主窗口视图坐标换回全局坐标。
+/// [`window_view_point`] 的反方向：主窗口视图坐标换回全局坐标。装饰分解同上，无边框时同样退化成纯平移。
 fn window_global_point(view: (f64, f64), frame: FrameGeometry, view_size: (f64, f64)) -> (f64, f64) {
     let (extra_w, extra_h) = (frame.width - view_size.0, frame.height - view_size.1);
     let side = (extra_w / 2.0).max(0.0);
@@ -261,6 +297,11 @@ pub struct MainWindowInfo {
 /// 取主窗口的信息；主窗口不在时 `None`。
 pub type MainWindowProbe = Box<dyn Fn() -> Option<MainWindowInfo> + Send>;
 
+/// socket 的文件名，以及它在 `XDG_RUNTIME_DIR` 下的目录名（已安装版、dev）。GNOME Shell 扩展按这几个名字找 socket
+/// （`core.js` 的 `POINTER_SOCKET_NAME` / `POINTER_SOCKET_DIRS`，单测核对）。
+pub const SOCKET_FILE: &str = "wallpaper-input.sock";
+pub const SOCKET_DIRS: [&str; 2] = ["kabegame", "kabegame-dev"];
+
 static SOCKET_PATH: OnceLock<Option<String>> = OnceLock::new();
 
 /// 起输入 socket（进程内只起一次），返回它的路径（填进节点属性）；起不来返回 `None`（插件就不发鼠标）。
@@ -294,15 +335,11 @@ fn bind() -> Result<(UnixDatagram, PathBuf), String> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|dir| !dir.is_empty())
         .ok_or("没有 XDG_RUNTIME_DIR")?;
-    let dir = PathBuf::from(runtime).join(if cfg!(debug_assertions) {
-        "kabegame-dev"
-    } else {
-        "kabegame"
-    });
+    let dir = PathBuf::from(runtime).join(SOCKET_DIRS[usize::from(cfg!(debug_assertions))]);
     std::fs::create_dir_all(&dir).map_err(|e| format!("建 {} 失败: {e}", dir.display()))?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
         .map_err(|e| format!("设 {} 的权限失败: {e}", dir.display()))?;
-    let path = dir.join("wallpaper-input.sock");
+    let path = dir.join(SOCKET_FILE);
     // 上次没删掉的（单实例：同一份构建不会有别的进程在用）
     match std::fs::remove_file(&path) {
         Ok(()) => {}
@@ -345,25 +382,27 @@ fn receive(socket: UnixDatagram, main_window: MainWindowProbe) {
                 main.on_window_leave(&message);
                 continue;
             }
-            (Kind::Wallpaper, _) => {
-                main.on_wallpaper(&message);
-                continue;
-            }
-            (Kind::WallpaperLeave, _) => {
-                main.on_wallpaper_leave(message.slot);
+            (Kind::WallpaperViewport, _) => {
+                main.on_wallpaper_viewport(&message);
                 continue;
             }
             (Kind::Leave, _) => main.on_leave(),
-            (_, Some(global)) => main.on_global(global, message.buttons & LEFT_BUTTON_BIT != 0),
+            (_, Some(global)) => {
+                main.on_global(global, message.left_down(), message.on_desktop(), message.foreign_left())
+            }
             _ => {}
         }
         let Some(label) = crate::wallpaper::WALLPAPER_LABELS.get(message.slot as usize) else {
             continue;
         };
-        let Some(geometry) = tauri_runtime_kbcef::offscreen_geometry(label) else {
-            continue;
+        // 离屏壁纸（Plasma）按离屏视图的尺寸换；普通壁纸窗口（GNOME）按壁纸页面报上来的视口换，还没报就先不注入
+        let size = match tauri_runtime_kbcef::offscreen_geometry(label) {
+            Some(geometry) => (f64::from(geometry.width), f64::from(geometry.height)),
+            None => match main.wallpaper_viewport(message.slot) {
+                Some(size) => size,
+                None => continue,
+            },
         };
-        let size = (f64::from(geometry.width), f64::from(geometry.height));
         let state = slots.entry(message.slot).or_default();
         if let Some(sample) = to_sample(state, &message, size) {
             tauri_plugin_cursor::push_external_pointer(label, sample, PointerOrigin::Desktop);
@@ -394,7 +433,7 @@ impl<T: Clone> Cached<T> {
     }
 }
 
-/// 主窗口这一路：主窗口信息与窗口几何的缓存、最后的位置（离开时用）；GNOME 下还有普通壁纸窗口的几何与最后的位置。
+/// 主窗口这一路：主窗口信息与窗口几何的缓存、最后的位置（离开时用）；GNOME 下还有普通壁纸窗口的几何与页面视口。
 struct MainWindow {
     probe: MainWindowProbe,
     info: Cached<Option<MainWindowInfo>>,
@@ -406,8 +445,10 @@ struct MainWindow {
     viewport: Option<(f64, f64)>,
     /// slot → 普通壁纸窗口（GNOME）的几何
     wallpaper_frames: HashMap<u32, Cached<Option<FrameGeometry>>>,
-    /// slot → 普通壁纸窗口里最后的位置
-    wallpaper_last: HashMap<u32, (f64, f64)>,
+    /// 主窗口的页面最后一次报的左键状态：在主窗口里按下的拖动进行中（可以已经拖到窗口外）
+    window_pressed: bool,
+    /// slot → 普通壁纸窗口（GNOME）的页面报的视口宽高：扩展发来的归一化坐标乘它得到视图坐标
+    wallpaper_viewports: HashMap<u32, (f64, f64)>,
 }
 
 impl MainWindow {
@@ -420,7 +461,8 @@ impl MainWindow {
             last: None,
             viewport: None,
             wallpaper_frames: HashMap::new(),
-            wallpaper_last: HashMap::new(),
+            window_pressed: false,
+            wallpaper_viewports: HashMap::new(),
         }
     }
 
@@ -433,55 +475,35 @@ impl MainWindow {
             .get(|| locator.locate(&format!("{}{slot}", super::window::WINDOWED_TITLE_PREFIX)))
     }
 
-    /// 光标在普通壁纸窗口里（GNOME，壁纸页面经应用发来）：壁纸窗口收移动与点击（光标下是桌面）；主窗口经壁纸窗口的位置换成全局
-    /// 坐标后跟着走（同插件发来的桌面光标）。
-    fn on_wallpaper(&mut self, message: &Message) {
-        let view = (f64::from(message.x), f64::from(message.y));
+    /// 普通壁纸窗口（GNOME）的页面报视口宽高（启动与窗口变大小时）。
+    fn on_wallpaper_viewport(&mut self, message: &Message) {
         let size = (f64::from(message.dx), f64::from(message.dy));
-        if ![view.0, view.1, size.0, size.1].iter().all(|v| v.is_finite()) {
-            return;
-        }
-        let Some(label) = crate::wallpaper::WALLPAPER_LABELS.get(message.slot as usize) else {
-            return;
-        };
-        let left_down = message.buttons & LEFT_BUTTON_BIT != 0;
-        self.wallpaper_last.insert(message.slot, view);
-        tauri_plugin_cursor::push_external_pointer(
-            label,
-            Sample {
-                view,
-                inside: (0.0..size.0).contains(&view.0) && (0.0..size.1).contains(&view.1),
-                left_down,
-                present: true,
-            },
-            PointerOrigin::Desktop,
-        );
-        if let Some(frame) = self.wallpaper_frame(message.slot) {
-            self.on_global((frame.x + view.0, frame.y + view.1), left_down);
+        if size.0.is_finite() && size.1.is_finite() && size.0 > 0.0 && size.1 > 0.0 {
+            self.wallpaper_viewports.insert(message.slot, size);
         }
     }
 
-    /// 光标离开了普通壁纸窗口（GNOME）。
-    fn on_wallpaper_leave(&mut self, slot: u32) {
-        let Some(label) = crate::wallpaper::WALLPAPER_LABELS.get(slot as usize) else {
-            return;
-        };
-        if let Some(view) = self.wallpaper_last.get(&slot).copied() {
-            tauri_plugin_cursor::push_external_pointer(
-                label,
-                Sample {
-                    view,
-                    inside: false,
-                    left_down: false,
-                    present: false,
-                },
-                PointerOrigin::Desktop,
-            );
-        }
-        self.on_leave();
+    /// 挂载着的普通壁纸窗口（GNOME）`slot` 的页面视口；窗口没挂载或页面还没报时 `None`。
+    fn wallpaper_viewport(&self, slot: u32) -> Option<(f64, f64)> {
+        is_windowed_wallpaper(slot)
+            .then(|| self.wallpaper_viewports.get(&slot).copied())
+            .flatten()
     }
 
-    fn on_global(&mut self, global: (f64, f64), left_down: bool) {
+    /// 插件或 Shell 扩展发来的全局光标：换到主窗口的视图里，给主窗口（图库预览跟着桌面上的光标走）。
+    /// 主窗口的页面自己也在报（[`Self::on_window`]）的时候这一路要让开，否则两路交替推，「窗口」来源的按键状态会被这边的无按键
+    /// 样本打断（拖动被当成松开）：
+    /// - `on_desktop` 为假（GNOME Shell 扩展：光标在别的窗口或 Shell 的界面上）而位置落在主窗口里：多半是光标就在主窗口上；
+    /// - 在主窗口里按下的拖动还在继续（`window_pressed`）而扩展说左键仍按着、只是不算数（`foreign_left`）：光标已经拖到窗口外，
+    ///   页面靠按键期间的指针捕获照样在报。扩展说左键没按着，就是键已经松了而页面没报，拖动状态作废。
+    ///   Plasma 的插件在主窗口抓着指针时收不到事件，本来就不会走到这里。
+    fn on_global(&mut self, global: (f64, f64), left_down: bool, on_desktop: bool, foreign_left: bool) {
+        if self.window_pressed {
+            if foreign_left {
+                return;
+            }
+            self.window_pressed = false;
+        }
         let probe = &self.probe;
         let Some(info) = self.info.get(|| probe()) else {
             return;
@@ -498,12 +520,16 @@ impl MainWindow {
         else {
             return;
         };
+        let inside = (0.0..size.0).contains(&view.0) && (0.0..size.1).contains(&view.1);
+        if !on_desktop && inside {
+            return;
+        }
         self.last = Some(view);
         tauri_plugin_cursor::push_external_pointer(
             MAIN_LABEL,
             Sample {
                 view,
-                inside: (0.0..size.0).contains(&view.0) && (0.0..size.1).contains(&view.1),
+                inside,
                 left_down,
                 present: true,
             },
@@ -511,7 +537,7 @@ impl MainWindow {
         );
     }
 
-    /// 光标离开了桌面（插件的离开）。
+    /// 光标离开了桌面（插件的离开），或会话锁屏了（Shell 扩展的离开）。
     fn on_leave(&mut self) {
         if let Some(view) = self.last {
             tauri_plugin_cursor::push_external_pointer(
@@ -537,12 +563,13 @@ impl MainWindow {
         }
         self.last = Some(view);
         self.viewport = Some(size);
+        self.window_pressed = message.buttons & LEFT_BUTTON_BIT != 0;
         tauri_plugin_cursor::push_external_pointer(
             MAIN_LABEL,
             Sample {
                 view,
                 inside: (0.0..size.0).contains(&view.0) && (0.0..size.1).contains(&view.1),
-                left_down: message.buttons & LEFT_BUTTON_BIT != 0,
+                left_down: self.window_pressed,
                 present: true,
             },
             PointerOrigin::Window,
@@ -589,6 +616,7 @@ impl MainWindow {
         if size.0.is_finite() && size.1.is_finite() && size.0 > 0.0 && size.1 > 0.0 {
             self.viewport = Some(size);
         }
+        self.window_pressed = false;
         if let Some(view) = self.last {
             tauri_plugin_cursor::push_external_pointer(
                 MAIN_LABEL,
@@ -629,16 +657,10 @@ pub fn send_window_pointer(view: (f64, f64), viewport: (f64, f64), left_down: bo
     send_page_pointer(if present { 5 } else { 6 }, 0, view, viewport, left_down);
 }
 
-/// 普通壁纸窗口（GNOME）的页面把自己收到的鼠标交过来：拼成 [`Kind::Wallpaper`] / [`Kind::WallpaperLeave`] 发到 socket。`slot` 是窗口
-/// 在池里的序号，其余同 [`send_window_pointer`]。
-pub fn send_wallpaper_pointer(
-    slot: u32,
-    view: (f64, f64),
-    viewport: (f64, f64),
-    left_down: bool,
-    present: bool,
-) {
-    send_page_pointer(if present { 7 } else { 8 }, slot, view, viewport, left_down);
+/// 普通壁纸窗口（GNOME）的页面报视口宽高：拼成 [`Kind::WallpaperViewport`] 发到 socket，和别的消息在同一条线程里处理。
+/// `slot` 是窗口在池里的序号。
+pub fn send_wallpaper_viewport(slot: u32, viewport: (f64, f64)) {
+    send_page_pointer(8, slot, (0.0, 0.0), viewport, false);
 }
 
 fn send_page_pointer(kind: u16, slot: u32, view: (f64, f64), viewport: (f64, f64), left_down: bool) {
@@ -768,15 +790,89 @@ mod tests {
     }
 
     #[test]
-    fn wallpaper_window_messages_carry_the_slot_and_stay_out_of_the_desktop_path() {
-        let message = Message::parse(&encode(7, 1, 300.5, 20.0, 1, (1280.0, 800.0))).unwrap();
-        assert_eq!(message.kind, Kind::Wallpaper);
-        assert_eq!((message.slot, message.x, message.dx, message.buttons), (1, 300.5, 1280.0, 1));
+    fn wallpaper_viewport_messages_carry_the_slot_and_stay_out_of_the_desktop_path() {
+        let message = Message::parse(&encode(8, 1, 0.0, 0.0, 0, (1850.0, 1053.0))).unwrap();
+        assert_eq!((message.kind, message.slot, message.dx, message.dy), (Kind::WallpaperViewport, 1, 1850.0, 1053.0));
         // dx / dy 是视口宽高，不是全局坐标：不能被当成插件发来的桌面光标
         assert_eq!(message.global(), None);
         assert_eq!(to_sample(&mut SlotState::default(), &message, (1.0, 1.0)), None);
-        let leave = Message::parse(&encode(8, 1, 0.0, 0.0, 0, (0.0, 0.0))).unwrap();
-        assert_eq!((leave.kind, leave.slot), (Kind::WallpaperLeave, 1));
+        // 7（壁纸页面自己报位置）已停用：桌面上的鼠标改由 Shell 扩展发 1 / 2 / 3
+        assert!(Message::parse(&encode(7, 1, 300.5, 20.0, 1, (1280.0, 800.0))).is_none());
+    }
+
+    #[test]
+    fn shell_extension_samples_scale_to_the_page_viewport() {
+        // 实测（GNOME 42.9 Xorg）：壁纸窗口框架 (70, 27) 1850×1053，页面视口同尺寸；光标在全局 (1760, 700)
+        let frame = (70.0_f32, 27.0_f32, 1850.0_f32, 1053.0_f32);
+        let global = (1760.0_f32, 700.0_f32);
+        let normalized = ((global.0 - frame.0) / frame.2, (global.1 - frame.1) / frame.3);
+        let message = Message::parse(&encode(1, 0, normalized.0, normalized.1, 0, global)).unwrap();
+        assert_eq!(message.global(), Some((1760.0, 700.0)));
+        let sample = to_sample(&mut SlotState::default(), &message, (1850.0, 1053.0)).unwrap();
+        assert!((sample.view.0 - 1690.0).abs() < 0.01 && (sample.view.1 - 673.0).abs() < 0.01, "{:?}", sample.view);
+        assert!(sample.inside && sample.present);
+        // 光标在顶栏那一条（壁纸窗口上方）：越界的归一化坐标不算在窗口里
+        let above = Message::parse(&encode(1, 0, 0.5, -0.01, OFF_DESKTOP_BIT, (995.0, 16.0))).unwrap();
+        assert!(!to_sample(&mut SlotState::default(), &above, (1850.0, 1053.0)).unwrap().inside);
+    }
+
+    #[test]
+    fn a_drag_begun_in_the_main_window_is_not_interrupted_by_the_shell_extension() {
+        // 主窗口里按下后拖到窗口外：页面靠指针捕获继续报（左键按着），扩展同时报全局光标（左键按着但不算数）。
+        // 扩展这一路要让开，否则主窗口的 frame 收到「没按着」的样本，拖动被当成松开
+        let mut main = MainWindow::new(Box::new(|| None));
+        let window = |x: f32, buttons| Message::parse(&encode(5, 0, x, 300.0, buttons, (1200.0, 800.0))).unwrap();
+        main.on_window(&window(600.0, LEFT_BUTTON_BIT));
+        assert!(main.window_pressed);
+        // 光标到了桌面上（扩展：在桌面上、左键是别处按下的）与别的窗口上（不在桌面上），拖动都还在
+        main.on_global((1700.0, 700.0), false, true, true);
+        main.on_global((1700.0, 300.0), false, false, true);
+        assert!(main.window_pressed);
+        // 页面报松开：之后扩展这一路照常
+        main.on_window(&window(1300.0, 0));
+        assert!(!main.window_pressed);
+
+        // 键在窗口外松开而页面没报：扩展说左键没按着，拖动状态作废
+        main.on_window(&window(600.0, LEFT_BUTTON_BIT));
+        main.on_global((1700.0, 700.0), false, true, false);
+        assert!(!main.window_pressed);
+
+        // 光标离开主窗口（页面的离开）同样结束
+        main.on_window(&window(600.0, LEFT_BUTTON_BIT));
+        main.on_window_leave(&Message::parse(&encode(6, 0, 0.0, 0.0, 0, (1200.0, 800.0))).unwrap());
+        assert!(!main.window_pressed);
+    }
+
+    #[test]
+    fn foreign_left_is_flagged_without_counting_as_a_press() {
+        let on_desktop = Message::parse(&encode(1, 0, 0.5, 0.5, FOREIGN_LEFT_BIT, (960.0, 540.0))).unwrap();
+        assert!(on_desktop.on_desktop() && on_desktop.foreign_left() && !on_desktop.left_down());
+        let off = Message::parse(&encode(1, 0, 0.5, 0.5, OFF_DESKTOP_BIT | FOREIGN_LEFT_BIT, (960.0, 540.0))).unwrap();
+        assert!(!off.on_desktop() && off.foreign_left() && !off.left_down());
+        // 在桌面上按下的：算数，不带这一位
+        let pressed = Message::parse(&encode(2, 0, 0.5, 0.5, LEFT_BUTTON_BIT, (960.0, 540.0))).unwrap();
+        assert!(pressed.left_down() && !pressed.foreign_left());
+    }
+
+    #[test]
+    fn off_desktop_samples_move_the_wallpaper_without_clicking() {
+        // 同 Windows：光标在别的窗口上时壁纸照样跟着动，只有桌面上的按键才算
+        let mut state = SlotState::default();
+        let size = (1920.0, 1080.0);
+        let sample = |state: &mut SlotState, buttons| {
+            let message = Message::parse(&encode(1, 0, 0.5, 0.5, buttons, (960.0, 540.0))).unwrap();
+            (message.on_desktop(), to_sample(state, &message, size).unwrap())
+        };
+        let (on_desktop, moved) = sample(&mut state, OFF_DESKTOP_BIT);
+        assert!(!on_desktop && moved.present && moved.inside && !moved.left_down);
+        assert_eq!(moved.view, (960.0, 540.0));
+        // 扩展在桌面之外不带按键；万一带了也不算
+        assert!(!sample(&mut state, OFF_DESKTOP_BIT | LEFT_BUTTON_BIT).1.left_down);
+        // 回到桌面上：按键照常
+        let (on_desktop, pressed) = sample(&mut state, LEFT_BUTTON_BIT);
+        assert!(on_desktop && pressed.left_down);
+        // Plasma 插件的消息从不带这一位
+        assert!(Message::parse(&encode(2, 0, 0.5, 0.5, 7, (0.0, 0.0))).unwrap().on_desktop());
     }
 
     #[test]

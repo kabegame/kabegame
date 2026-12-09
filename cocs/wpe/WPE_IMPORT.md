@@ -573,7 +573,8 @@ WPE 网页壁纸要靠宿主提供的一组全局接口完成初始化，最关�
 
 网页壁纸的声音由垫片按**宿主音量**缩放：页面的生效音量 = 页面自己设的音量 × 宿主音量。宿主音量不走 IPC，经
 `postMessage` 从父页面（`WpeWallpaperContent`）拿：它本来就有 `volume` prop，桌面与预览是设置里的 `wallpaperVolume`，应用背景是 0，
-不必新增命令。不用 CEF 的 `SetAudioMuted`（整个 browser 静音，会连主窗口的预览视频一起静掉）；Chromium 也没有逐 iframe 的
+不必新增命令。桌面的静音（`wallpaperMuted`，托盘「壁纸静音」与设置页音量旁的喇叭按钮）同样不往下传：壁纸窗口的 `stageVolume`
+静音时给 0、取消后回到 `wallpaperVolume`，垫片与场景宿主看到的只是宿主音量变了。不用 CEF 的 `SetAudioMuted`（整个 browser 静音，会连主窗口的预览视频一起静掉）；Chromium 也没有逐 iframe 的
 静音 / 音量接口。
 
 - **消息**：类型与字段集中在 `components/wallpaper/wpeWebVolume.ts`；垫片是不经打包的纯脚本，按同样的字面量另写一份，
@@ -727,6 +728,11 @@ iframe 里的右键到不了父页面（DOM 事件不跨 frame），所以垫片
   `tauri-plugin-cursor` 的外部来源（`register_external_pointer` / `push_external_pointer`，每个样本带来源 `PointerOrigin`）：
   - 桌面上的光标：插件模式下 Plasma 壁纸插件发进 `wallpaper/manager/pointer_socket.rs` 的 socket，给桌面壁纸（「桌面」来源，点击规则
     「光标下是桌面」）；也经 KWin 的主窗口几何换算给主窗口（只带移动）。
+  - GNOME 的插件模式（2026-12-06 起）：由 Kabegame 的 GNOME Shell 扩展发进同一个 socket、同一套消息（扩展在 Shell 里轮询全局光标，
+    坐标是壁纸窗口框架里的归一化坐标）。行为同 Windows：光标在哪都发，壁纸一直跟着光标；光标下不是桌面时消息带「不在桌面上」
+    的标志、不带按键，只有桌面上才点击。壁纸窗口虽然是普通窗口，自己却收不到桌面上的鼠标：桌面图标
+    （Ubuntu 自带的 DING）的窗口叠在它上面。壁纸页面只把视口宽高报给应用（`startWindowViewportFeed` → `push_window_pointer`，
+    消息 8），归一化坐标乘它得到页面坐标。主窗口的几何问扩展而不是 KWin。见 `src-tauri/kabegame/packages/kabegame-gnome-shell-extension/README.md`「桌面上的鼠标」。
   - 主窗口里的光标：主窗口的页面（`framePointer.ts` 的 `startWindowPointerFeed`，`bootstrap/app.ts` 在 Linux 上启动）把移动
     （按帧合并）、左键按下抬起与离开交给命令 `push_window_pointer`，应用照同一个协议发进那个 socket（消息 5 / 6），给主窗口
     （「窗口」来源，点击规则「光标下是本窗口」），桌面壁纸也跟着移动、不点击。
@@ -935,7 +941,8 @@ tauri 补丁 19 起，CEF 下**每个子 frame 都有 Tauri 的 IPC 桥**（包�
 - **壁纸设置**（桌面）：全局设置键（`wallpaperPaused`、`wallpaperVolume`、`wallpaperVideoPlaybackRate`、`wpeMediaIntegration`、`wpeFps`、
   `wpeScenePostprocess`、`wpeSceneReflection`、`wpeSceneShadows`、`wpeSceneVolumetrics`、`wpeSceneForceRender`），所有壁纸共用、只给壁纸窗口。设置页
   `components/settings/items/WpeWallpaperSettings.vue` 显示全部字段（当前壁纸用不上的照样显示，只是不起作用），每个字段接
-  `useSettingKeyState`；暂停只在窗口模式显示，媒体集成只在有数据源的平台（Windows、macOS，`WPE_MEDIA_AVAILABLE`）。
+  `useSettingKeyState`；暂停只在窗口模式显示，媒体集成只在有数据源的平台（Windows、macOS，`WPE_MEDIA_AVAILABLE`）。音量前面另有静音按钮，
+  接全局键 `wallpaperMuted`（不是字段、预览设置没有；`WpeSettingsFields` 的 `volumeMute` 只有设置页给），只改开关、不动音量，静音时拖音量滑条顺带取消静音。
 - **预览设置**（预览与应用背景）：每张 `x-wpe/*` 壁纸一份，存在 metadata 顶层的 `previewSettings`（与 `userProperties` 并列，
   只存与 Kabegame 默认值不同的键），读写 `get_wpe_preview_settings` / `set_wpe_preview_settings`（`kabegame_core::wpe::preview_settings`
   解析、钳制与改写，经 `rewrite_image_metadata` 后发 `metadataId` 补丁），没设的项取 Kabegame 自己的默认值（暂停否、音量 1、倍速 1、
@@ -1026,8 +1033,8 @@ tauri 补丁 18 起作为命令参数的 Channel 只投递到调用方 frame。
     缓冲（tap 的流在缓冲列表末尾，交错 / 非交错都收，只收 32 位浮点）拷进预留容量的共享缓冲（`try_lock`、满了整段丢、不分配），
     采集线程每轮换出来喂频谱。静音时 tap 送全 0 样本。最低系统版本是 11，`AudioHardwareCreateProcessTap` /
     `AudioHardwareDestroyProcessTap` 用 `dlsym` 取、`CATapDescription` 按类名找，14.2 以下打开报错、推静音帧。
-    第一次启动时系统弹「录制系统音频」授权，用途说明 `NSAudioCaptureUsageDescription` 写在 `src-tauri/kabegame/Info.plist`（release
-    打包合并）与 `macos/embedded-Info.plist`（dev 裸可执行文件），两处同步；拒绝时 tap 只送静音。权限记在负责进程名下，dev 从
+    第一次启动时系统弹「录制系统音频」授权，用途说明 `NSAudioCaptureUsageDescription` 写在 `src-tauri/kabegame/packaging/macos/Info.plist`（release
+    打包合并）与 `packaging/macos/embedded-Info.plist`（dev 裸可执行文件），两处同步；拒绝时 tap 只送静音。权限记在负责进程名下，dev 从
     VS Code 终端拉起时记在 VS Code 名下。全局 tap 跟随系统混音、不绑设备，换默认输出设备仍重开一次（采样率可能变）。
   - **Linux**（`audio/sink_monitor.rs`，2026-11-21）：PipeWire 的一条 `Stream/Input/Audio` 流，`stream.capture.sink = true`、不指定目标，
     由会话管理器（WirePlumber）链到默认输出设备的 monitor 端口。默认设备换了会话管理器自己重链（实测），所以 `default_id` 恒为同一个值、

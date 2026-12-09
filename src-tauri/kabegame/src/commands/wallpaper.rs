@@ -264,9 +264,10 @@ pub async fn set_wallpaper_by_image_id(
         return Err("REQUIRES_PLUGIN_MODE".to_string());
     }
 
-    // Android 上为 content:// URI，不能用 Path::exists 判断
+    // Android 上为 content:// URI，不能用 Path::exists 判断。
+    // 要设的这张图文件不在：只报错，目标的当前壁纸不动（正在显示的那张还是好的，清掉它桌面就空了）。
+    // 当前壁纸自己的文件丢了由启动恢复那边清（`startup.rs`）。
     if !local_path.starts_with("content://") && !Path::new(&local_path).exists() {
-        let _ = update_target(&target_id, |config| config.set_current_image_id(None));
         return Err("图片文件不存在".to_string());
     }
 
@@ -787,6 +788,7 @@ pub fn get_wallpaper_enabled() -> bool {
 #[tauri::command]
 pub async fn set_wallpaper_enabled(enabled: bool) -> Result<(), String> {
     let settings = Settings::global();
+    let was_enabled = settings.get_wallpaper_enabled();
     settings
         .set_wallpaper_enabled(enabled)
         .map_err(|e| format!("Settings error: {}", e))?;
@@ -796,11 +798,20 @@ pub async fn set_wallpaper_enabled(enabled: bool) -> Result<(), String> {
     if !enabled {
         // 停止轮播
         rotator.stop();
+        // 普通 native 模式保持系统壁纸现状不动、无法自动还原：从开到关时告诉用户一次（设置页、托盘、IPC 都走这里）；
+        // layer-shell 原生模式由 Kabegame 渲染，关掉时桌面窗口随之销毁，不提示
+        let mode = settings.get_wallpaper_mode();
+        if was_enabled && mode == "native" && !is_rendered_wallpaper_mode(&mode) {
+            kabegame_core::emitter::GlobalEmitter::global().emit_user_message(
+                kabegame_core::emitter::UserMessageLevel::Warning,
+                "settings.wallpaperDisabledNativeWarning",
+                serde_json::json!({}),
+            );
+        }
         // 隐藏/还原各渲染模式（保留各目标的当前壁纸）
-        // 普通 native 模式：保持系统壁纸现状不动（无法自动还原，警告由前端提示）
+        // 普通 native 模式：保持系统壁纸现状不动（无法自动还原，上面已经提示）
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         {
-            let mode = settings.get_wallpaper_mode();
             if is_rendered_wallpaper_mode(&mode) {
                 let _ = WallpaperController::global().manager_for_mode(&mode).cleanup();
             }

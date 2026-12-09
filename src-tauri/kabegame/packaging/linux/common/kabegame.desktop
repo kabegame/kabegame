@@ -1,0 +1,19 @@
+# 用来声明打开app的方法
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name={{name}}
+Name[en]=Kabegame
+Comment=二次元壁纸管理器
+Comment[en]=Anime Wallpaper Manager
+# %f：双击 .kgpg 时文件管理器把路径填在这里（程序按参数里以 .kgpg 结尾的那个导入）；从应用菜单启动时为空
+Exec={{exec}} %f
+Icon={{icon}}
+Terminal=false
+Categories=Graphics;Viewer;Utility;
+StartupNotify=true
+# 与 CEF 窗口的 WM_CLASS(可执行文件名)对应,任务栏据此把窗口和启动反馈归到本条目
+StartupWMClass={{exec}}
+Keywords=wallpaper;anime;image;gallery;
+# 声明能打开插件包：类型本身由 kabegame-kgpg.xml 定义（*.kgpg），没有这一行就没有程序和它关联、双击打不开
+MimeType=application/x-kabegame-kgpg;

@@ -24,7 +24,6 @@ export interface AppSettings {
   /** 每次下载完成后进入下一轮前等待（ms，100-10000） */
   downloadIntervalMs: number;
   networkRetryCount: number;
-  imageClickAction: "preview" | "open" | "none" | "unconfigured";
   /** 画廊列数（0=动态；1-6=固定列数），前端本地偏好 */
   galleryGridColumns: number;
   autoDeduplicate: boolean;
@@ -57,6 +56,8 @@ export interface AppSettings {
   wallpaperVideoPlaybackRate: number;
   /** 暂停桌面上的壁纸：视频、网页与场景共用，换壁纸后仍保持（窗口模式） */
   wallpaperPaused: boolean;
+  /** 桌面上的壁纸静音：与音量分开存，取消静音回到原来的音量；壁纸窗口按 `muted ? 0 : volume` 交给内容 */
+  wallpaperMuted: boolean;
   /** 网页壁纸媒体集成：页面可读取系统正在播放的媒体信息（仅 Windows 桌面） */
   wpeMediaIntegration: boolean;
   /** WPE 壁纸帧率（桌面）：10～1000 的整数，或跟随 WPE；场景按它限帧，网页壁纸经 `applyGeneralProperties` 收到 */
@@ -157,7 +158,6 @@ export interface AppSettings {
 }
 
 export type AppSettingKey = keyof AppSettings;
-export type ImageClickAction = AppSettings["imageClickAction"];
 export type { SettingsSaveOptions, SettingsHistoryMode };
 
 const descriptors = buildSettingsDescriptors();
@@ -305,7 +305,6 @@ export const useSettingsStore = defineStore("settings", () => {
 
   const applyAndroidDefaults = () => {
     if (!IS_ANDROID) return;
-    (values as any).imageClickAction = "preview";
     (values as any).defaultDownloadDir = null;
   };
 

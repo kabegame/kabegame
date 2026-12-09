@@ -3,14 +3,14 @@
     <DialogPortal>
       <DialogOverlay
         data-kb-motion
-        class="fixed inset-0 bg-[rgba(10,9,12,0.88)] data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
+        class="fixed inset-app bg-[rgba(10,9,12,0.88)] data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
         :style="{ zIndex }"
       />
       <DialogContent
         data-kb-trap
         data-kb-motion
         v-bind="NO_DESCRIPTION"
-        class="fixed inset-0 box-border select-none text-white outline-none data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
+        class="fixed inset-app box-border select-none text-white outline-none data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
         :style="{ zIndex }"
         @pointer-down-outside="keepOpenOnToast"
         @focus-outside="keepOpenOnToast"
@@ -37,7 +37,7 @@
             :src="current"
             alt=""
             draggable="false"
-            class="block max-h-[calc(100vh-112px)] max-w-[calc(100vw-128px)] object-contain will-change-transform"
+            class="block max-h-[calc(100vh_-_var(--kb-titlebar-h,0px)_-_112px)] max-w-[calc(100vw-128px)] object-contain will-change-transform"
             :class="dragging ? '' : 'transition-transform duration-150 ease-out'"
             :style="{ transform: `translate(${tx}px, ${ty}px) scale(${scale})` }"
             @dblclick="toggleZoom"

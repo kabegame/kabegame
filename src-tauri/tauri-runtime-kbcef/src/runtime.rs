@@ -29,10 +29,7 @@ mod imp {
     use tao::platform::unix::EventLoopBuilderExtUnix;
     #[cfg(target_os = "windows")]
     use tao::platform::windows::EventLoopBuilderExtWindows;
-    use tao::{
-        event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy},
-        window::Icon as TaoIcon,
-    };
+    use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
     use tauri_runtime::window::WindowId;
     use tauri_runtime::{
         dpi::{PhysicalPosition, PhysicalSize, Position, Size},
@@ -49,6 +46,7 @@ mod imp {
     use tauri_utils::Theme;
 
     use crate::{webview, window, Cef, CefEventLoopProxy, CefHandle};
+    use crate::titlebar::FrameInsets;
 
     /// runtime 内部使用的 webview 标识。
     ///
@@ -734,6 +732,10 @@ mod imp {
         close_requested: bool,
         /// 上层未拦截,已确认允许销毁,`can_close` 下次调用直接放行。
         close_confirmed: bool,
+        /// macOS:隐藏请求到达时窗口在原生全屏里,已先发起退出全屏,等过渡完成再隐藏
+        /// (见 `apply_windowed_window_set` 的 `Hide` 与 `on_window_fullscreen_transition`)。
+        #[cfg(target_os = "macos")]
+        hide_after_fullscreen_exit: bool,
     }
 
     /// CEF Views 窗口的内容区尺寸约束。
@@ -926,7 +928,8 @@ mod imp {
         Fullscreen(bool),
         Focus,
         Focusable(bool),
-        Icon(TaoIcon),
+        /// 原始 RGBA 图标（宽、高）。窗口是 CEF Views 窗口，tao 的图标类型用不上。
+        Icon(Vec<u8>, u32, u32),
         SkipTaskbar(bool),
         CursorGrab(bool),
         CursorVisible(bool),
@@ -1199,6 +1202,11 @@ mod imp {
             // bootstrap 窗口为 `None`,直接走 CEF 握手;真实窗口为 `Some`,
             // `can_close` 先否决、再异步询问上层,实现与 wry 一致的可拦截语义。
             close_requester: Option<Arc<dyn Fn() + Send + Sync>>,
+            // 应用页自己画的标题栏高度（DIP），只有经 `custom_titlebar` 登记过的窗口有。
+            // 无边框窗口把它报给 CEF（`titlebar_height`）：Linux 上 CEF 据此给窗口换上客户端装饰的
+            // 框架（阴影、圆角、窗口外的缩放带，CEF 补丁 15）；macOS 上它是系统标题栏的高度，
+            // 红绿灯垂直居中在这么高的一条里。
+            titlebar_height: Option<f32>,
         }
 
         impl ViewDelegate {
@@ -1239,29 +1247,23 @@ mod imp {
                 // 应用图标(标题栏 + 任务栏)。CEF Views 默认是 Chromium 图标,
                 // tao 的 window_icon 在 windowed 路径用不上,故这里显式设置。
                 if let Some(icon) = self.icon.as_ref() {
-                    if let Some(mut image) = image_create() {
-                        if image.add_bitmap(
-                            1.0,
-                            icon.1 as i32,
-                            icon.2 as i32,
-                            ColorType::RGBA_8888,
-                            AlphaType::POSTMULTIPLIED,
-                            Some(icon.0.as_slice()),
-                        ) != 0
-                        {
-                            window.set_window_icon(Some(&mut image));
-                            window.set_window_app_icon(Some(&mut image));
-                        }
-                    }
+                    apply_window_icon(window, &icon.0, icon.1, icon.2);
                 }
 
                 // 居中(Tauri `center: true`)。在 show 前居中,避免可见跳动。
                 // CEF Views `center_window` 按窗口所在 display 的工作区居中。
                 if self.center {
-                    window.center_window(Some(&cef::Size {
-                        width: self.initial_bounds.width,
-                        height: self.initial_bounds.height,
-                    }));
+                    // 带客户端装饰的窗口，CEF 建窗时已经把 bounds 加上了阴影边距，
+                    // 按当前尺寸居中，别把它改回去。
+                    let size = if self.titlebar_height.is_some() {
+                        window.size()
+                    } else {
+                        cef::Size {
+                            width: self.initial_bounds.width,
+                            height: self.initial_bounds.height,
+                        }
+                    };
+                    window.center_window(Some(&size));
                 }
 
                 if self.initially_visible {
@@ -1302,7 +1304,10 @@ mod imp {
                 new_bounds: Option<&cef::Rect>,
             ) {
                 let Some(bounds) = new_bounds else { return };
+                let mut frame_size = (0, 0);
                 let scale = if let Some(window) = window {
+                    let insets = client_frame_insets(window);
+                    frame_size = (insets.width(), insets.height());
                     // 必须 try_lock:Windows 上 attach/layout 期间 SetWindowPos 会
                     // **同步**派发 WM_WINDOWPOSCHANGED → CEF 立刻回调本函数;此时
                     // `shared` 正被 on_window_created / 主流程持有,同线程重入
@@ -1323,12 +1328,39 @@ mod imp {
                     .lock()
                     .expect("window size constraints mutex poisoned")
                     .scale_factor = scale.max(1.0);
-                let width = (bounds.width.max(0) as f64 * scale).round() as u32;
-                let height = (bounds.height.max(0) as f64 * scale).round() as u32;
+                // `Resized` 给的是客户区：带客户端装饰的窗口，bounds 里还有阴影边距。
+                let (frame_width, frame_height) = frame_size;
+                let width = ((bounds.width - frame_width).max(0) as f64 * scale).round() as u32;
+                let height = ((bounds.height - frame_height).max(0) as f64 * scale).round() as u32;
                 let x = (bounds.x as f64 * scale).round() as i32;
                 let y = (bounds.y as f64 * scale).round() as i32;
                 (self.emitter)(WindowEvent::Resized(PhysicalSize::new(width, height)));
                 (self.emitter)(WindowEvent::Moved(PhysicalPosition::new(x, y)));
+            }
+
+            /// macOS 的全屏切换是异步的:开始时 `is_completed` 为 0,动画结束后为 1。
+            /// 隐藏时退出全屏的那次过渡结束、窗口已不在全屏里,才真正隐藏。
+            #[cfg(target_os = "macos")]
+            fn on_window_fullscreen_transition(
+                &self,
+                window: Option<&mut cef::Window>,
+                is_completed: ::std::os::raw::c_int,
+            ) {
+                let Some(window) = window else { return };
+                if is_completed == 0 || window.is_fullscreen() != 0 {
+                    return;
+                }
+                // try_lock:同 on_window_bounds_changed,回调可能在本线程持锁的流程里同步到达,
+                // 拿不到锁就不隐藏(窗口留着,至少不黑屏)
+                let pending = self
+                    .shared
+                    .try_lock()
+                    .map(|mut shared| std::mem::take(&mut shared.hide_after_fullscreen_exit))
+                    .unwrap_or(false);
+                // 锁已释放:hide 可能同步回调别的 delegate 方法
+                if pending {
+                    window.hide();
+                }
             }
 
             /// CEF Views 窗口激活态变化 → Tauri `Focused`。
@@ -1384,8 +1416,10 @@ mod imp {
                 i32::from(self.frameless)
             }
 
+            /// 只有 macOS 看这个回调（红绿灯）。无边框窗口默认不要红绿灯；应用自己画标题栏的窗口要，
+            /// 红绿灯叠在页面标题栏的左端（页面给它留出位置）。
             fn with_standard_window_buttons(&self, _window: Option<&mut cef::Window>) -> i32 {
-                i32::from(!self.frameless)
+                i32::from(!self.frameless || self.titlebar_height.is_some())
             }
 
             fn can_resize(&self, _window: Option<&mut cef::Window>) -> i32 {
@@ -1402,6 +1436,26 @@ mod imp {
 
             fn window_runtime_style(&self) -> RuntimeStyle {
                 RuntimeStyle::ALLOY
+            }
+
+            // 只给登记了标题栏的无边框窗口报，两个平台上含义不同：
+            // - Linux：表示「这个无边框窗口是自己画标题栏的应用窗口」，CEF 补丁 15 据此换上客户端装饰的窗口框架；
+            // - macOS：CEF 拿它当系统标题栏的高度（`CefThemeFrame` 的 `_titlebarHeight`，全屏时不用），
+            //   无边框窗口的红绿灯垂直居中在这么高的一条里，正好落在页面标题栏的中线上。
+            // Windows 上 CEF 只拿它算查找栏 / 对话框的让位，不报。
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            fn titlebar_height(
+                &self,
+                _window: Option<&mut cef::Window>,
+                titlebar_height: Option<&mut f32>,
+            ) -> ::std::os::raw::c_int {
+                match (self.frameless, self.titlebar_height, titlebar_height) {
+                    (true, Some(height), Some(out)) => {
+                        *out = height;
+                        1
+                    }
+                    _ => 0,
+                }
             }
 
             // CEF Views 默认不设置 X11 WM_CLASS / Wayland app_id,窗口会以
@@ -1451,6 +1505,47 @@ mod imp {
         match host {
             Some(host) => host.try_close_browser(),
             None => 1,
+        }
+    }
+
+    /// 窗口此刻的客户端装饰边距，见 [`FrameInsets`]。
+    #[cfg(target_os = "linux")]
+    fn client_frame_insets(window: &cef::Window) -> FrameInsets {
+        let bounds = window.bounds();
+        let client = window.client_area_bounds_in_screen();
+        FrameInsets::between(
+            [bounds.x, bounds.y, bounds.width, bounds.height],
+            [client.x, client.y, client.width, client.height],
+        )
+    }
+
+    // Windows / macOS 的窗口没有客户端装饰；`inner_size` 等沿用窗口 bounds。
+    #[cfg(not(target_os = "linux"))]
+    fn client_frame_insets(_window: &cef::Window) -> FrameInsets {
+        FrameInsets::default()
+    }
+
+    /// 把 RGBA 图标设成窗口图标与应用图标（标题栏、任务栏、切换器）。建窗时与
+    /// `Window::set_icon` 共用；图标数据与宽高不符时 CEF 拒收，窗口保持原图标。
+    ///
+    /// 窗口显示之前、隐藏期间都可以设：X11 上图标是窗口属性；Wayland 上图标挂在只在窗口显示时
+    /// 才存在的 `xdg_toplevel` 上，Chromium 原本会把这时设的图标丢掉，CEF 补丁 16 让它记住、
+    /// 每次显示时设上。
+    fn apply_window_icon(window: &cef::Window, rgba: &[u8], width: u32, height: u32) {
+        let Some(mut image) = image_create() else {
+            return;
+        };
+        if image.add_bitmap(
+            1.0,
+            width as i32,
+            height as i32,
+            ColorType::RGBA_8888,
+            AlphaType::POSTMULTIPLIED,
+            Some(rgba),
+        ) != 0
+        {
+            window.set_window_icon(Some(&mut image));
+            window.set_window_app_icon(Some(&mut image));
         }
     }
 
@@ -1658,6 +1753,8 @@ mod imp {
                             quit: self.quit.clone(),
                             close_requested: false,
                             close_confirmed: false,
+                            #[cfg(target_os = "macos")]
+                            hide_after_fullscreen_exit: false,
                         })),
                         cef::Rect {
                             x: 0,
@@ -1685,6 +1782,8 @@ mod imp {
                         // bootstrap 窗口不在注册表里,关闭时直接停泵退出。
                         true,
                         // bootstrap 无需询问上层,close_requester = None。
+                        None,
+                        // bootstrap 窗口没有自绘标题栏。
                         None,
                     );
                 let window = window_create_top_level(Some(&mut window_delegate));
@@ -2565,6 +2664,8 @@ mod imp {
                 quit: windowed_quit(),
                 close_requested: false,
                 close_confirmed: false,
+                #[cfg(target_os = "macos")]
+                hide_after_fullscreen_exit: false,
             }));
 
             let mut detached_webview = None;
@@ -2617,6 +2718,7 @@ mod imp {
                 false,
                 // 真实 Tauri 窗口:关闭时先发 CloseRequested 询问上层。
                 Some(close_requester),
+                crate::titlebar::height(&label),
             );
             let window = window_create_top_level(Some(&mut delegate)).ok_or_else(|| {
                 tracing::warn!("CEF failed to create a top-level Views window");
@@ -2627,6 +2729,16 @@ mod imp {
             }
             #[cfg(target_os = "windows")]
             apply_windows_native_window_options(&window, native_options);
+            // 拖动 / 缩放 / 弹菜单这些模态循环期间，主循环到不了 `do_message_loop_work()`，
+            // 挂个子类用定时器补上（见 `install_modal_pump_subclass`）。
+            #[cfg(target_os = "windows")]
+            install_modal_pump_subclass(&window);
+            // 自绘标题栏的无边框窗口：Chromium 摘掉的系统菜单要自己补回来，否则标题栏上的右键
+            // 与 Alt+Space 弹不出系统菜单（见 `restore_frameless_system_menu`）。
+            #[cfg(target_os = "windows")]
+            if !attrs.decorations && crate::titlebar::height(&label).is_some() {
+                restore_frameless_system_menu(&window);
+            }
             window.set_title(Some(&CefString::from(attrs.title.as_str())));
             {
                 let mut shared = shared.lock().expect("windowed state mutex poisoned");
@@ -3239,21 +3351,41 @@ mod imp {
 
         /// 把一个已映射好的 Tauri `WindowEvent` 分发给该窗口的 listeners +
         /// `RunEvent::WindowEvent`。事件由 CEF Views 回流到消息队列。
+        ///
+        /// 同 [`Self::handle_window_close_requested`]：listeners 临时 move 出来，**不持 windows 借用**地调用
+        /// listeners 与 callback。listener 里同步调窗口 API（如 `Focused` 时读 `is_visible`）在主线程上会就地走
+        /// `handle_window_message` → `windows.borrow_mut()`，持着借用就 RefCell 双借用 panic；wry 允许这样调。
         fn emit_mapped_window_event<F: FnMut(RunEvent<T>) + 'static>(
             &self,
             window_id: WindowId,
             mapped: WindowEvent,
             callback: &mut F,
         ) {
-            if let Some(window) = self.windows.0.borrow().get(&window_id) {
-                for (_, listener) in &window.listeners {
-                    listener(&mapped);
-                }
-                callback(RunEvent::WindowEvent {
-                    label: window.label.clone(),
-                    event: mapped,
-                });
+            let (label, listeners) = {
+                let mut windows = self.windows.0.borrow_mut();
+                let Some(state) = windows.get_mut(&window_id) else {
+                    return;
+                };
+                (state.label.clone(), std::mem::take(&mut state.listeners))
+            };
+
+            for (_, listener) in &listeners {
+                listener(&mapped);
             }
+
+            // 放回 listeners：其间 AddEventListener 追加到（已清空的）列表的合并保留；窗口已不在就随之丢弃
+            {
+                let mut windows = self.windows.0.borrow_mut();
+                if let Some(state) = windows.get_mut(&window_id) {
+                    let added = std::mem::replace(&mut state.listeners, listeners);
+                    state.listeners.extend(added);
+                }
+            }
+
+            callback(RunEvent::WindowEvent {
+                label,
+                event: mapped,
+            });
         }
 
         /// 处理某个窗口的 getter/setter/listener 消息。
@@ -3319,11 +3451,18 @@ mod imp {
                         .flatten()
                         .unwrap_or(1.0),
                 ),
+                // inner 是客户区，outer 是窗口 bounds；只有带客户端装饰的窗口两者不同
+                // （差出来的是阴影边距，见 `FrameInsets`）。
                 WindowGetterKind::InnerPosition | WindowGetterKind::OuterPosition => Box::new(
                     window
                         .with_cef_window(|w| {
                             let p = w.position();
-                            PhysicalPosition::new(p.x, p.y)
+                            let insets = if matches!(kind, WindowGetterKind::InnerPosition) {
+                                client_frame_insets(w)
+                            } else {
+                                FrameInsets::default()
+                            };
+                            PhysicalPosition::new(p.x + insets.left, p.y + insets.top)
                         })
                         .or(window.position)
                         .unwrap_or(PhysicalPosition::new(0, 0)),
@@ -3332,7 +3471,15 @@ mod imp {
                     window
                         .with_cef_window(|w| {
                             let s = w.size();
-                            PhysicalSize::new(s.width.max(0) as u32, s.height.max(0) as u32)
+                            let insets = if matches!(kind, WindowGetterKind::InnerSize) {
+                                client_frame_insets(w)
+                            } else {
+                                FrameInsets::default()
+                            };
+                            PhysicalSize::new(
+                                (s.width - insets.width()).max(0) as u32,
+                                (s.height - insets.height()).max(0) as u32,
+                            )
                         })
                         .unwrap_or(window.size),
                 ),
@@ -3854,6 +4001,112 @@ mod imp {
         }
     }
 
+    /// 给自绘标题栏的无边框窗口补回 `WS_SYSMENU`（只有登记过 [`crate::custom_titlebar`] 的窗口调）。
+    ///
+    /// Chromium 建窗时对 `remove_standard_frame` 的窗口一律摘掉
+    /// `WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CAPTION | WS_SYSMENU`
+    /// （`ui/views/widget/widget_hwnd_utils.cc` 的 `CalculateWindowStylesFromInitParams`），之后
+    /// `HWNDMessageHandler::SizeConstraintsChanged()` 按 delegate 把前三个加了回来，唯独不碰 `WS_SYSMENU`，
+    /// 所以这一位永远是关的。没有它 `GetSystemMenu()` 返回 NULL，Chromium 在标题栏上的右键与 Alt+Space 最终走到
+    /// `ShowSystemMenuAtScreenPixelLocation()` 的 `TrackPopupMenu(NULL, …)`，什么都不弹 —— 表现就是「右键标题栏
+    /// 没反应」。Chrome 自己不受影响：它不用原生菜单，`BrowserDesktopWindowTreeHostWin` 走 Views 版的
+    /// `ShowCustomSystemMenu()`，而 CEF 的窗口没有那一套（`DesktopWindowTreeHostWin::ShowCustomSystemMenu()`
+    /// 是空实现、`UsesNativeSystemMenu()` 恒为真）。
+    ///
+    /// 补上之后窗口不会多画任何东西：非客户区仍由 `WM_NCCALCSIZE` 吃掉，标准帧不画；这一位只决定有没有系统菜单。
+    /// 有边框的窗口本来就带着它，壁纸窗口无边框但没登记标题栏，都不进这里。
+    #[cfg(target_os = "windows")]
+    fn restore_frameless_system_menu(window: &cef::Window) {
+        use windows_sys::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, GWL_STYLE, WS_SYSMENU},
+        };
+
+        let hwnd = window.window_handle().0 as HWND;
+        if hwnd == 0 as HWND {
+            return;
+        }
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            if style == 0 || (style as u32 & WS_SYSMENU) != 0 {
+                return;
+            }
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_SYSMENU as isize);
+        }
+        tracing::debug!("frameless window: restored WS_SYSMENU for the system menu");
+    }
+
+    /// 模态循环期间驱动 CEF 的定时器 id 与子类 id（只在本窗口内有效，取同一个值）。
+    #[cfg(target_os = "windows")]
+    const MODAL_PUMP_ID: usize = 0x4B42_5547; // "KBUG"
+    /// 模态循环里多久给 CEF 一次时间片（毫秒）。系统定时器的实际精度约 15.6 ms，这里取下限。
+    #[cfg(target_os = "windows")]
+    const MODAL_PUMP_INTERVAL_MS: u32 = 10;
+
+    /// 模态循环（拖动 / 缩放 / 菜单）期间给 CEF 喂时间片的窗口子类过程。
+    ///
+    /// `WM_TIMER` 是少数在模态循环里照样派发的消息，借它调 [`do_message_loop_work`]。
+    #[cfg(target_os = "windows")]
+    unsafe extern "system" fn modal_pump_subclass_proc(
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        msg: u32,
+        wparam: windows_sys::Win32::Foundation::WPARAM,
+        lparam: windows_sys::Win32::Foundation::LPARAM,
+        _subclass_id: usize,
+        _ref_data: usize,
+    ) -> windows_sys::Win32::Foundation::LRESULT {
+        use windows_sys::Win32::UI::{
+            Shell::{DefSubclassProc, RemoveWindowSubclass},
+            WindowsAndMessaging::{
+                KillTimer, SetTimer, WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_EXITMENULOOP,
+                WM_EXITSIZEMOVE, WM_NCDESTROY, WM_TIMER,
+            },
+        };
+
+        match msg {
+            // 进入模态循环：到松手为止，主循环的 `DispatchMessageW` 都不会返回。
+            WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
+                SetTimer(hwnd, MODAL_PUMP_ID, MODAL_PUMP_INTERVAL_MS, None);
+            }
+            WM_EXITSIZEMOVE | WM_EXITMENULOOP => {
+                KillTimer(hwnd, MODAL_PUMP_ID);
+            }
+            // 我们自己的定时器：给 CEF 一次时间片后消费掉，不往下传。
+            WM_TIMER if wparam == MODAL_PUMP_ID => {
+                do_message_loop_work();
+                return 0;
+            }
+            // 窗口没了就把定时器与子类一起摘掉（Windows 要求在这条消息里 remove）。
+            WM_NCDESTROY => {
+                KillTimer(hwnd, MODAL_PUMP_ID);
+                RemoveWindowSubclass(hwnd, Some(modal_pump_subclass_proc), MODAL_PUMP_ID);
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    /// 给顶层窗口挂上模态循环的泵（三种窗口都挂：畅游、爬虫窗口拖边缩放时一样会卡）。
+    ///
+    /// 拖标题栏、拖边缩放、弹系统菜单时，Windows 在 `DefWindowProc` 里跑自己的模态循环，
+    /// `run_loop` 卡在 `DispatchMessageW` 里出不来，期间
+    /// [`do_message_loop_work`] 一次都不执行：CEF 的 UI 线程停摆，窗口尺寸被系统改了
+    /// （Aero Snap、从最大化拖下来）页面也不会重新布局，直到松手才一次性重绘。
+    /// 子类在模态循环开始时起一个定时器，用 `WM_TIMER` 把这段时间补上，同 cefclient 的
+    /// `root_window_win.cc`。CEF Views 的窗口过程在 CEF 里，我们只能子类化、不能替换。
+    #[cfg(target_os = "windows")]
+    fn install_modal_pump_subclass(window: &cef::Window) {
+        use windows_sys::Win32::{Foundation::HWND, UI::Shell::SetWindowSubclass};
+
+        let hwnd = window.window_handle().0 as HWND;
+        if hwnd == 0 as HWND {
+            return;
+        }
+        unsafe {
+            SetWindowSubclass(hwnd, Some(modal_pump_subclass_proc), MODAL_PUMP_ID, 0);
+        }
+    }
+
     /// 把 runtime 的窗口命令映射到 CEF Views API。
     fn apply_window_set(kind: &mut CefWindowKind, set: WindowSet) {
         match kind {
@@ -4000,6 +4253,15 @@ mod imp {
                 window.minimized = false;
             }
             WindowSet::Show => {
+                // 退出全屏的过渡还没结束时又要显示:撤销那次待办的隐藏(窗口仍会退出全屏)
+                #[cfg(target_os = "macos")]
+                {
+                    window
+                        .shared
+                        .lock()
+                        .expect("windowed state mutex poisoned")
+                        .hide_after_fullscreen_exit = false;
+                }
                 if let Some(ref cef_window) = cef_window {
                     cef_window.show();
                 }
@@ -4007,6 +4269,21 @@ mod imp {
             }
             WindowSet::Hide => {
                 if let Some(ref cef_window) = cef_window {
+                    // macOS 原生全屏的窗口独占一个 Space;Chromium 隐藏窗口只做 `orderOut:`、不管全屏,
+                    // 窗口没了 Space 却留着,整块屏变黑。先退出全屏,过渡结束后在
+                    // `on_window_fullscreen_transition` 里再隐藏。
+                    #[cfg(target_os = "macos")]
+                    if cef_window.is_fullscreen() != 0 {
+                        window
+                            .shared
+                            .lock()
+                            .expect("windowed state mutex poisoned")
+                            .hide_after_fullscreen_exit = true;
+                        cef_window.set_fullscreen(0);
+                        window.fullscreen = false;
+                        window.visible = false;
+                        return;
+                    }
                     cef_window.hide();
                 }
                 window.visible = false;
@@ -4045,11 +4322,13 @@ mod imp {
             WindowSet::Size(v) => {
                 let size = runtime_size_to_physical(v);
                 if let Some(ref cef_window) = cef_window {
+                    // Tauri 的 `set_size` 设的是客户区，窗口 bounds 还要加上阴影边距。
+                    let insets = client_frame_insets(cef_window);
                     cef_window.set_bounds(Some(&cef::Rect {
                         x: window.position.map(|p| p.x).unwrap_or(0),
                         y: window.position.map(|p| p.y).unwrap_or(0),
-                        width: size.width as i32,
-                        height: size.height as i32,
+                        width: size.width as i32 + insets.width(),
+                        height: size.height as i32 + insets.height(),
                     }));
                 }
                 window.size = size;
@@ -4095,16 +4374,25 @@ mod imp {
             WindowSet::Position(v) => {
                 let position = runtime_position_to_physical(v);
                 if let Some(ref cef_window) = cef_window {
-                    cef_window.set_bounds(Some(&cef::Rect {
+                    // 只挪位置，尺寸保持窗口当前的 bounds：`window.size` 记的是 `set_size` 给的客户区尺寸，
+                    // 带客户端装饰的窗口 bounds 比它大一圈阴影边距，拿它设 bounds 会把窗口缩小。
+                    cef_window.set_position(Some(&cef::Point {
                         x: position.x,
                         y: position.y,
-                        width: window.size.width as i32,
-                        height: window.size.height as i32,
                     }));
                 }
                 window.position = Some(position);
             }
             WindowSet::Fullscreen(v) => {
+                // 又要进全屏:之前因隐藏发起的退出全屏不再接着隐藏
+                #[cfg(target_os = "macos")]
+                if v {
+                    window
+                        .shared
+                        .lock()
+                        .expect("windowed state mutex poisoned")
+                        .hide_after_fullscreen_exit = false;
+                }
                 if let Some(ref cef_window) = cef_window {
                     cef_window.set_fullscreen(i32::from(v));
                 }
@@ -4117,7 +4405,11 @@ mod imp {
                 window.focused = true;
             }
             WindowSet::Focusable(_) => {}
-            WindowSet::Icon(_) => {}
+            WindowSet::Icon(rgba, width, height) => {
+                if let Some(ref cef_window) = cef_window {
+                    apply_window_icon(cef_window, &rgba, width, height);
+                }
+            }
             WindowSet::SkipTaskbar(_) => {}
             WindowSet::CursorGrab(_) => {}
             WindowSet::CursorVisible(_) => {}

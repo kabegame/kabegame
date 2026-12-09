@@ -509,7 +509,8 @@ onDeactivated(async () => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 16px;
+  /* 顶部与两侧不留白：页头贴边，水平留白在滚动容器上（App.vue「公共页头」） */
+  padding: 0 0 16px;
   overflow: hidden;
 
   .detail-body {

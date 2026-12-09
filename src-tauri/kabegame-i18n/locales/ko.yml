@@ -46,6 +46,14 @@ tray:
   showWindow: 창 표시
   hideWindow: 창 숨기기
   nextWallpaper: 다음 배경화면
+  wallpaperEnabled: 배경화면 켜기
+  wallpaperMode: 배경화면 모드
+  displayMode: 디스플레이 모드
+  wallpaperStyle: 배경화면 스타일
+  wallpaperTransition: 전환 효과
+  wallpaperRotation: 배경화면 순환
+  wallpaperPaused: 배경화면 일시 중지
+  wallpaperMuted: 배경화면 음소거
   quit: 종료
 
 notifications:

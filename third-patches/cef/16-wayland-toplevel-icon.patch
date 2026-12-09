@@ -1,0 +1,77 @@
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 206e2f3a4fa47056ff4a2feb2c6a15f9a5d7b5f0..7816a1f60d0b6f51fc0410543c48b3d36634848c 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -958,5 +958,13 @@ patches = [
+     # x11_window.cc is also modified by views_widget.patch (a different
+     # function); this patch applies with or without it.
+     'name': 'kabegame_x11_window_menu_ungrab',
++  },
++  {
++    # kabegame: WaylandToplevelWindow::SetWindowIcons() dropped the icon when
++    # the xdg_toplevel did not exist yet (before the first Show(), or while
++    # hidden), so a window whose icon is set before it is shown got the default
++    # icon from PlatformWindowInitProperties instead. Remember the icon and
++    # apply it every time the xdg_toplevel is created.
++    'name': 'kabegame_wayland_toplevel_icon',
+   }
+ ]
+diff --git a/patch/patches/kabegame_wayland_toplevel_icon.patch b/patch/patches/kabegame_wayland_toplevel_icon.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..ecdeca027792a5f8a984ac4cd14dde16bbc0ec41
+--- /dev/null
++++ b/patch/patches/kabegame_wayland_toplevel_icon.patch
+@@ -0,0 +1,53 @@
++diff --git ui/ozone/platform/wayland/host/wayland_toplevel_window.cc ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
++index 8fbac8ac7d..76b9c8f455 100644
++--- ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
+++++ ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
++@@ -111,9 +111,11 @@ bool WaylandToplevelWindow::CreateXdgToplevel() {
++         this, session_data_->restore_id.value(), XdgSession::Action::kRestore);
++   }
++ 
+++  // Kabegame: |initial_icon_| is kept (it used to be cleared here) and tracks
+++  // the icon set by SetWindowIcons(). Hide() destroys the xdg_toplevel, so the
+++  // icon has to be set again every time the window is shown.
++   if (!initial_icon_.isNull()) {
++-    SetWindowIcons(gfx::ImageSkia(), initial_icon_);
++-    initial_icon_ = gfx::ImageSkia();
+++    xdg_toplevel_->SetIcon(initial_icon_);
++   }
++ 
++   // This could be the proper time to update window mask using
++@@ -373,21 +375,26 @@ void WaylandToplevelWindow::Activate() {
++ 
++ void WaylandToplevelWindow::SetWindowIcons(const gfx::ImageSkia& window_icon,
++                                            const gfx::ImageSkia& app_icon) {
++-  if (!xdg_toplevel_) {
++-    return;
++-  }
++   // Let the app icon take precedence over the window icon.
++-  if (!app_icon.isNull()) {
++-    xdg_toplevel_->SetIcon(app_icon);
++-  } else if (!window_icon.isNull()) {
++-    xdg_toplevel_->SetIcon(window_icon);
++-  } else {
+++  const gfx::ImageSkia& icon = !app_icon.isNull() ? app_icon : window_icon;
+++  if (icon.isNull()) {
++     // Don't reset the icon if a null icon is passed in. There are callers
++     // that attempt to set a null icon after the initial icon has been set,
++     // but don't intend to reset the icon. This matches the behavior of the
++     // X11 backend.
++     return;
++   }
+++  // Kabegame: the icon belongs to the xdg_toplevel, which only exists while
+++  // the window is shown. An icon set before the first Show() (or while the
+++  // window is hidden) used to be dropped, and the window got the default icon
+++  // from PlatformWindowInitProperties instead. Remember it; it is applied in
+++  // CreateXdgToplevel(). On X11 the icon is a window property and can be set
+++  // at any time, so this also makes the two backends behave the same.
+++  initial_icon_ = icon;
+++  if (!xdg_toplevel_) {
+++    return;
+++  }
+++  xdg_toplevel_->SetIcon(icon);
++ }
++ 
++ void WaylandToplevelWindow::SizeConstraintsChanged() {

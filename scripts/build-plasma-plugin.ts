@@ -1,5 +1,5 @@
 /**
- * 构建插件模式（Linux / KDE Plasma 6）的 Plasma 壁纸插件 `src-plasma-wallpaper-plugin/`：
+ * 构建插件模式（Linux / KDE Plasma 6）的 Plasma 壁纸插件 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/`：
  *
  *   deno task build:plasma-plugin
  *
@@ -7,7 +7,7 @@
  * 在架构子目录里，OSPlugin 清平台暂存目录时不会删掉它）。kabegame 的 dev / build 由 PlasmaWallpaperPlugin 拷进应用的
  * resources/plasma-wallpaper/，应用在切到插件模式时按修订号装进用户目录（`wallpaper/manager/plasma/install.rs`）。
  *
- * - 修订号取 `src-plasma-wallpaper-plugin/REVISION`，约定版本取同目录的 `PROTOCOL`。QML 模块 URI、`.so` 名与内容文件名
+ * - 修订号取 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/REVISION`，约定版本取同目录的 `PROTOCOL`。QML 模块 URI、`.so` 名与内容文件名
  *   都带修订号（`KabegameWallpaperR<修订号>`）：plasmashell 不重启时只有换名字才能加载新版本。改了插件就要加修订号。
  * - 需要 cmake（有 ninja 就用）、Qt 6.6 以上的 Quick / Qml 开发包、libpipewire-0.3 开发包。
  * - 用户的 Qt 不能比构建时用的 Qt 旧（moc 生成的代码按构建时的版本要符号）。插件跑在 plasmashell 里、用的是用户系统的
@@ -124,6 +124,16 @@ function main(): void {
   const uri = `KabegameWallpaperR${revision}`;
   const cmakeDir = path.join(PLASMA_WALLPAPER_BUILD_DIR, `cmake-r${revision}-${osTag()}-${qtTag(qtPrefix)}`);
 
+  // 构建目录是给别的源码目录配置的（源码搬过位置）：cmake 会拒绝接着用，整个重来
+  const cachePath = path.join(cmakeDir, "CMakeCache.txt");
+  const cachedSource = fs.existsSync(cachePath)
+    ? fs.readFileSync(cachePath, "utf8").match(/^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$/m)?.[1]
+    : undefined;
+  if (cachedSource && path.resolve(cachedSource) !== path.resolve(PLASMA_WALLPAPER_SOURCE_DIR)) {
+    log(`构建目录是给 ${cachedSource} 配置的，源码现在在 ${PLASMA_WALLPAPER_SOURCE_DIR}：清掉重新配置`);
+    fs.rmSync(cmakeDir, { recursive: true, force: true });
+  }
+
   run("cmake", [
     "-S",
     PLASMA_WALLPAPER_SOURCE_DIR,
@@ -174,7 +184,7 @@ function main(): void {
   const version = qtVersion(cmakeDir);
   log(`用的 Qt ${version}（${qtPrefix ?? "系统"}）：用户的 Qt 不能比它旧`);
   if (!version.startsWith("6.6.")) {
-    log(`注意：不是 Qt 6.6，这份插件只适合开发；出货用 --qt 指向 Qt 6.6（见 src-plasma-wallpaper-plugin/README.md）`);
+    log(`注意：不是 Qt 6.6，这份插件只适合开发；出货用 --qt 指向 Qt 6.6（见 src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/README.md）`);
   }
 }
 

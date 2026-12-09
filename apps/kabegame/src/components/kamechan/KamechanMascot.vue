@@ -548,9 +548,10 @@ onBeforeUnmount(() => {
   position: fixed;
   left: 18px;
   bottom: 18px;
-  /* 让开 Android 系统栏：left / bottom 相对安全区计算，脚本按这四个 margin 夹取拖动范围 */
-  margin: var(--sat, env(safe-area-inset-top, 0px)) var(--sar, env(safe-area-inset-right, 0px))
-    var(--sab, env(safe-area-inset-bottom, 0px)) var(--sal, env(safe-area-inset-left, 0px));
+  /* 让开 Android 系统栏与桌面的自绘标题栏：left / bottom 相对安全区计算，脚本按这四个 margin 夹取拖动范围 */
+  margin: calc(var(--sat, env(safe-area-inset-top, 0px)) + var(--kb-titlebar-h, 0px))
+    var(--sar, env(safe-area-inset-right, 0px)) var(--sab, env(safe-area-inset-bottom, 0px))
+    var(--sal, env(safe-area-inset-left, 0px));
   z-index: 1600;
   width: 128px;
   height: 264px;

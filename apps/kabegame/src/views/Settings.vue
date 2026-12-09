@@ -4,9 +4,7 @@
   <div
     ref="rootRef"
     class="box-border w-full overflow-hidden"
-    :class="
-      embedded ? 'h-[min(620px,72dvh)] rounded-b-kb-lg border-0 border-t border-solid border-kb-line' : 'h-full p-5'
-    "
+    :class="embedded ? 'h-[min(620px,72dvh)] rounded-b-kb-lg border-0 border-t border-solid border-kb-line' : 'h-full'"
   >
     <div class="flex h-full flex-col">
       <!-- embedded（桌面弹窗）时标题与关闭按钮由 Dialog 自带的标题栏提供，这里不再自绘 -->
@@ -22,7 +20,8 @@
         @action="handleSettingsAction"
       />
 
-      <div class="flex min-h-0 flex-1" :class="navOnTop ? 'flex-col' : ''">
+      <!-- 整页（非 embedded）时页头贴边，留白在页头之下的正文上 -->
+      <div class="flex min-h-0 flex-1" :class="[navOnTop ? 'flex-col' : '', embedded ? '' : 'px-5 pb-5']">
         <!-- 左导航：中性选中（压暗的底 + 正文色），强调色只落在选中项的图标上；
              容器窄时（见 navOnTop）改成顶部一行横向标签，放不下就横向滚动，版本号不显示 -->
         <nav
@@ -108,13 +107,6 @@
                 :description="$t('settings.autoLaunchDesc')"
               >
                 <SettingSwitchControl setting-key="autoLaunch" />
-              </SettingRow>
-              <SettingRow
-                v-if="!IS_ANDROID"
-                :label="$t('settings.imageClickAction')"
-                :description="$t('settings.imageClickActionDesc')"
-              >
-                <SettingRadioControl setting-key="imageClickAction" :options="imageClickActionOptions" />
               </SettingRow>
               <SettingRow
                 v-if="!IS_ANDROID"
@@ -226,7 +218,11 @@
                 <SettingRow
                   v-if="IS_WINDOWS || IS_MACOS || IS_LINUX"
                   :label="$t('settings.wallpaperModeLabel')"
-                  :description="$t('settings.wallpaperModeDesc')"
+                  :description="
+                    wallpaperCapabilities.isRenderedMode('native')
+                      ? $t('settings.wallpaperModeDescLayerShell')
+                      : $t('settings.wallpaperModeDesc')
+                  "
                 >
                   <WallpaperModeSetting />
                 </SettingRow>
@@ -329,7 +325,7 @@
                 </SettingRow>
 
                 <SettingRow
-                  v-if="IS_WINDOWS || IS_MACOS || (IS_LINUX && (isPlasma || wallpaperCapabilities.isRenderedMode('native')))"
+                  v-if="desktopHasRenderedMode"
                   :label="$t('settings.wallpaperTransition')"
                   :description="$t('settings.wallpaperTransitionDesc')"
                 >
@@ -510,13 +506,6 @@ const { width: rootWidth } = useElementSize(rootRef);
 const navOnTop = computed(() => !isCompact.value && rootWidth.value > 0 && rootWidth.value < NAV_ON_TOP_BELOW);
 const appVersion = computed(() => APP_VERSION ?? "");
 
-const { isPlasma } = useDesktop();
-
-const imageClickActionOptions = computed(() => [
-  { label: t("settings.imageClickPreview"), value: "preview" },
-  { label: t("settings.imageClickOpen"), value: "open" },
-  { label: t("settings.imageClickAsk"), value: "unconfigured" },
-]);
 const previewSlideshowSpeedOptions = computed(() => [
   { label: t("settings.previewSlideshowSpeedFast"), value: "fast" },
   { label: t("settings.previewSlideshowSpeedMedium"), value: "medium" },
@@ -546,7 +535,6 @@ const linkOpenModeOptions = computed(() => [
 ]);
 
 import { useBatteryOptimizationStore } from "@/stores/batteryOptimization";
-import { useDesktop } from "@/composables/useDesktop";
 
 // 使用 300ms 防闪屏加载延迟
 const { loading, showLoading } = useLoadingDelay(300);
@@ -761,26 +749,29 @@ const wallpaperMode = computed(() => (settingsStore.values.wallpaperMode as any 
 const desktopWallpaperLive = computed(
   () => !IS_ANDROID && !IS_WEB && wallpaperCapabilities.isRenderedMode(wallpaperMode.value),
 );
-/** 桌面「壁纸设置」按平台显示的字段：暂停只在自渲染壁纸窗口模式，音量 / 倍速含 Windows / macOS / Plasma / layer-shell，
+/**
+ * 这台桌面有没有 Kabegame 自渲染壁纸的模式可选（不看当前是哪个模式）：Windows / macOS 的窗口模式恒有，Linux 看能力表
+ * （Plasma 6 / GNOME 的插件模式或 layer-shell 原生模式，`hasRenderedMode`）。过渡效果、音量与倍速按它显示：
+ * 这几项只在自渲染模式下起作用，但切模式之前也能先设好。
+ */
+const desktopHasRenderedMode = computed(
+  () => IS_WINDOWS || IS_MACOS || (IS_LINUX && wallpaperCapabilities.hasRenderedMode.value),
+);
+/** 桌面「壁纸设置」按平台显示的字段：暂停只在当前是自渲染壁纸的模式，音量 / 倍速看 `desktopHasRenderedMode`（同托盘「壁纸静音」），
  *  媒体集成要本平台有数据源（三个桌面平台都有），帧率与场景各项只在桌面端 */
 const wpeWallpaperSettingFields = computed<WpeSettingKey[]>(() => {
-  const playback = IS_WINDOWS || IS_MACOS || (IS_LINUX && (isPlasma.value || wallpaperCapabilities.isRenderedMode("native")));
   const desktop = !IS_ANDROID && !IS_WEB;
   return WPE_SETTING_KEYS.filter((key) => {
     if (key === "paused") return desktopWallpaperLive.value;
-    if (key === "volume" || key === "playbackRate") return playback;
+    if (key === "volume" || key === "playbackRate") return desktopHasRenderedMode.value;
     if (key === "mediaIntegration") return WPE_MEDIA_AVAILABLE;
     return desktop;
   });
 });
 // 「打开壁纸」关掉期间将其余壁纸控件置灰（还没读到值时按开启处理）
 const wallpaperDisabled = computed(() => settingsStore.values.wallpaperEnabled === false);
-// 普通 native 模式下关掉「打开壁纸」时提示用户系统壁纸保持现状、无法自动还原；layer-shell 原生模式会自动销毁桌面窗口，不提示
-watch(wallpaperDisabled, (disabled, prev) => {
-  if (disabled && !prev && wallpaperMode.value === "native" && !wallpaperCapabilities.isRenderedMode("native")) {
-    kameMessage.warning(t("settings.wallpaperDisabledNativeWarning"));
-  }
-});
+// 普通 native 模式下关掉「打开壁纸」的提示（系统壁纸保持现状、无法自动还原）由后端 `set_wallpaper_enabled` 经 user-message 发，
+// 设置页、托盘、IPC 都只提示一次；layer-shell 原生模式会自动销毁桌面窗口，不提示
 
 const settingsShowIds = computed(() => []);
 

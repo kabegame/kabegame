@@ -99,9 +99,11 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   （`views/Surf.vue` 的地址栏换 `Autocomplete`、站点卡片、记录详情与帮助对话框）。树里类型只靠图标形状区分、统一中性灰，
   强调色只给收藏的星与「轮播中」。画册的无调用方旧组件 `contextMenu/AlbumContextMenu.vue` 已删。
 - P7：插件页（`views/PluginBrowser.vue` 的列表、搜索、与卡片同尺寸的骨架 `plugin/PluginGridSkeleton.vue`、空状态、源管理三列列表、
-  新增 / 编辑源与导入源 `Dialog`）、插件详情（`views/PluginDetail.vue` 的安装 / 卸载确认换 `AlertDialog` 的 `action`；`plugin/` 下
-  详情主体、配置面板、文档渲染器与目录、PathQL 面板、右侧信息栏、卡片、快捷预览与走马灯、`KbLabel`）、外部导入 `.kgpg` 的
-  `import/PluginImportDialog.vue`（开关改 `v-model:open`）。插件文档看图换成新组件 `Lightbox`。
+  新增 / 编辑源 `Dialog`）、插件详情（`views/PluginDetail.vue` 的安装 / 卸载确认换 `AlertDialog` 的 `action`；`plugin/` 下
+  详情主体、配置面板、文档渲染器与目录、PathQL 面板、右侧信息栏、卡片、快捷预览与走马灯、`KbLabel`）、导入 `.kgpg` 的
+  `import/PluginImportDialog.vue`。插件文档看图换成新组件 `Lightbox`。
+  之后「导入源」不再有自己的对话框，按钮打开的就是 `PluginImportDialog`（空着打开，里面选文件）；它成了多选列表，没有 props，开关与条目在
+  `stores/pluginImport.ts`，点一行打开只读预览 `import/PluginPreviewDialog.vue`，见 [FILE_DROP_ZONES.md](FILE_DROP_ZONES.md)。
 
 - P8：运行配置页（`views/AutoConfigs.vue` 与 `components/scheduler/` 全部：卡片与插件卡片同一套外框，定时编辑气泡 `Popover` +
   `ScheduleSpecEditor`（`SegmentedControl`、快捷取值胶囊、`NumberField` / `Select`、新组件 `TimeField`），详情的分节 `DescriptionList`
@@ -134,7 +136,8 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - 本质是「chip 触发器 + 浮层」的通用单选器，画廊查询行、高级查询条件行、自动任务页的筛选共用。两种面板：给 `options`
   （可带 `count`）由组件渲染内置列表（可搜索、键盘上下 / 回车），或用 `#panel` 插槽整体自定义（过滤树、搜索模式 + 输入框）。
 - 选项可带 `expandable: true`：点它不选中、不关闭，在它下方就地展开 `#option-panel="{ option, close }"`，调用方在里面完成
-  选择后调 `close()`（画廊排序「颜色」一行的色桶面板）。同一时间至多展开一个，重新打开时收起。
+  选择后调 `close()`（画廊排序「颜色」一行的色桶面板）。同一时间至多展开一个；打开时当前值是可展开选项就展开它（选它本来就要在
+  展开区里挑）并滚进视野，否则全部收起。
 - `clearable`（默认 `true`）：过滤维度有「任意」行、选中后 chip 进淡强调色态并在右上角出清除徽章；排序这类恒有值的传
   `false`，三者都关掉。`chipAction="toggle"` 不开面板、点 chip 发 `toggle`（升序 / 降序）。
 - `chipDisplay` 控制 chip 信息密度（`full` / `value` / `icon`），收掉的维度名与取值由 `title` 在悬停提示里补回。
@@ -156,6 +159,8 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - 没有 tailwind-merge：调用方再加一个同类工具类（如 `text-*`）覆盖不了变体，CSS 顺序说了算。要不同的
   颜色就加变体（`ghost-danger` 即如此），不要在调用处叠类。
 - 禁用的按钮 `pointer-events: none`，`Tooltip` 要包在外面一层 `span` 上才能在禁用时弹出。
+- `Tooltip` 只在悬停与键盘聚焦（`:focus-visible`）时弹（Reka `ignoreNonKeyboardFocus`）：弹层、对话框关闭时会把焦点还给触发元素，
+  Reka 默认一收到 focus 就立即打开，鼠标选完一项、指针不在按钮上也会冒出提示。新写的提示一律经 `Tooltip`，不要直接用 Reka 的 Tooltip 原语。
 - 弹层触发器外面可以直接套 `Tooltip`（`<Tooltip><PopoverTrigger as-child><button/>`）。Reka 的 Tooltip 自己也是
   一个 Popper，触发器默认的锚点登记会被就近的 Tooltip 收走、浮层停在 (0,0)；我们的 `DropdownMenuContent` /
   `PopoverContent` 因此显式把 `reference` 设成触发器元素。直接用 Reka 原语写新的弹层组件时也要这样做。
@@ -175,7 +180,8 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   （会继承）、在 `*` 上设 `scrollbar-width: thin`（不继承），拇指是 `--kb-fg-subtle` 的 40%，跟着颜色主题走；`ScrollArea`
   的拇指用同一个 token（悬停取 `--kb-scrollbar-thumb-hover`）。要藏滚动条写 `scrollbar-width: none`（`[scrollbar-width:none]`，
   类选择器比 `*` 具体）。不要再用 `::-webkit-scrollbar`：Chromium 121 起元素上 `scrollbar-width` / `scrollbar-color` 不是 `auto`
-  时它整个不生效，而全局规则让每个元素都不是 `auto`。
+  时它整个不生效，而全局规则让每个元素都不是 `auto`。唯一的例外是窗口标题栏里视图路径的 3 px 滚动条，见下「窗口标题栏」。
+- 铺满视口的浮层用 `fixed inset-app`（让出自绘窗口标题栏），见下「窗口标题栏」。
 - 改 `uno.config.pub.ts` 后，跑着的 dev 不会自动重载（它是被 `apps/kabegame/uno.config.ts` 间接引入的），
   `touch apps/kabegame/uno.config.ts` 即可；改 `bootstrap/app.ts`（如新增全局 css）要整页刷新。
 
@@ -213,8 +219,110 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
   吉祥物自己的对话框（消息历史）传 `layer-owner="kamechan"`，排层级时被排除，不会被吉祥物盖住。P9 之后到这条之前，Reka 对话框
   不在 `useModal` 栈位里，吉祥物一直被压在所有对话框下面。新写的模态层也要传 `{ modal: true }`。
 - 层的 `@pointer-down-outside` / `@focus-outside` / `@interact-outside` 接 `keepOpenOnToast`：点提示消息（关闭按钮、滑动关闭）
-  或常驻浮层（带 `data-kb-persistent`，即吉祥物）不关当前层——它们挂在 body 下、不属于任何层。层与层之间的「层内」由 Reka
+  或常驻浮层（带 `data-kb-persistent`：吉祥物、自绘窗口标题栏）不关当前层——它们不属于任何层。层与层之间的「层内」由 Reka
   按层栈自己判断，不需要额外处理。
+- 盖在模态层之上、模态期间也要能点的常驻元素要同时带 `data-kb-persistent` 与 `pointer-events: auto`：Reka 的模态层打开时给
+  `<body>` 设 `pointer-events: none`，层外的元素只提层级点不到；点得到之后不带排除标记，点一下就把对话框关掉。
+
+**窗口标题栏**（`components/window/WindowTitleBar.vue`、`utils/windowFrame.ts`、`composables/useWindowFrameState.ts`、
+`composables/useWindowTitle.ts`）：
+
+- 主窗口在三个桌面平台上都是无边框窗口，标题栏由应用页自己画：一行 36 px、横跨整个窗口，放在 `.app-container` 最上面，下面才是侧栏 + 主内容
+  （`.app-body`）。启动页（`InitScreen.vue`）挂同一个组件。`HAS_CUSTOM_TITLEBAR` 决定画不画（三个桌面平台的主窗口都画；壁纸窗口、
+  Web 与 Android 没有），Rust 侧 `startup.rs` 是同一组条件，高度 `TITLEBAR_HEIGHT` 与 `MAIN_TITLEBAR_HEIGHT` 成对。
+- 内容分三栏（`grid`，左右两栏等宽，中间一栏相对整个窗口居中）：
+  - **左**：logo 占一个与侧栏同宽（64 px）的格子并居中；图片预览打开时右边是图片名（带小图标，放不下截尾）。画了标题栏时侧栏顶部
+    不再放 logo（`App.vue` 的 `showTitleBar`）；没有标题栏的平台与窗口、窗口全屏时 logo 仍在侧栏顶部。
+  - **中**：页面名（当前路由 `meta.title` 的翻译）+ PathQL 视图路径 + 复制按钮，连成一个胶囊；当前页没有视图路径时只有页面名、没有外框，
+    连页面名也没有时（启动页、没有 `meta.title` 的路由）显示 `Kabegame`。路径是完整的 `images://gallery/…`（不含分页尾），等宽字体，协议前缀
+    与斜杠用浅色，从头显示；放不下时在胶囊里横向滚动（竖向滚轮换成横向，也可以拖滚动条），右端有一段渐隐、滚到底后消失，文字可以选中。
+    复制按钮复制完整路径（与滚动位置无关，走 `utils/imageLabels.ts` 的 `writeClipboardText`），图标变对勾 1.2 s。
+  - **右**：GitHub 链接 + 窗口按钮（最小化 / 最大化 / 关闭），GitHub 贴在窗口按钮左边（右边没有窗口按钮时贴窗口右边，离边 8 px）。
+    - **GitHub 链接**：28 px 的幽灵按钮，图标取自 `simple-icons`（lucide 1.x 已删掉全部品牌图标）。只 `?raw` 引
+      `simple-icons/icons/github.svg` 一个文件、取出 path 自己画 `<svg>`（颜色跟 `currentColor`）：包的总入口带全部约 3400 个图标、5 MB，
+      生产构建能摇树，dev 下 Vite 预构建却会整包送进页面。点击用 opener 的 `openUrl` 交给系统浏览器打开仓库主页，不走 `openExternalLink`
+      （它按「链接打开方式」可能开进畅游，畅游要 pinia，启动页没有；点星、提 issue 也要浏览器里的 GitHub 登录态）。
+    - 窗口按钮谁来画按平台分，页面按 `frame.nativeControls` 分支（`useWindowFrameState.ts`）：
+      - Linux：CEF 的窗口框架把 Chromium 自己的按钮叠在这一行上面（CEF 补丁 15）。按钮在哪一边、有几个跟桌面的设置（GNOME / KDE 的
+        按钮布局），所以也可能在左边：那时左上角归按钮，logo 回到侧栏顶部（`App.vue` 的 `showSidebarLogo`），图片名排在按钮后面。
+        右栏按 `controlsRight` 给右边的按钮留出位置（`paddingRight`），GitHub 排在留位的左边。
+        没有这套的运行环境（旧的 libcef）里页面自己画三个按钮，贴右边。
+      - Windows：CEF 的无边框框架视图（`CaptionlessFrameView`）没有自己的窗口按钮，也不报 Window Controls Overlay，所以**页面自己画**
+        三个按钮、贴右边（取值照 VSCode 的自绘按钮：46 px 宽、16 px 图标，关闭键悬停红底），点击调 Tauri 的窗口 API。
+      - macOS：系统的红绿灯，总在左端，所以右栏只有 GitHub、logo 在侧栏顶部。CEF 按 runtime 报的标题栏高度把它垂直居中在这一行里，水平位置
+        是系统的、不给调，也不经 Window Controls Overlay 告诉页面；页面按实测的宽度 `MAC_TRAFFIC_LIGHTS_WIDTH`（`utils/windowFrame.ts`）
+        给它留出左端。
+    - 右栏本身仍是拖动区（按钮之间、按钮左边的空白都能拖），GitHub 按钮与页面画的窗口按钮组各自标 `app-no-drag`。
+  - 挤的时候先截图片名，再让路径滚动；页面名、复制按钮、logo、GitHub、窗口按钮不截。中间一栏的宽度上限按标题栏自身的宽度算
+    （`container-type: inline-size` + `max-w-[min(58cqw,720px)]`），左右两栏的最小宽度按里面固定的东西算（组件里的 `columns`：
+    左栏是左边的原生按钮 + logo，右栏是 GitHub 的 36 px（按钮 28 + 右边距 8）加右边的原生按钮，或页面自己画的三个按钮）。
+  - 主体名（画册名、任务名、插件名）不在标题栏里显示，只在系统窗口标题里。
+- 标题栏的内容读 `useWindowTitle.ts` 的三个只读值：`windowPreviewName`（预览弹窗登记的 `preview` 段）、`windowPageName`
+  （`useWindowTitleSync` 的页面名）、`windowViewBody`（视图路径）。组件里不按页面分支算路径，也没有 props。
+  - **视图路径的来源**：`ImageGrid` 调 `useWindowViewBody(() => …)` 登记自己的 `paged.viewBody`（即提供给 `gridViewKey` 的那个路径：
+    route store 的 `computedPath`，为空时取 adapter 的 `rootPathFallback()`）。自己不是当前激活页或路径无效时返回空串，条件与它算行路径时相同
+    （`isRouteActive`、`adapter.isActive()`、`adapter.validatePath`）；卸载时撤掉。画廊、画册、任务详情、畅游图片四个页面因此都有路径，
+    没有网格的页面、画册页没选中画册时只有页面名。同时登记的网格可以不止一个，取给出非空路径的那个。
+  - 标题栏显示与复制的是 `viewRotationPath(viewBody)`（`utils/wallpaperRotationPath.ts`），与「用当前视图轮播」存的路径是同一个函数的结果。
+    显示时由 `components/window/viewPathTokens.ts` 切成小段上色，各段文字连起来就是原串。
+  - 视图路径只给标题栏用，**不进系统窗口标题**：`document.title` 仍是「预览名 - 主体 - 页面 - Kabegame」（`useWindowTitlePart` 登记
+    `preview` / `subject` 两段，空段略去）。
+- 移动、缩放、双击最大化、右键窗口菜单都是系统行为，页面不模拟：整行标了 `app-drag`（CSS `app-region: drag`），runtime 把拖动区交给窗口
+  （见 `src-tauri/tauri-runtime-kbcef/README.md`「自绘标题栏」）。按钮调 Tauri 的窗口 API，关闭走 `CloseRequested`（隐藏到托盘）。
+  macOS 上双击按系统设置「连按窗口标题栏以…」（缩放 / 最小化 / 不执行），右键没有窗口菜单；红灯同样走 `CloseRequested`。
+  Windows 上右键标题栏与 Alt+Space 弹系统菜单（移动 / 大小 / 最小化 / 最大化 / 关闭），这要 runtime 把 Chromium 对无边框窗口摘掉的
+  `WS_SYSMENU` 补回来；贴靠（拖到屏幕边缘、Win+方向键）与「拖最大化的窗口还原」要系统设置里的「贴靠窗口」打开
+  （`WindowArrangementActive`，关掉时这两样对任何应用都不生效）。
+- **标题栏在应用之外，同系统标题栏**：它的层级高于所有浮层（不参与 `layer.ts` 的取号），浮层不进它的范围；对话框、看图打开时标题栏不变暗，
+  照样能拖、按钮照样能点，点按钮不关对话框（上一条的两个标记）。
+- 让位只读一个量：`<html>` 上的 CSS 变量 `--kb-titlebar-h`（`applyTitlebarVars()` 写；没有标题栏的平台与窗口不写，全屏时写 0，
+  用的地方一律带回退 `var(--kb-titlebar-h, 0px)`），脚本里读同值的 `titlebarHeight`（响应式）。写新浮层时：
+  - 铺满视口的浮层（遮罩、居中内容、全屏看图）用 UnoCSS 快捷方式 `fixed inset-app`，不要写 `fixed inset-0`；只要顶边的用 `top-app`。
+    居中内容写 `inset-app m-auto` 就在标题栏以下的区域里居中。应用背景层这种本来就该铺满整窗的不改。
+  - 用 `100vh` 算的高度上限减去标题栏：`calc(100vh_-_var(--kb-titlebar-h,0px)_-_32px)`（UnoCSS 任意值里用 `_` 写空格）。
+  - `inset` 定了上下边的 `fixed` 元素不要再写 `h-full` / `height: 100%`：那是整个视口的高，底边会溢出一个标题栏。
+  - Reka 定位浮层的 `:collision-padding` 传 `components/ui/popper.ts` 的 `popperCollisionPadding`（四周 8 px，顶边再加标题栏），
+    靠上的菜单翻转时不钻到标题栏下面；现有的菜单、选择框、气泡、提示都已接好。
+  - 脚本里按视口定位或夹取的（`HoverRevealPanel`、拖入提示 `FileDropOverlay`、看板娘的拖动范围）顶边加 `titlebarHeight`。
+- `app-drag` / `app-no-drag` 是 UnoCSS 规则。`app-region` 会继承：拖动元素里要能点的子元素必须自己写 `app-no-drag`，
+  也不要把大块元素放进拖动元素里（窗口边线因此 teleport 到 body，放在标题栏里整个窗口都会变成可拖）。拖动区里按下鼠标时页面收不到事件。
+  标题栏里声明 `app-no-drag` 的有三处：视图路径（要能滚、能选字）、复制按钮、窗口按钮组；logo、图片名、页面名那一格以及各栏的空白
+  仍是拖动区。往标题栏里加可交互的东西时照此逐个写。
+- 视图路径的滚动条是全应用统一滚动条的一个例外：3 px 高，只在放不下时出现。做法是在这个元素上把 `scrollbar-width` 与 `scrollbar-color`
+  设回 `auto`，再写 `::-webkit-scrollbar`（UnoCSS 的 `[&::-webkit-scrollbar]:h-[3px]` 等，拇指颜色仍取 `--kb-scrollbar-thumb`）——两个属性
+  都是 `auto` 时 `::-webkit-scrollbar` 才生效。标准属性最细只有 `thin`，画不出 3 px，这是用它的理由；别处不要照做。
+- 窗口状态（最大化 / 全屏 / 激活 / 有没有圆角）由 `useWindowFrameState()` 给，全窗口一份、跟随窗口的 Resized / Focused 事件：最大化按钮据此换图标，
+  失去焦点时左、中、右三块内容降到 60%；未最大化时沿窗口四边画 1 px 边线（只 Linux，`DRAWS_WINDOW_BORDER`：那里的无边框窗口没有系统边框；
+  macOS 的边框是系统画的，再画一圈直角线会在圆角处被裁断）；全屏时标题栏与边线都不画。
+- **原生窗口按钮的占位**读 `useWindowFrameState()` 的 `nativeControls` / `controlsLeft` / `controlsRight`：来源是标准的 Window Controls Overlay
+  接口（`navigator.windowControlsOverlay.getTitlebarAreaRect()` 给按钮没占的那一段，`geometrychange` 事件在桌面改了按钮布局、进出全屏时触发；
+  换算在 `utils/windowFrame.ts` 的 `windowControlInsets`），样式里也可以直接用 `env(titlebar-area-x)` 等。`nativeControls` 见到过一次就一直为真
+  （全屏时接口报「不可见」，那时本来也不画标题栏）。往标题栏两端放东西时让开这两个宽度；原生按钮的命中优先于拖动区，按钮下面不用写 `app-no-drag`。
+  macOS 不走这个接口：`nativeControls` 恒为真，`controlsLeft` 是 `MAC_TRAFFIC_LIGHTS_WIDTH`（全屏时 0），`controlsRight` 为 0。
+  原生按钮的图标取与标题栏底色反差大的颜色：`WindowTitleBar` 把这一行实际的底色写进 `<meta name="theme-color">`（`cssColorToHex`），
+  `<html>` 的行内样式变了（换颜色主题）或 `<head>` 里加进了样式表就重写；挂载时样式可能还没生效、读到的是透明色，那时每 200 ms 重读一次直到读到
+  （没报上去的话，原生按钮按系统的深浅色取图标颜色，深色系统上是浅色图标配浅色标题栏）。别处不要再写这个 meta。
+- **圆角和阴影不是页面画的**：macOS 的无边框窗口仍是系统窗口，圆角、阴影、边框都是系统的，`rounded` 恒为假，页面什么都不用做。
+  Linux 上由 CEF 的窗口框架给（CEF 补丁 15，见 runtime 说明「窗口框架」），网页内容被它按 8 px 圆角裁掉，页面不用
+  给根元素写 `border-radius`，也不要自己画阴影。页面只做一件事：让那条 1 px 窗口边线跟着弯，半径 `WINDOW_CORNER_RADIUS`（`utils/windowFrame.ts`，
+  与 Chromium 的值成对）。什么时候有圆角读 `useWindowFrameState().rounded`：窗口的 `outerSize` 比 `innerSize` 大（差出来的是阴影边距）就是有；
+  最大化、全屏、平铺（贴边半屏）、没有混成器时两者相等，窗口是直角。贴着窗口四个角放的东西会被圆角裁掉最多 8 px 的一个小角，不要把要点的东西放在角尖上。
+- 标题栏只依赖 Tauri 窗口 API、全局 i18n 实例（`i18n.global.t`，文案键 `window.*`）与 `useWindowTitle.ts` 的模块级状态，不用 pinia：
+  启动页不安装 i18n 也能挂，那时三个只读值都是空的，左边是 logo、中间只有 `Kabegame`。
+
+**页面页头**（`components/common/PageHeader.vue`，各页面顶部那一条：标题、副标题、功能按钮）：
+
+- **贴边**：页头贴着主内容区（`.app-main` 的内容区）的顶边与左右两侧，直角，只有一条下边线，没有四周的留白、外框和阴影；
+  桌面与紧凑布局（安卓、窄屏 Web）是同一套。页头下面留 20 px（`mb-5`）才是正文。
+- **页面容器不留顶部和左右内边距**，只留底部；水平留白（gutter，20 px，详情页 16 px，`.app-container` 上的
+  `--kb-page-gutter` / `--kb-detail-page-gutter`）下移到正文。新页面照这个写，不要再给整页套 `p-5`。
+- **页头在带 gutter 的滚动容器里时**（`ImageGrid` 的 `before-grid`：画廊、畅游图片、任务详情、紧凑布局的画册），那个容器在
+  App.vue「公共页头」一节里同时写 `padding` 与 `--kb-page-header-bleed`，页头按这个变量用负外边距伸回两侧。不要再用
+  `100vw` 算宽度（桌面有侧栏，主内容区不是整个视口）。
+- **画册三栏**：页头在 `ImageGrid` 的 `#header`，本来就是全宽；树列贴左缘，右侧留白在页头之下的 `.image-grid-body` 上，
+  树列的 sticky 高度按「视口 − 标题栏 − 页头块 − 底部留白」算（`Albums.vue` 的 `--albums-*`）。
+- **安全区**（安卓的状态栏、导航栏、刘海）由 `.app-main` 的内边距让开，页头贴的是它的内容区，不用自己再加。
+- 页头 `sticky top-0`，它下面的 sticky 元素（画廊的分页条 `top-16`）按页头高度 64 px 接在下面。
 
 **滚轮选择**（`PickerSheet` + `WheelColumn`，P9 起取代 `van-picker`）：
 

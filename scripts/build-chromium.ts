@@ -6,6 +6,13 @@
  * 用法：
  *   deno task build:chromium
  *   deno task build:chromium --clean
+ *   deno task build:chromium --prebuilt
+ *
+ * `--prebuilt` 不编：按 third/cef 打好补丁的源码算出 `cef@<提交>`（与真编时固化的提交同一个值，
+ * 见 cefBuildCommit），到 kabegame/kabegame-cef-builds 的 Releases 里找宿主三元组的同名包，
+ * 校验摘要后解压成 bin/{platform}/{arch}/cef-build（替换已有的）。找不到就说明补丁改过或该平台还没发，
+ * 只能真编。CI 与不改 CEF 补丁的开发者用它；包格式按本机有什么工具挑（见 PREBUILT_FORMATS：有 zstd 就取
+ * 更小的 .tar.zst，否则取内容相同的 .zip），`GH_TOKEN` / `GITHUB_TOKEN` 有就带上（放宽 API 限流）。
  *
  * 只有一套构建档位（official build + PGO）。曾经的 dev/prod variant 已删除：
  * 两份产物意味着两份 GN 配置抢同一个 out/Release_GN_*，每次切换都退化成全量重编，
@@ -38,6 +45,8 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import {
   BUILD_PLATFORM,
   CHROMIUM_DIR,
@@ -56,6 +65,7 @@ import {
 
 interface ParsedArgs {
   clean: boolean;
+  prebuilt: boolean;
 }
 
 interface WindowsPathBridge {
@@ -114,22 +124,26 @@ function die(message: string, code = 1): never {
 
 function usageError(message?: string): never {
   if (message) console.error(message);
-  console.error("用法: deno task build:chromium [--clean]");
+  console.error("用法: deno task build:chromium [--clean | --prebuilt]");
   process.exit(2);
 }
 
 function parseArgs(argv: string[]): ParsedArgs {
   let clean = false;
+  let prebuilt = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--clean") {
       clean = true;
+    } else if (arg === "--prebuilt") {
+      prebuilt = true;
     } else {
       usageError(`未知参数: ${arg}`);
     }
   }
+  if (clean && prebuilt) usageError("--clean 与 --prebuilt 不能同时使用");
 
-  return { clean };
+  return { clean, prebuilt };
 }
 
 function capture(
@@ -412,21 +426,27 @@ function checkBuildDir(ctx: BuildContext): void {
 /** automate-git 只 fetch `refs/heads/*`，所以固化点必须是分支，不能是游离提交。 */
 const CEF_BUILD_BRANCH = "kabegame-build";
 
+interface CefBuildCommit {
+  /** 上游 pin（third/cef 的 HEAD）。 */
+  head: string;
+  /** 打着补丁的源码对应的 tree。 */
+  tree: string;
+  /** 构建提交：(head, tree) 的纯函数。 */
+  commit: string;
+}
+
 /**
- * 把 `third/cef` 工作区里的 patch 固化成 {@link CEF_BUILD_BRANCH} 上的一个提交，返回其 hash。
+ * 算出 `third/cef` 当前打着补丁的源码对应的构建提交。
  *
- * 为什么必须这么做:`automate-git.py` 对 chromium 树里的 cef 做的是 `git fetch` +
- * `git checkout <hash>`——**只认提交，不看工作区**。直接把 `rev-parse HEAD`（= 上游 pin）
- * 交给它，产出的 CEF 里一个 kabegame patch 都不会有，且全程零报错，极易误判。
+ * 提交 = tree（临时 index 上 `read-tree HEAD` + `add -A`）+ 父提交（上游 pin）+ 固定的作者、
+ * 日期（钉在上游 pin 的 committer date）与说明，所以 hash 只取决于 (上游 pin, 打补丁后的源码)：
+ * 换机器、分支丢失后重算都得到同一个值。真编时它被固化成 {@link CEF_BUILD_BRANCH}，预编译包的
+ * 名字 `cef@<前 9 位>` 也是它（kabegame-cef-builds 的 pack.ts 取那个分支），`--prebuilt` 据此找包。
  *
- * 历史上这靠人工维护一个 `kabegame-7827` fork 分支来满足，代价是 gitlink 指向只存在于
- * 本地的提交（别人 clone 后 `submodule update` 必然失败）。现在 `third/cef` pin 回官方
- * 上游，patch 走标准的 `third-patches/cef/` 系列，固化这一步由本函数在构建前自动完成。
- *
- * 实现上走临时 index（`GIT_INDEX_FILE`）+ `commit-tree`：只新增一个分支引用，**不触碰
- * 工作区，也不动仓库真实的 index**，所以构建前后 `git status` 完全一致。
+ * 走临时 index（`GIT_INDEX_FILE`）+ `commit-tree`：**不触碰工作区，也不动仓库真实的 index**，
+ * 只往对象库里写对象、不建引用。
  */
-function stageCefPatchesAsCommit(ctx: BuildContext): string {
+function cefBuildCommit(ctx: BuildContext): CefBuildCommit {
   const head = capture("git", ["-C", ctx.cefSource, "rev-parse", "HEAD"], {
     env: ctx.env,
   });
@@ -455,40 +475,6 @@ function stageCefPatchesAsCommit(ctx: BuildContext): string {
     run("git", ["-C", ctx.cefSource, "add", "-A"], { env });
     const tree = capture("git", ["-C", ctx.cefSource, "write-tree"], { env });
 
-    // memo:分支已指向同一 (parent, tree) 时复用旧提交,不再新建。
-    // commit 对象的 SHA 含提交时间戳,内容相同的 commit-tree 每次也会得到新 hash;
-    // 而 automate-git 全凭 hash 判断「cef 变没变」,新 hash 会触发 src/cef 整删重拷
-    // 与 ninja 大范围重编。tree+parent 相同 ⇔ 待构建源码逐字节相同 ⇔ 沿用旧身份。
-    if (
-      commandSucceeds(
-        "git",
-        ["-C", ctx.cefSource, "rev-parse", "--verify", "--quiet", `${CEF_BUILD_BRANCH}^`],
-        { env: ctx.env },
-      )
-    ) {
-      const [prev, prevParent, prevTree] = capture(
-        "git",
-        [
-          "-C",
-          ctx.cefSource,
-          "rev-parse",
-          CEF_BUILD_BRANCH,
-          `${CEF_BUILD_BRANCH}^`,
-          `${CEF_BUILD_BRANCH}^{tree}`,
-        ],
-        { env: ctx.env },
-      ).split("\n");
-      if (prevParent === head && prevTree === tree) {
-        log(
-          `CEF patch 未变,复用已固化提交 ${prev.slice(0, 9)}(分支 ${CEF_BUILD_BRANCH})`,
-        );
-        return prev;
-      }
-    }
-
-    // 新建提交时把日期钉在上游 pin 的 committer date、身份固定:
-    // 让 commit hash 成为 (tree, parent) 的纯函数——分支丢失或换机器重算,
-    // 也能得到同一个 hash,不至于凭空触发一次全量重编。
     const pinDate = capture(
       "git",
       ["-C", ctx.cefSource, "show", "-s", "--format=%cI", head],
@@ -517,16 +503,65 @@ function stageCefPatchesAsCommit(ctx: BuildContext): string {
       ],
       { env: commitEnv },
     );
-    run(
-      "git",
-      ["-C", ctx.cefSource, "branch", "-f", CEF_BUILD_BRANCH, commit],
-      { env: ctx.env },
-    );
-    log(`CEF patch 已固化到分支 ${CEF_BUILD_BRANCH}: ${commit.slice(0, 9)}`);
-    return commit;
+    return { head, tree, commit };
   } finally {
     fs.rmSync(path.dirname(indexFile), { recursive: true, force: true });
   }
+}
+
+/**
+ * 把 `third/cef` 工作区里的 patch 固化成 {@link CEF_BUILD_BRANCH} 上的一个提交，返回其 hash。
+ *
+ * 为什么必须这么做:`automate-git.py` 对 chromium 树里的 cef 做的是 `git fetch` +
+ * `git checkout <hash>`——**只认提交，不看工作区**。直接把 `rev-parse HEAD`（= 上游 pin）
+ * 交给它，产出的 CEF 里一个 kabegame patch 都不会有，且全程零报错，极易误判。
+ *
+ * 历史上这靠人工维护一个 `kabegame-7827` fork 分支来满足，代价是 gitlink 指向只存在于
+ * 本地的提交（别人 clone 后 `submodule update` 必然失败）。现在 `third/cef` pin 回官方
+ * 上游，patch 走标准的 `third-patches/cef/` 系列，固化这一步由本函数在构建前自动完成。
+ *
+ * 提交本身由 {@link cefBuildCommit} 算出；这里只多建一个分支引用，构建前后 `git status` 完全一致。
+ */
+function stageCefPatchesAsCommit(ctx: BuildContext): string {
+  const { head, tree, commit } = cefBuildCommit(ctx);
+
+  // memo:分支已指向同一 (parent, tree) 时沿用旧提交。现算的提交日期是钉死的,源码不变 hash 就不变;
+  // 但钉日期之前建的分支带的是当时的时间戳,hash 与现算的不同。automate-git 全凭 hash 判断
+  // 「cef 变没变」,换成新 hash 会触发 src/cef 整删重拷与 ninja 大范围重编,所以源码相同就沿用旧身份。
+  if (
+    commandSucceeds(
+      "git",
+      ["-C", ctx.cefSource, "rev-parse", "--verify", "--quiet", `${CEF_BUILD_BRANCH}^`],
+      { env: ctx.env },
+    )
+  ) {
+    const [prev, prevParent, prevTree] = capture(
+      "git",
+      [
+        "-C",
+        ctx.cefSource,
+        "rev-parse",
+        CEF_BUILD_BRANCH,
+        `${CEF_BUILD_BRANCH}^`,
+        `${CEF_BUILD_BRANCH}^{tree}`,
+      ],
+      { env: ctx.env },
+    ).split("\n");
+    if (prevParent === head && prevTree === tree) {
+      log(
+        `CEF patch 未变,复用已固化提交 ${prev.slice(0, 9)}(分支 ${CEF_BUILD_BRANCH})`,
+      );
+      return prev;
+    }
+  }
+
+  run(
+    "git",
+    ["-C", ctx.cefSource, "branch", "-f", CEF_BUILD_BRANCH, commit],
+    { env: ctx.env },
+  );
+  log(`CEF patch 已固化到分支 ${CEF_BUILD_BRANCH}: ${commit.slice(0, 9)}`);
+  return commit;
 }
 
 function prepareCefReference(ctx: BuildContext): void {
@@ -650,12 +685,64 @@ function setupEnv(ctx: BuildContext): void {
     .filter(Boolean)
     .join(path.delimiter);
   ctx.env.CEF_USE_GN = "1";
-  // 默认让 depot_tools 自更新，但保留逃生阀：增量构建（--no-chromium-update + CEF 走本地
-  // 路径）本身不需要联网，depot_tools 的自更新却是硬网络依赖，网络不通时会直接 exit 128
-  // 卡死整个构建。外部显式传 DEPOT_TOOLS_UPDATE=0 即可跳过（update_depot_tools 自己认这个
-  // 约定）。注意不能写成无条件赋值，否则调用方无法覆盖。
-  ctx.env.DEPOT_TOOLS_UPDATE ||= "1";
+  // DEPOT_TOOLS_UPDATE 的缺省值在 bootstrap 里定（要等 depot_tools 就位才能判断），见
+  // configureDepotToolsUpdate。
   ctx.env.NINJA_CORE_LIMIT = ctx.ninjaJobs;
+}
+
+/** 当前 CEF 钉住的 depot_tools 提交（`CHROMIUM_BUILD_COMPATIBILITY.txt` 的 `depot_tools_checkout`）。 */
+function pinnedDepotToolsCommit(ctx: BuildContext): string | null {
+  try {
+    const text = fs.readFileSync(
+      path.join(ctx.cefSource, "CHROMIUM_BUILD_COMPATIBILITY.txt"),
+      "utf8",
+    );
+    return /'depot_tools_checkout'\s*:\s*'([0-9a-f]{40})'/.exec(text)?.[1] ??
+      null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 定 `DEPOT_TOOLS_UPDATE` 的缺省值（调用方显式设了就以调用方为准）。
+ *
+ * automate-git.py 每次运行先跑 `update_depot_tools`：把 depot_tools 切到 origin/main，再按
+ * 最新的 cipd 清单联网下载一遍工具；随后又把它切回 CEF 钉住的 `depot_tools_checkout`，
+ * 钉住的版本用到工具时再按自己的清单下载一遍。depot_tools 已经停在钉住的提交上时，这一来一回
+ * 没有任何效果，只是每次构建都联网两趟，网络不好时卡在 `cipd ensure` 上不动。
+ *
+ * 所以：钉住的提交本地已经有、且 cipd 工具引导过（`.cipd_bin` 在）就缺省跳过；首次、
+ * 升级 CEF 后钉住的提交本地还没有、或读不出钉住的提交时，才缺省更新。跳过时 automate-git 仍会
+ * `git checkout <钉住的提交>`：已经在上面是空操作，不在上面（比如上一次构建卡在自更新时被中断，
+ * depot_tools 留在了 origin/main）也只是一次本地切换。
+ */
+function configureDepotToolsUpdate(ctx: BuildContext): void {
+  if (ctx.env.DEPOT_TOOLS_UPDATE) {
+    log(`depot_tools 自更新: DEPOT_TOOLS_UPDATE=${ctx.env.DEPOT_TOOLS_UPDATE}（调用方指定）`);
+    return;
+  }
+  const depotToolsDir = path.join(ctx.cefBuild, "depot_tools");
+  const pinned = pinnedDepotToolsCommit(ctx);
+  const hasPinned = pinned !== null && commandSucceeds(
+    "git",
+    ["-C", depotToolsDir, "cat-file", "-e", `${pinned}^{commit}`],
+    { env: ctx.env },
+  );
+  const bootstrapped = fs.existsSync(path.join(depotToolsDir, ".cipd_bin"));
+  if (hasPinned && bootstrapped) {
+    ctx.env.DEPOT_TOOLS_UPDATE = "0";
+    log(
+      `depot_tools 本地已有钉住的提交 ${pinned.slice(0, 9)}，跳过自更新（要强制更新设 DEPOT_TOOLS_UPDATE=1）`,
+    );
+    return;
+  }
+  ctx.env.DEPOT_TOOLS_UPDATE = "1";
+  log(
+    `depot_tools 需要更新（钉住的提交 ${pinned?.slice(0, 9) ?? "读不出"}${
+      pinned && !hasPinned ? " 本地没有" : ""
+    }${bootstrapped ? "" : "，cipd 工具未引导"}）`,
+  );
 }
 
 function isExecutable(pathname: string): boolean {
@@ -693,6 +780,7 @@ function bootstrap(ctx: BuildContext): void {
       env: ctx.env,
     });
   }
+  configureDepotToolsUpdate(ctx);
 
   const automatePy = path.join(ctx.cefBuild, "automate", "automate-git.py");
   if (!fs.existsSync(automatePy)) {
@@ -1473,9 +1561,248 @@ async function runBuild(ctx: BuildContext): Promise<void> {
   exportCefRuntime(ctx, output);
 }
 
+/** 预编译包所在的仓库：包挂在它的 Releases 上（打包见那个仓库的 pack.ts）。 */
+const CEF_PREBUILT_REPO = "kabegame/kabegame-cef-builds";
+
+interface ReleaseAsset {
+  name: string;
+  size: number;
+  browser_download_url: string;
+  /** GitHub 给附件算的摘要，形如 `sha256:<hex>`；老附件可能没有。 */
+  digest?: string | null;
+}
+
+interface Release {
+  tag_name: string;
+  assets: ReleaseAsset[];
+}
+
+/** 宿主的 Rust 目标三元组，即预编译包名里的 `<target>`（pack.ts 取 `Deno.build.target`，值相同）。 */
+function hostTargetTriple(): string {
+  const arch = process.arch === "arm64"
+    ? "aarch64"
+    : process.arch === "x64"
+    ? "x86_64"
+    : die(`预编译 CEF 不支持这个架构：${process.arch}`);
+  switch (process.platform) {
+    case "darwin":
+      return `${arch}-apple-darwin`;
+    case "linux":
+      return `${arch}-unknown-linux-gnu`;
+    case "win32":
+      return `${arch}-pc-windows-msvc`;
+    default:
+      return die(`预编译 CEF 不支持这个平台：${process.platform}`);
+  }
+}
+
+/** 列出全部 Release（含预发布），新的在前。有 token 就带上，免得匿名 60 次 / 小时的限流。 */
+async function listPrebuiltReleases(): Promise<Release[]> {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+  const releases: Release[] = [];
+  for (let page = 1;; page++) {
+    const url =
+      `https://api.github.com/repos/${CEF_PREBUILT_REPO}/releases?per_page=100&page=${page}`;
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      die(`读取 ${CEF_PREBUILT_REPO} 的 Releases 失败：HTTP ${res.status} ${await res.text()}`);
+    }
+    const batch = (await res.json()) as Release[];
+    releases.push(...batch);
+    if (batch.length < 100) return releases;
+  }
+}
+
+async function sha256File(filePath: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of fs.createReadStream(filePath)) hash.update(chunk as Buffer);
+  return hash.digest("hex");
+}
+
+/**
+ * PATH 上的 `tar` 是不是 libarchive 的 bsdtar（macOS 自带、Windows 的 System32 自带）。
+ * 它能直接解 zip，GNU tar 不能——所以 zip 分支要据此分流。
+ */
+function tarIsBsd(): boolean {
+  const result = spawnSync("tar", ["--version"], { encoding: "utf8" });
+  if (result.error) return false;
+  return /bsdtar|libarchive/i.test(`${result.stdout ?? ""}${result.stderr ?? ""}`);
+}
+
+/** PowerShell 的单引号字符串字面量（里面的单引号要翻倍）。 */
+function quotePowerShell(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+interface PrebuiltFormat {
+  /** 包名后缀。 */
+  ext: string;
+  /** 本机解得开这个格式吗。 */
+  usable(): boolean;
+  /** 把包解到 unpackDir（包里只有一个顶层 `cef-build/`）；archive 就在 unpackDir 的上一级。 */
+  extract(archive: string, unpackDir: string, assetName: string): void;
+}
+
+/**
+ * 预编译包的格式，按优先序。两种包内容相同：`.tar.zst` 小三成但要 zstd 命令，`.zip` 用各平台
+ * 自带的工具就能解——CI 上因此不必为取 CEF 单独装 zstd。
+ */
+const PREBUILT_FORMATS: PrebuiltFormat[] = [
+  {
+    ext: ".tar.zst",
+    usable: () =>
+      commandSucceeds("zstd", ["--version"]) && commandSucceeds("tar", ["--version"]),
+    extract(archive, unpackDir, assetName) {
+      // 先用 zstd 解成 tar 再解包：bsdtar、GNU tar、Windows 自带 tar 直接读 zstd 的能力不一。
+      const tarFile = archive.slice(0, -".zst".length);
+      run("zstd", ["-d", "-q", "-f", archive, "-o", tarFile], {
+        failureMessage: `zstd 解压 ${assetName} 失败`,
+      });
+      // tar 在 unpackDir 里用相对路径读，免得 MSYS 的 GNU tar 把 `C:\…` 的冒号当成远程主机。
+      run("tar", ["-xf", `../${path.basename(tarFile)}`], {
+        cwd: unpackDir,
+        failureMessage: `tar 解包 ${assetName} 失败`,
+      });
+    },
+  },
+  {
+    ext: ".zip",
+    usable: () =>
+      commandSucceeds("unzip", ["-v"]) || tarIsBsd() || process.platform === "win32",
+    extract(archive, unpackDir, assetName) {
+      if (commandSucceeds("unzip", ["-v"])) {
+        run("unzip", ["-q", archive, "-d", unpackDir], {
+          failureMessage: `unzip 解包 ${assetName} 失败`,
+        });
+        return;
+      }
+      if (tarIsBsd()) {
+        run("tar", ["-xf", `../${path.basename(archive)}`], {
+          cwd: unpackDir,
+          failureMessage: `tar 解包 ${assetName} 失败`,
+        });
+        return;
+      }
+      // Windows 兜底：Git Bash 不带 unzip，PATH 上的 tar 又可能是不认 zip 的 GNU tar。
+      run("powershell", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `Expand-Archive -LiteralPath ${quotePowerShell(archive)} ` +
+        `-DestinationPath ${quotePowerShell(unpackDir)} -Force`,
+      ], { failureMessage: `Expand-Archive 解包 ${assetName} 失败` });
+    },
+  },
+];
+
+/** 从新到旧找第一个能用的包：同一个 Release 内按格式优先序取。 */
+function findPrebuiltAsset(
+  releases: Release[],
+  stem: string,
+  formats: PrebuiltFormat[],
+): { release: Release; asset: ReleaseAsset; format: PrebuiltFormat } | undefined {
+  for (const release of releases) {
+    for (const format of formats) {
+      const asset = release.assets.find((a) => a.name.endsWith(`${stem}${format.ext}`));
+      if (asset) return { release, asset, format };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * `--prebuilt`：不编，下载与当前源码对应的预编译包，解压成 ctx.exportDir（替换已有的）。
+ *
+ * 对应关系只看 `cef@<构建提交前 9 位>` 与宿主三元组，不看包名里的 Kabegame 版本：CEF 补丁没变时，
+ * 新版本 Kabegame 照样能用旧版本发的包。下载、解压都先落在 exportDir 旁边，校验通过才换进去，
+ * 失败不动已有的 cef-build。
+ */
+async function installPrebuiltCef(ctx: BuildContext): Promise<void> {
+  const { commit } = cefBuildCommit(ctx);
+  const short = commit.slice(0, 9);
+  const triple = hostTargetTriple();
+  const stem = `-${triple}-cef@${short}`;
+  log(`构建提交 cef@${short}，目标 ${triple}`);
+
+  const formats = PREBUILT_FORMATS.filter((format) => format.usable());
+  if (!formats.length) {
+    die(
+      "本机解不开任何一种预编译包：.tar.zst 要 zstd 与 tar，.zip 要 unzip 或 bsdtar。",
+    );
+  }
+  log(`可用的包格式：${formats.map((format) => format.ext).join("、")}`);
+
+  const releases = await listPrebuiltReleases();
+  const found = findPrebuiltAsset(releases, stem, formats);
+  if (!found) {
+    const published = releases
+      .flatMap((r) => r.assets.map((a) => a.name))
+      .filter((name) => name.includes(`-${triple}-cef@`));
+    die(
+      [
+        `${CEF_PREBUILT_REPO} 没有 cef@${short} 的 ${triple} 预编译包` +
+        `（找的是 ${formats.map((format) => format.ext).join(" / ")}）。`,
+        published.length
+          ? `这个平台已发的包：\n${published.map((name) => `  ${name}`).join("\n")}`
+          : "这个平台还没发过包。",
+        "改过 third-patches/cef 或 CEF 版本的话只能自己编：CEFBUILD=~/kabegame-cefbuild deno task build:chromium",
+      ].join("\n"),
+    );
+  }
+  const { release, asset, format } = found;
+  log(`使用 ${release.tag_name} 的 ${asset.name}（${(asset.size / 1024 / 1024).toFixed(1)} MiB）`);
+
+  const workDir = `${ctx.exportDir}.prebuilt`;
+  const archive = path.join(workDir, `cef-build${format.ext}`);
+  const unpackDir = path.join(workDir, "unpack");
+  fs.rmSync(workDir, { recursive: true, force: true });
+  fs.mkdirSync(unpackDir, { recursive: true });
+  try {
+    const res = await fetch(asset.browser_download_url);
+    if (!res.ok || !res.body) {
+      die(`下载失败：HTTP ${res.status} ${asset.browser_download_url}`);
+    }
+    await pipeline(
+      Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]),
+      fs.createWriteStream(archive),
+    );
+
+    if (asset.digest?.startsWith("sha256:")) {
+      const actual = `sha256:${await sha256File(archive)}`;
+      if (actual !== asset.digest) {
+        die(`${asset.name} 的摘要不符：期望 ${asset.digest}，实际 ${actual}`);
+      }
+      log("sha256 校验通过");
+    } else {
+      log("这个附件没有摘要，跳过校验");
+    }
+
+    format.extract(archive, unpackDir, asset.name);
+    const unpacked = path.join(unpackDir, "cef-build");
+    if (!fs.existsSync(path.join(unpacked, ctx.runtimeLib))) {
+      die(`${asset.name} 里没有 cef-build/${ctx.runtimeLib}`);
+    }
+
+    fs.rmSync(ctx.exportDir, { recursive: true, force: true });
+    renameWithRetry(unpacked, ctx.exportDir);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+  log(`预编译 CEF 已解压到 ${ctx.exportDir} ✓`);
+}
+
 async function main(): Promise<void> {
   const parsed = parseArgs(process.argv.slice(2));
   const ctx = createContext(parsed);
+  if (parsed.prebuilt) {
+    await installPrebuiltCef(ctx);
+    return;
+  }
   ensureBuildDir(ctx);
   checkNoNodeModulesAncestor(ctx);
   checkBuildDir(ctx);

@@ -40,7 +40,7 @@
         <SelectContent
           position="popper"
           :side-offset="4"
-          :collision-padding="8"
+          :collision-padding="popperCollisionPadding"
           class="kb-menu-panel max-h-[min(var(--reka-select-content-available-height),320px)] min-w-[var(--reka-select-trigger-width)]"
           :style="{ zIndex }"
           @focus-outside="keepOpenOnToast"
@@ -88,6 +88,7 @@ import {
   SelectValue,
   SelectViewport,
 } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { Check, ChevronDown, X } from "@lucide/vue";
 import { useI18n } from "@kabegame/i18n";
 import { useModalBack } from "@/composables/useModalBack";

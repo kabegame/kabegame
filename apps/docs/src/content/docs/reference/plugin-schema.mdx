@@ -91,17 +91,42 @@ v3 插件只写 `engines.kabegame`（`>=X.Y.Z`）。`minAppVersion` 是它去掉
 
 ### 变量类型
 
-| type | 脚本收到的值 | 说明 |
-|---|---|---|
-| `int` | number（整数） | 用 `min` / `max` |
-| `float` | number | 用 `min` / `max` |
-| `string` | string | 单行文本 |
-| `boolean` | bool | 开关 |
-| `date` | string | 受 `format` / `dateMin` / `dateMax` 控制 |
-| `options` | string（选中项的 `variable`） | 单选下拉；UI 显示 `name`，脚本收到 `variable` |
-| `list` | string[] | 可变长字符串列表；`options` 为字符串建议项 |
-| `checkbox` | 对象 `{ [variable]: bool }` | 多选；脚本中通过 `key.a`、`key.b` 访问；`default` 可为勾选项数组或 `{variable:bool}` |
-| `path` / `file` / `folder` / `file_or_folder` | string | 路径选择器（分别为文件或文件夹 / 仅文件 / 仅文件夹 / 二者）。前端已实现，未写入 schema，主要面向本地导入类插件。 |
+| type | 脚本收到的值 | 文本形式 | 说明 |
+|---|---|---|---|
+| `int` | number（整数） | 十进制整数：`3`、`-5` | 用 `min` / `max` |
+| `float` | number | 十进制小数或科学计数：`0.5`、`1e3` | 用 `min` / `max` |
+| `string` | string | 文字本身 | 单行文本 |
+| `boolean` | bool | `true` / `false` | 开关 |
+| `date` | string | 按 `format` 写的日期：`2026-12-06` | 受 `format` / `dateMin` / `dateMax` 控制 |
+| `options` | string（选中项的 `variable`） | 选项的 `variable`：`high` | 单选下拉；UI 显示 `name`，脚本收到 `variable` |
+| `list` | string[] | 逗号分隔各项：`a,b,c` | 可变长字符串列表；`options` 为字符串建议项 |
+| `checkbox` | 对象 `{ [variable]: bool }` | 逗号分隔勾选项的 `variable`：`desktop,mobile` | 多选；脚本中通过 `key.a`、`key.b` 访问；`default` 可为勾选项数组或 `{variable:bool}` |
+| `path` / `file` / `folder` / `file_or_folder` | string | 绝对路径：`/home/me/图片` | 路径选择器（分别为文件或文件夹 / 仅文件 / 仅文件夹 / 二者）。前端已实现，未写入 schema，主要面向本地导入类插件。 |
+
+「文本形式」是把一个变量值写成一段文字的统一写法，下一节说明。
+
+### 文本形式
+
+变量值要以一段文字传递时，各类型都按下面的写法。命令行的 `--var key=value` 用的就是它（见 [CLI · plugin run](/reference/cli/#按类型传---var)），宿主按 `kbConfig` 里该 key 声明的类型把文字转成脚本收到的值。
+
+| type | 写法 | 例子 → 脚本收到 | 写错时 |
+|---|---|---|---|
+| `int` | 十进制整数，可带正负号 | `3` → `3`；`-5` → `-5` | 不是整数（`1.5`、`abc`）报错；超出 `min` / `max` 报错 |
+| `float` | 十进制小数或科学计数 | `0.5` → `0.5`；`1e3` → `1000` | 不是有限数字（`abc`、`inf`、`nan`）报错；超出 `min` / `max` 报错 |
+| `string` | 文字本身 | `hatsune miku` → `"hatsune miku"` | — |
+| `boolean` | 真：`true` / `1` / `yes` / `y` / `on`；假：`false` / `0` / `no` / `n` / `off`，不分大小写 | `true` → `true`；`OFF` → `false` | 其它文字报错；不能留空 |
+| `date` | 按该变量的 `format`（默认 `YYYY-MM-DD`）写 | `2026-12-06` → `"2026-12-06"` | 文字原样交给脚本，不替你换算格式 |
+| `options` | 选项的 `variable`；也认任一语言的显示名 | `high` → `"high"`；`高清` → `"high"` | 不是声明过的选项、或该选项被 `when` 隐藏时报错 |
+| `list` | 各项用英文逗号 `,` 分隔 | `a, b,c` → `["a","b","c"]` | 项里不能含逗号（没有转义写法）；空项丢弃 |
+| `checkbox` | 勾选项的 `variable`，用英文逗号 `,` 分隔；只写要勾选的 | `desktop` → `{ desktop: true, mobile: false }` | 有没声明过的 `variable` 报错；这里不认显示名 |
+| `path` / `file` / `folder` / `file_or_folder` | 绝对路径 | `/home/me/图片` → 指向它的只读虚拟路径（字符串） | 相对路径、不存在的路径、文件与文件夹不符时任务不启动 |
+
+所有类型共用的规则：
+
+- **首尾空白会被去掉**。`list` 与 `checkbox` 的每一项也各自去掉首尾空白。
+- **留空表示清空**：脚本收到 `null`，不会回落到用户保存的默认值或 `default`。`required: true` 的可见字段清空后任务不启动。`boolean` 没有空值，留空会报错。`options` 只有在声明了 `variable: ""` 的选项时，空文字才是那个选项。
+- **写法没有引号与转义**：文字是什么，值就是什么。`"abc"` 会连同引号一起成为字符串内容。
+- **类型以声明为准**：`string` 变量收到 `3` 得到字符串 `"3"`，`int` 变量收到 `3` 得到数字 `3`。
 
 ### 取值语义
 

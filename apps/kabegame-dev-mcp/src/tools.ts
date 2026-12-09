@@ -419,8 +419,11 @@ const PARTICLES_REPLAY = z.object({
     .strict(),
 });
 const REPLAY_TEXT =
-  "确定性粒子回放：{ timeline, seed? | mt19937?, passes?, random? }（按 WPE 的一次抓帧组时间线，常用），或 { particles: { dts, times?, seed? | mt19937?, passes?, random? } }（直接给探针；seed 与 mt19937 只能给一个）。" +
-  "给了就不收 time：读回那一帧的 g_Time 取时间线（或 times）的末项";
+  "确定性逐帧回放（不只是粒子：每一帧都真的画，动画、脚本与跨帧状态一起推进）：{ timeline, seed? | mt19937?, passes?, random? }（按 WPE 的一次抓帧组时间线，常用），" +
+  "或 { particles: { dts, times?, seed? | mt19937?, passes?, random? } }（直接给探针；seed 与 mt19937 只能给一个）。" +
+  "给了就不收 time：读回那一帧的 g_Time 取时间线（或 times）的末项。注意 times 只改 g_Time（effect 的时间 uniform）；" +
+  "关键帧动画、puppet 这些有自己的时钟，按 dts 从 0 累加，不跟 times 跳 —— 要对齐已经跑了很久的 WPE 帧，只能真的回放那么多帧，" +
+  "或者抓 WPE 刚加载后的早期帧来对照";
 /** `particle_corners` 的回放：不渲染，没有 `fr`。 */
 const REPLAY = z.union([TIMELINE_REPLAY.strict(), PARTICLES_REPLAY.strict()]).describe(REPLAY_TEXT);
 /** FR 帧号块（第 6 批）：只有渲染的两种回放写法收。 */
@@ -1638,8 +1641,11 @@ export function registerTools(server: McpServer, deps: DevMcpDeps): void {
       description:
         "桌面：给图片 id，自己开一个屏外宿主（kbScene 为这张图）、渲染一帧、关掉宿主，回图片与元数据。不碰用户的预览。" +
         "给 host 时改用已开的宿主、不开也不关。宿主产物要用 --mode development 构建（要有 dev 探针）。" +
-        "屏外宿主不跑帧循环：不给 replay 时画的是固定时刻的一帧，粒子是预热后的状态、不步进（starttime 为 0 的系统是空的）；看实时行为用 open_image_preview。" +
-        "给 replay 时按 WPE 的 dt 序列确定性回放粒子（种子固定），再读回最后一帧，用来和 WPE 抓帧逐像素比；时间线用 { timeline: { log, track, frame } } 从 WPE 日志与 RenderDoc 轨迹组，" +
+        "屏外宿主不跑帧循环，画面由探针驱动：不给 replay 时只画一帧，g_Time 取 time，粒子停在预热态、关键帧动画按 time 直接 seek，" +
+        "凡是靠时间推进的（effect 的 g_Time、跨帧累加）都停在那一刻；看实时行为用 open_image_preview。" +
+        "给 replay 时逐帧推进、每一帧都真的在 GPU 上编码提交：粒子、关键帧动画、puppet、脚本、视差与抖动逐帧，跨帧状态（被依赖图层的合成 RT、" +
+        "clearenabled: false 的累加）同渲染器，最后读回末帧，用来和 WPE 抓帧逐像素比。时间线可直接给 { particles: { dts, times? } }" +
+        "（times 是每帧 g_Time，不给按 dts 累加；给了就能只回放几帧落到指定时刻），或 { timeline: { log, track, frame } } 从 WPE 日志与 RenderDoc 轨迹组，" +
         'passes 缺省按标签里的 fps<N> 推。抓帧期间光标在动时给 timeline.cursors（"log" 按每一帧的光标复现，要 cursor=True 生成的工程），' +
         "探针第 i 帧用第 i 帧的光标、读回帧的 g_PointerPositionLast 是上一帧的，窗口和场景不同尺寸时按 fill 换到场景上；不给时光标固定为 pointer（不能同给）。" +
         "不给 canvas 时读回场景目标（场景分辨率）；给 canvas: [宽, 高] 时正交场景按这个尺寸直接画（场景目标 = 窗口，壁纸样式 style 缺省 fill、照 WPE 的对齐方式做进投影的" +

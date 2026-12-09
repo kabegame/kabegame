@@ -1,0 +1,13 @@
+{
+  "minimize": "最小化",
+  "maximize": "最大化",
+  "restore": "还原",
+  "close": "关闭",
+  "copyViewPath": "复制完整路径",
+  "viewPathCopied": "已复制",
+  "github": "在 GitHub 上查看",
+  "noTrayCloseTitle": "没有检测到托盘",
+  "noTrayCloseMessage": "这个桌面上没有托盘图标，窗口关掉后就找不到退出 Kabegame 的地方了。要退出 Kabegame 吗？\n\n· 退出：壁纸轮播会停止，Kabegame 渲染的壁纸也会消失。\n· 在后台运行：壁纸照常工作，从应用列表再打开 Kabegame 就能回到这个窗口。",
+  "noTrayQuit": "退出",
+  "noTrayBackground": "在后台运行"
+}

@@ -1,10 +1,5 @@
 <template>
-  <DragFileZone
-    class="plugin-browser-container"
-    v-pull-to-refresh="pullToRefreshOpts"
-    :plan="planDrop"
-    :on-drop="onDropFiles"
-  >
+  <div class="plugin-browser-container" v-pull-to-refresh="pullToRefreshOpts">
     <div class="plugin-browser-content">
       <PluginBrowserPageHeader
         @refresh="handleRefresh"
@@ -229,27 +224,7 @@
         </Button>
       </template>
     </Dialog>
-
-    <!-- 导入源对话框 -->
-    <Dialog v-model:open="importOpen" :title="$t('plugins.importDialogTitle')" :width="480">
-      <div class="flex flex-col items-center gap-3 py-4 text-center">
-        <p class="m-0 text-[13px] text-kb-fg-muted">{{ $t("plugins.selectFileHint") }}</p>
-        <Button @click="selectPluginFile">
-          <FolderOpen />
-          {{ $t("plugins.selectFile") }}
-        </Button>
-        <p v-if="selectedFilePath" class="m-0 break-all font-mono text-[12px] text-kb-fg-regular">
-          {{ $t("plugins.selected") }} {{ selectedFilePath }}
-        </p>
-      </div>
-      <template #footer>
-        <Button @click="importOpen = false">{{ $t("common.cancel") }}</Button>
-        <Button variant="primary" :disabled="!selectedFilePath" @click="handleImport">
-          {{ $t("plugins.importButton") }}
-        </Button>
-      </template>
-    </Dialog>
-  </DragFileZone>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -257,7 +232,7 @@ import { ref, computed, onMounted, onUnmounted, reactive, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { kameMessage } from "@/utils/kameMessage";
-import { FolderOpen, Pencil, Plus, Puzzle, Search, SearchX, Store, Trash2 } from "@lucide/vue";
+import { Pencil, Plus, Puzzle, Search, SearchX, Store, Trash2 } from "@lucide/vue";
 import { usePluginStore, type Plugin } from "@/stores/plugins";
 import {
   usePluginMarketStore,
@@ -271,8 +246,6 @@ import {
 import { useSettingKeyState } from "@/composables/useSettingKeyState";
 import { useI18n, usePluginManifestI18n } from "@kabegame/i18n";
 import { invoke } from "@/api/rpc";
-import { open } from "@tauri-apps/plugin-dialog";
-import { pickKgpgFile } from "tauri-plugin-picker-api";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 import PluginBrowserPageHeader from "@/components/header/PluginBrowserPageHeader.vue";
 import { Alert, Button, Dialog, Empty, Field, Input, Spinner, Tabs, Tooltip, type TabItem } from "@/components/ui";
@@ -285,14 +258,15 @@ import { IS_ANDROID, IS_WEB } from "@/env";
 import { useUiStore } from "@/stores/ui";
 import { useSettingsStore } from "@/stores/settings";
 import { trackEvent } from "@/track/umami";
-import type { DragFileItem, DragFilePlan } from "@/utils/dragFileZones";
-import DragFileZone from "@/components/common/DragFileZone.vue";
 import { messageBox } from "@/components/ui/messageBox";
+import { usePluginImportStore } from "@/stores/pluginImport";
+import { pickPluginPackages } from "@/composables/pickPluginPackages";
 
 /** 已安装插件或商店插件，用于列表卡片、详情跳转等统一入参 */
 type PluginListItem = Plugin | StorePluginResolved;
 
 const pluginStore = usePluginStore();
+const pluginImportStore = usePluginImportStore();
 const market = usePluginMarketStore();
 const { sources, sourcesLoaded, loadingBySource, loadedBySource, settledBySource } = storeToRefs(market);
 const { t } = useI18n();
@@ -328,12 +302,17 @@ const pullToRefreshOpts = computed(() =>
   IS_ANDROID ? { onRefresh: handleRefresh, refreshing: isRefreshing.value } : undefined,
 );
 
-const handleImportSource = () => {
-  if (uiStore.isCompact) {
-    triggerImportDirect();
-  } else {
-    importOpen.value = true;
+/**
+ * 「导入源」：桌面打开全局的插件包导入弹窗，在里面选文件（也可以把包拖进去），预览、确认都在那里；
+ * Android 直接开系统文件选择器，选好才进弹窗。
+ */
+const handleImportSource = async () => {
+  if (IS_ANDROID) {
+    void pickPluginPackages();
+    return;
   }
+  if (await guardDesktopOnly("picker")) return;
+  pluginImportStore.show();
 };
 
 const openManageSources = () => {
@@ -342,8 +321,6 @@ const openManageSources = () => {
 
 const route = useRoute();
 const router = useRouter();
-const importOpen = ref(false);
-const selectedFilePath = ref<string | null>(null);
 const isRefreshing = ref(false);
 /** 「已安装」tab 手动刷新中（商店源的加载态由 market store 持有） */
 const installedRefreshing = ref(false);
@@ -541,22 +518,12 @@ const quickPreviewProps = (item: PluginListItem) => {
   };
 };
 
-const escapeHtml = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-
 /** Tauri invoke 可能返回字符串或 Error 对象 */
 const errorMessageOf = (e: unknown, fallback: string): string => {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message || e.toString();
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return fallback;
-};
-
-const formatBytes = (bytes: number) => {
-  if (!bytes || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round((bytes / 1024) * 10) / 10} KB`;
-  return `${Math.round((bytes / 1024 / 1024) * 100) / 100} MB`;
 };
 
 const goToOfficialGitHubStoreTab = async () => {
@@ -718,120 +685,6 @@ const loadStoreList = async (sourceId: string, options: { showMessage?: boolean;
   }
 };
 
-const selectPluginFile = async () => {
-  if (await guardDesktopOnly("picker")) return;
-  try {
-    const filePath = await open({
-      filters: [
-        {
-          name: "Kabegame 插件",
-          extensions: ["kgpg"],
-        },
-      ],
-    });
-
-    if (filePath && typeof filePath === "string") {
-      selectedFilePath.value = filePath;
-    }
-  } catch (error) {
-    console.error("选择文件失败:", error);
-    kameMessage.error(t("plugins.selectFileFailed"));
-  }
-};
-
-/** Android：直接打开文件选择器，选择后执行导入（不显示导入弹窗）。
- *  使用 picker 插件的 pickKgpgFile 将 content:// URI 复制到应用私有目录，返回可读路径 */
-const triggerImportDirect = async () => {
-  if (await guardDesktopOnly("picker")) return;
-  try {
-    const filePath = await pickKgpgFile();
-    if (!filePath) return;
-
-    selectedFilePath.value = filePath;
-    await handleImport();
-  } catch (error) {
-    console.error("选择文件失败:", error);
-    kameMessage.error(t("plugins.selectFileFailed"));
-  }
-};
-
-const handleImport = async () => {
-  if (!selectedFilePath.value) return;
-
-  try {
-    const filePath = selectedFilePath.value;
-    const fileExt = filePath.split(".").pop()?.toLowerCase();
-
-    if (fileExt === "kgpg") {
-      const parsed = await invoke<Plugin>("preview_import_plugin", { zipPath: filePath });
-
-      const existing = pluginStore.plugins.find((p) => p.id === parsed.id);
-      const alreadyExists = !!existing;
-      const existingVersion = existing?.version;
-
-      if (alreadyExists && existingVersion && existingVersion === parsed.version) {
-        kameMessage.info(`插件已存在（v${parsed.version}），无需重复导入`);
-        return;
-      }
-
-      const displayName = pluginName(parsed);
-      const msg = alreadyExists
-        ? `检测到同 ID 插件，版本将从 <b>v${existingVersion || "?"}</b> 变更为 <b>v${parsed.version}</b>，是否继续导入？`
-        : `将导入插件：<b>${escapeHtml(displayName)}</b>（v${parsed.version}，${formatBytes(parsed.sizeBytes)}），是否继续？`;
-
-      await messageBox.confirm(msg, t("plugins.confirmImport"), {
-        type: "warning",
-        dangerouslyUseHTMLString: true,
-        confirmButtonText: t("plugins.importButton"),
-        cancelButtonText: t("common.cancel"),
-      });
-
-      await invoke("import_plugin_from_zip", { zipPath: filePath });
-    } else {
-      kameMessage.error(t("plugins.invalidFormatSelectKgpg"));
-      return;
-    }
-
-    kameMessage.success(t("plugins.importSuccess"));
-    importOpen.value = false;
-    selectedFilePath.value = null;
-    // plugin-added / plugin-changed 事件更新已安装列表；商店卡片的 installedVersion 由 market store 现算
-  } catch (error) {
-    console.error("导入源失败:", error);
-    kameMessage.error(error instanceof Error ? error.message : t("plugins.importFailed"));
-  }
-};
-
-// ---------- 区域级文件拖入（只收 .kgpg 插件包）----------
-const planDrop = (items: DragFileItem[]): DragFilePlan | null => {
-  const plugins = items.filter((i) => i.isKgpg);
-  if (plugins.length === 0) return null;
-  return {
-    label: t("import.dropZone.plugins", { count: plugins.length }),
-    media: [],
-    folders: [],
-    plugins,
-  };
-};
-
-const onDropFiles = async (plan: DragFilePlan) => {
-  let successCount = 0;
-  for (const plugin of plan.plugins) {
-    try {
-      await invoke("import_plugin_from_zip", { zipPath: plugin.path });
-      successCount++;
-    } catch (error) {
-      console.error("[PluginBrowser] 导入插件失败:", plugin.path, error);
-      kameMessage.error(t("import.importPluginFailed"));
-    }
-  }
-  if (successCount > 0) {
-    kameMessage.success(t("import.importedPluginsCount", { count: successCount }));
-    // plugin-added / plugin-changed 事件会自动更新已安装列表；商店卡片的 installedVersion 由 market store 现算
-    await pluginStore.refreshPlugins();
-  }
-};
-
 const openDetailDialog = (plugin: PluginListItem) => {
   trackPluginBrowserEvent("plugin_browser_plugin_open", pluginAnalyticsItem(plugin));
   // 详情信息量大，走独立页面 /plugins/:pluginId（远程条目把定位信息放 query）
@@ -951,7 +804,8 @@ onUnmounted(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 20px;
+  /* 顶部与两侧不留白：页头贴边，页头以外的内容各自带水平留白（App.vue「公共页头」） */
+  padding: 0 0 20px;
   /* 隐藏滚动条 */
   scrollbar-width: none;
   /* Firefox */

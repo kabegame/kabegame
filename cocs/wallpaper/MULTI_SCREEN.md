@@ -17,8 +17,8 @@
 | macOS · 窗口 | 每屏一窗，同一张 | 不可用（窗口模式暂不支持跨屏拼接） | 每屏一窗，各显示自己的目标 |
 | Windows · 窗口 | 一个窗口，只铺主屏 | 不可用 | 不可用（后续版本） |
 | macOS · 原生 | 每块屏各设一次，同一张 | 不可用（系统没有跨屏铺放） | 每块屏设自己目标的那张 |
-| Windows / Linux / Android · 原生 | 所有显示器同一张 | 不可用（后续版本） | 不可用（后续版本） |
-| Linux · Plasma 插件、Android | 只有这一项，不显示选择器 | — | — |
+| Windows / Linux（非 layer-shell）/ Android · 原生 | 所有显示器同一张 | 不可用（后续版本） | 不可用（后续版本） |
+| Linux · Plasma 插件、layer-shell 原生（[LINUX_LAYER_SHELL.md](LINUX_LAYER_SHELL.md)）、Android | 只有这一项，不显示选择器 | — | — |
 
 下面这些尚未实现，文档里提到它们的地方描述的是已经留好的接口，不是可用功能：
 
@@ -188,7 +188,7 @@ pub struct Layout {
 ### 目标解析
 
 - `resolve_target(target: Option<&str>)`：`None` 或空串取默认目标；指定的目标必须在活跃集合里，否则报错（不能给休眠屏或别的显示器模式的目标设图）。
-- `target_at_cursor()`：托盘「下一张」用它。规则在纯函数 `target_for_cursor(layout, cursor_screen)` 里：
+- `target_at_cursor()`：托盘「下一张」与「显示方式」「过渡效果」两个子菜单用它。规则在纯函数 `target_for_cursor(layout, cursor_screen)` 里：
   - `single` 下取光标所在屏（`screens::screen_at_cursor()`）的目标；
   - 光标不在任何一块屏的矩形里、取不到光标位置，或那块屏不在当前布局里（刚接上、布局还没重算）时用默认目标；
   - `multiple` / `span` 只有一个目标，光标在哪都是它。
@@ -326,7 +326,7 @@ label 先到先得：建窗时取池里第一个空闲的（正在销毁、还�
 
 ### 挂载
 
-- **macOS**：`tauri_plugin_wemt::mount_to_desktop(window, 屏的矩形)` 把窗口设成无边框、桌面图标层之下、忽略鼠标，frame 设成那块屏的矩形。屏的矩形是左上原点的点坐标，换回 Cocoa 屏幕坐标时用主屏高度翻转 y（与枚举时的换算互逆）。建窗时位置与大小就按目标屏给，挂载时再精确铺一次。各窗口各自 frame 到各自的屏，与系统「显示器具有单独的空间」的设置无关。
+- **macOS**：`tauri_plugin_wemt::mount_to_desktop(window, 屏的矩形)` 把窗口设成无边框（直角：CEF 窗口要换掉 `CefNSWindow` 的 frame 类选择，见 wemt README）、桌面图标层之下、忽略鼠标，frame 设成那块屏的矩形。屏的矩形是左上原点的点坐标，换回 Cocoa 屏幕坐标时用主屏高度翻转 y（与枚举时的换算互逆）。建窗时位置与大小就按目标屏给，挂载时再精确铺一次。各窗口各自 frame 到各自的屏，与系统「显示器具有单独的空间」的设置无关。
 - **Windows**：没有显示器枚举，窗口不绑定屏，仍是建一个全屏窗口、经 `tauri-plugin-wemt` 挂到 WorkerW（见 [WINDOW_MOUNT_WEMT.md](WINDOW_MOUNT_WEMT.md)）。
 
 ### 布置
@@ -561,7 +561,7 @@ app IPC 的对应变体（协议 v5）见 [../cli/CLI_IPC.md](../cli/CLI_IPC.md)
   - 显示哪个目标由后端的布置决定：启动时先登记 `wallpaper-assignment` 再调 `get_wallpaper_window_assignment`，取不到时按 `multiple` 目标、出声处理。它不再读显示器模式、默认屏与在线屏。
   - 启动时再拉 `get_wallpaper_targets` 与能力表，之后随 `setting-change` 更新自己留的一份目标表，只看 `wallpaperTargets[布置的目标]`：样式、过渡按能力归一化后就地更新（用哪个组合的能力由目标 id 推出，`utils/wallpaperTargets.ts` 的 `displayModeOfTarget`）；这个目标的 `currentImageId` 变了才重新调 `get_current_wallpaper_target`，并明确带上目标 id。别的目标换壁纸、轮播位置等其它字段的写入都不触发；当前壁纸被清空时保留画面上的那张。
   - 布置换了目标时改读新目标；新目标的当前壁纸与画面上的相同就不重新取（从 `multiple` 切到逐屏独立时各屏的目标是从它复制的，画面不闪）。
-  - 布置的 `audible` 为 `false` 时传给 `Wallpaper` 的音量恒为 0，其余 props 各窗口相同。`Wallpaper` 与场景宿主没有为多窗口改动。
+  - 布置的 `audible` 为 `false` 时传给 `Wallpaper` 的音量恒为 0（设置 `wallpaperMuted` 为真时同样为 0，两者各管各的），其余 props 各窗口相同。`Wallpaper` 与场景宿主没有为多窗口改动。
   - dev 调试面板显示本窗口的 label 与目标。
 - **Web 版**：没有壁纸后端。`wallpaperTargets` 走 localStorage，只用 `multiple.currentImageId` 记应用背景图（`utils/wallpaperMode.ts` 的 `setWallpaperOrBackground` / `clearWebBackgroundIfRemoved`）；`wallpaperDisplayMode`、`wallpaperDefaultScreen` 是只读占位；`useWallpaperTarget` 的写操作被拦下并提示桌面版。本地迁移把旧的 `kabegame-setting-currentWallpaperImageId` 并入本地的 `wallpaperTargets` 后删除旧键。
 
@@ -572,6 +572,7 @@ app IPC 的对应变体（协议 v5）见 [../cli/CLI_IPC.md](../cli/CLI_IPC.md)
 | 删画册（`kabegame-core/src/commands/album.rs`） | 所有目标（含不活跃的）里轮播路径以该画册为根的，路径置空、位置置 `-1` |
 | 删图、清空隐藏、整理（`commands/image.rs`、`storage/hidden_cleanup.rs`、`storage/organize.rs`） | 所有目标里指向被删图片的 `currentImageId` 清空 |
 | 托盘「下一张」（`tray.rs`） | `rotate(Some(target_at_cursor()))`：只切光标所在那块屏的目标，光标位置在菜单事件到达时读。逐屏独立以外的模式只有一个目标。macOS 每块屏都有菜单栏，从哪块屏的菜单栏点就切哪块屏 |
+| 托盘「显示方式」「过渡效果」（`tray.rs`） | 重排壁纸段时取 `target_at_cursor()` 的有效样式 / 过渡打勾并记下这个目标，点选项时带它调 `set_wallpaper_style` / `set_wallpaper_rotation_transition`；托盘图标 `Enter`（右键弹菜单前）会重排一次，所以从哪块屏的菜单栏打开就是哪块屏的目标。Linux 的 AppIndicator 不发托盘事件，但 Linux 只有一个目标 |
 | Android Worker | 读 `wallpaperTargets.multiple`；Android 只有 `multiple`、只有原生模式 |
 | dev 工具 `app_state`（`scripts/kabegame-dev/app.ts`） | 返回 `displayMode` 与 `targets`，不再有 `transition` / `transitionByMode` / `styleByMode` |
 

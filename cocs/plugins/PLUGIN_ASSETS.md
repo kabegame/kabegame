@@ -202,7 +202,7 @@ best-effort：
 - 商店条目且 `installedVersion === version` → 同一份内容，复用本地已装包
 - 其余 → 不出图，面板不含 banner 区
 
-真要看图，点进详情弹窗（那里本就要拉完整包，是用户的显式动作）。
+真要看图，点进详情页（那里本就要拉完整包，是用户的显式动作）。
 
 ### 涉及文件
 
@@ -226,9 +226,15 @@ best-effort：
 ## 6. 插件详情与导入预览
 
 「源」页面通过独立路由 `/plugins/:pluginId` 打开详情；商店条目需要远程包时在 query 中携带来源与版本。
-详情页与 `PluginImportDialog.vue` 复用 `PluginDetailContent.vue`，按当前 tab 获取文档/更新日志/推荐配置。
+详情页与本地 `.kgpg` 的只读预览 `components/import/PluginPreviewDialog.vue` 复用 `PluginDetailContent.vue`，按当前 tab 获取文档/更新日志/推荐配置。
 `usePluginDetailLoader.ts` 已安装记录直接读 store，商店轻量详情按来源与版本缓存于内存，不使用 Dexie 详情表。
 导入文件由后端登记 preview token，按 preview token 从桌面命令或 Android / Web `/plugin_file` 读取；商店预览使用 source。
+
+本地 `.kgpg` 的所有入口（拖入、双击 / IPC、Android 回调、「源」页面的「导入源」按钮打开弹窗后在里面选文件，桌面可多选）都经 `stores/pluginImport.ts` 的 `request`
+进同一个多选列表弹窗 `components/import/PluginImportDialog.vue`，勾选后一次导入；点某一行的名称打开只读预览（没有安装按钮）。
+后端的 preview token 只保留最近 8 个，列表一次可能解析更多的包，所以列表行只用 `preview_import_plugin` 返回的 `Plugin` 本身
+（图标取 `iconPngBase64`），不读包内文件；预览每次打开都重新解析一次、拿新的 token。列表的过滤、追加与导入规则见
+[../ui/FILE_DROP_ZONES.md](../ui/FILE_DROP_ZONES.md)「松手之后：插件包导入列表」。
 
 ---
 

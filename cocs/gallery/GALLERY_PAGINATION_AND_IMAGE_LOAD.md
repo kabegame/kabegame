@@ -393,7 +393,7 @@ ImageGrid 的行与总数不依赖后端 `seq`，只靠前端请求序列：
   收起 / 不活跃停观察而保留数据，再展开 / 激活重新请求；换 key 与错误均不清空旧子项。
   成员增删只重读相关目录的 extra，排序不刷新树计数；新增 / 删除 / 移动按路径影响结构与 extra，字段补丁只刷新持有行的 page；
   `albumEventPaths` 从增删或移动事件中取路径，补丁只用已持有路径定位、未持有行不触发，带路径事件缺路径时保守通配，子目录只匹配严格后代。多个实例对同一事件、同 key 只投一票。
-- 仓库内已无旧 `src-plasma-wallpaper-plugin` 源码；外部集成订阅应按上述四种图片事件协议迁移。
+- 仓库内已无旧 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin` 源码；外部集成订阅应按上述四种图片事件协议迁移。
 
 ## 排查清单
 

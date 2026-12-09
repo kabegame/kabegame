@@ -1,8 +1,9 @@
 // 窗口管理相关命令
 
-/// 隐藏主窗口。关闭按钮（`CloseRequested`）与托盘「隐藏窗口」共用同一条路径：
-/// 本应用常驻后台，关闭窗口一律只隐藏、保活在托盘，不提供「关闭即退出」的分支。
-/// 退出只走托盘菜单「退出」/ macOS Cmd+Q / `exit_app`。
+/// 隐藏主窗口。关闭按钮（`CloseRequested`，有托盘时）、托盘「隐藏窗口」与没有托盘时选「在后台运行」
+/// （[`hide_main_window_to_background`]）共用同一条路径：应用常驻后台，壁纸照常工作。
+/// 有托盘时退出走托盘菜单「退出」/ macOS Cmd+Q / `exit_app`；没有托盘时关闭主窗口由页面问要不要退出
+/// （见 `tray::main_window_close_action`）。
 #[cfg(not(target_os = "android"))]
 pub(crate) fn hide_main_window<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     use tauri::Manager;
@@ -13,8 +14,36 @@ pub(crate) fn hide_main_window<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> R
 
     // 不保存 window_state：用户要求每次居中弹出
     window.hide().map_err(|e| format!("隐藏窗口失败: {}", e))?;
+    // 托盘的切换项改成「显示窗口」（macOS 全屏时要先退出全屏、过一会儿才真正隐藏，不现查）
+    #[cfg(all(not(feature = "web"), not(mobile)))]
+    crate::tray::sync_window_item(&app, Some(false));
 
     Ok(())
+}
+
+/// 这台桌面有没有地方显示托盘（`tray::tray_available`）：前端 `stores/app.ts` 启动时读一次，之后随
+/// `tray-available-change` 更新。Android 没有托盘。
+#[tauri::command]
+pub fn get_tray_available() -> bool {
+    #[cfg(all(not(feature = "web"), not(mobile)))]
+    return crate::tray::tray_available();
+    #[cfg(any(feature = "web", mobile))]
+    false
+}
+
+/// 没有托盘时关闭主窗口，页面问要不要退出、用户选了「在后台运行」：隐藏主窗口，壁纸照常工作，
+/// 从应用列表再打开 Kabegame 就回到窗口（第二个实例经 IPC 叫出已有的窗口）。
+#[tauri::command]
+pub fn hide_main_window_to_background<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    return hide_main_window(app);
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        Err("Android 没有可以隐藏到后台的主窗口".to_string())
+    }
 }
 
 /// 修复壁纸窗口 Z-order（供前端在最小化等事件时调用）：池里每个现存的壁纸窗口都重新挂一次桌面层属性，
@@ -50,8 +79,9 @@ pub fn wallpaper_window_ready<R: tauri::Runtime>(webview: tauri::Webview<R>) -> 
 /// `present` 为假是光标离开了窗口。只认主 frame。同步命令：在主线程上按调用顺序执行，按下与抬起不会乱序。
 /// - 主窗口：应用照壁纸鼠标回传的协议发到那个 socket，和 Plasma 壁纸插件的消息在同一条线程里处理（`wallpaper::manager::pointer_socket`），
 ///   图库预览里的网页 / 场景壁纸经它注入（同 Windows / macOS 的全局光标）；
-/// - 壁纸窗口（GNOME 下是普通窗口，鼠标直接进窗口）：也发到那个 socket，壁纸窗口收自己的样本，主窗口按壁纸窗口的位置跟着走。
-///   Plasma 下壁纸窗口是离屏的、收不到真实鼠标，不会走到这里。
+/// - 壁纸窗口（GNOME 下是普通窗口）：只用来报页面的视口宽高（`present` 为假、位置不看）。桌面上的鼠标由 Kabegame 的 GNOME Shell
+///   扩展发来，是壁纸窗口框架里的归一化坐标，乘这个视口才是页面坐标。壁纸窗口自己不报位置：桌面图标的窗口叠在它上面，
+///   鼠标进不来。Plasma 下壁纸窗口是离屏的，视口取离屏视图的尺寸，报上来的不用。
 #[tauri::command]
 #[cfg(target_os = "linux")]
 #[allow(clippy::too_many_arguments)]
@@ -75,13 +105,7 @@ pub fn push_window_pointer<R: tauri::Runtime>(
         .iter()
         .position(|pooled| *pooled == label)
     {
-        crate::wallpaper::manager::pointer_socket::send_wallpaper_pointer(
-            slot as u32,
-            (x, y),
-            (width, height),
-            left_down,
-            present,
-        );
+        crate::wallpaper::manager::pointer_socket::send_wallpaper_viewport(slot as u32, (width, height));
     } else {
         return Err("push_window_pointer 只给主窗口与壁纸窗口".into());
     }

@@ -76,7 +76,7 @@ Debian 13=2.41、Fedora 41…），报 `version 'GLIBC_2.43' not found`。
 - **Plasma 壁纸插件的 Qt 6.6**（只给出货的插件用）：apt 的 Qt 是 6.2，插件要对着 Plasma 6 的 Qt 下限 6.6 构建，用 Qt
   官方二进制装在 guest 本地：`sudo apt install python3-pip && python3 -m pip install --user aqtinstall && python3 -m aqt install-qt linux desktop 6.6.3 gcc_64 -O ~/Qt`（`-m` 的写法不依赖 `~/.local/bin` 在 PATH 里）（6.6 的 arch
   名是 `gcc_64`，6.7 起改叫 `linux_gcc_64`）。Qt 官方二进制的 glibc 要求比 2.35 低。CMake 若报找不到 OpenGL / XKB，补装
-  `libgl-dev libegl-dev libxkbcommon-dev`。原因与兼容关系见 `src-plasma-wallpaper-plugin/README.md`「构建与分发」。
+  `libgl-dev libegl-dev libxkbcommon-dev`。原因与兼容关系见 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/README.md`「构建与分发」。
 
 ## virtiofs 挂载配置
 
@@ -131,10 +131,11 @@ ssh ubuntu22 'setsid bash /home/cm/code/kabegame/.vm/run-build.sh > \
    6.6.3」。产物在树内 `bin/linux/x86_64/plasma-wallpaper-plugin-build/package/`，下一步打包时拷进 resources；没有产物
    时 deb 照常出、只是不带插件（插件模式只在已经装过插件的 Plasma 6 上可选）。CMake 构建目录按系统与 Qt 分开
    （`cmake-r<修订>-ubuntu-22.04-6.6.3-gcc_64`），不会和 host 开发用的那份互相污染。
-4. **构建主程序 + deb**：`deno task b -c kabegame --release` → `target/release/bundle/deb/*.deb`
-   （Linux 打包目标仅 `deb`，无 appimage/rpm）。`--release` 触发 **ReleasePlugin**：
-   `-C codegen-units=1`、构建后自动把 deb 以规范名
-   `Kabegame-<mode>_<ver>_amd64.deb` 复制到共享盘的 `release/`（host 直接可见），无需手拷。
+4. **构建主程序 + deb + rpm**：`deno task b -c kabegame --release` → `target/release/bundle/deb/*.deb` 与
+   `target/release/bundle/rpm/*.rpm`（Linux 打包目标是 `deb` 与 `rpm`，无 appimage；rpm 见下「rpm 包」）。
+   `--release` 触发 **ReleasePlugin**：`-C codegen-units=1`、构建后自动把两个包以规范名
+   `Linux-Kabegame-<mode>_<ver>_amd64.deb`（即 GitHub Release 与 AUR 用的资产名）、
+   `Linux-Kabegame-<mode>_<ver>_x86_64.rpm` 复制到共享盘的 `release/`（host 直接可见），无需手拷。
 
 ## 验证（务必做）
 
@@ -145,6 +146,59 @@ objdump -T root/usr/bin/kabegame | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail
 # 新名符号：必须为 0
 objdump -T root/usr/bin/kabegame | grep -c __isoc23
 ```
+
+## GitHub Actions（`build.yml` 的 `linux` job）
+
+CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04（`ubuntu-22.04`），守卫直接放行，不用挂载：
+
+- **依赖**：apt 装「guest 依赖」那一串，另加 `ninja-build`（cef-dll-sys 编 libcef_dll wrapper）、`zstd`（解预编译 CEF）、
+  `libdbus-1-dev`（tao 的 dbus；虚拟机里是别的包带进来的）与 Plasma 插件要的 `libgl-dev libegl-dev libxkbcommon-dev`。
+- **LLVM 21**：`build:wpefont` 用了 LLVM 20 起才认的 `-wasm-use-legacy-eh=false`，22.04 自带的 clang 14 编不了；从 apt.llvm.org 装
+  `clang-21 lld-21`，经 `WPEFONT_CLANG=/usr/lib/llvm-21/bin/clang` 只给 wpefont 用（同目录有 `wasm-ld`），系统的 `clang` 不动。
+  虚拟机里平时碰不到这个问题：wpefont 的产物在共享的树里，`--if-stale` 见指纹没变就跳过。
+- **CEF**：`build:chromium --prebuilt`，不在 CI 里编；改了 `third-patches/cef` 要先在本机编好、发到 `kabegame-cef-builds`。
+- **缓存**：FFmpeg / x264 的 `install/` 按两个子模块的提交与构建脚本缓存（`.pc` 里的绝对路径在 runner 上固定）；Qt 6.6.3 按版本缓存。
+- **Plasma 插件**：对着 aqtinstall 装的 Qt 6.6.3 编，产物不在就让这一步失败（打包时没有产物只告警）。
+- **检查**：打包后解开 deb，主程序、helper 与 `libcef.so` 的 `GLIBC_` 上限不得超过 2.35、不得引用 `__isoc23_*`（同「验证」），
+  插件的 `metadata.json` 要在包里。
+- 不用腾磁盘：runner 的系统盘 146 GB、开始时可用 87 GB（2026-12-08），删预装工具链那一步只会白白多花几分钟。
+
+## rpm 包
+
+给 Fedora、openSUSE 等用 rpm 的发行版。和 deb 是同一次构建、同一份二进制，只是换一种包装，所以也在 22.04 guest 里出：
+tauri-bundler 的 rpm 打包是纯 Rust 实现（`rpm` crate），不需要 `rpmbuild`，也不需要 Fedora 构建机。glibc 地板同 deb（2.35）。
+
+配置在 `tauri.conf.json.handlebars` 的 `bundle.linux.rpm`：
+
+- **依赖写库名，不写包名**：`libgtk-3.so.0()(64bit)` 这种形式（rpm 的 soname 能力），各发行版包名不同、库名相同。打包器
+  不扫描二进制，写什么就是什么：列的是主程序与 `libcef.so` 的 `NEEDED`（`objdump -p <文件> | grep NEEDED`）去掉
+  glibc / libgcc 与随包带的 `libcef.so`。托盘用的 `libayatana-appindicator3.so.1` 与 `libgtk-3.so.0` 由 fork 的
+  tauri-cli 自动加（并去重）。**程序多链接了一个系统库时，deb 的 `depends` 与这里要一起加。**
+  写库名还有一个好处：发行版换了大版本的库时由它自己的兼容包接住。例：程序在 22.04 上链接的是 `libssl.so.3`，
+  Fedora 45 默认的 OpenSSL 已经是 4（`libssl.so.4`），但稳定仓库里有兼容包 `openssl3-libs` 提供
+  `libssl.so.3()(64bit)`，`dnf install` 会自动带上（2026-12-07 查的 Fedora 包元数据，未实装）。要是写成包名
+  `openssl-libs`，包装得上、程序却起不来。兼容包迟早会被发行版撤掉，到时要改成静态链接 OpenSSL 或换 rustls。
+- **文件布局同 deb**：`files` 与 deb 的那份逐项相同。随包的库在 `/usr/lib/kabegame/`，不能照 Fedora 的习惯换成
+  `lib64`：主程序的 RUNPATH 是 `$ORIGIN/../lib/kabegame`。
+- **脚本**：没有安装后脚本，MIME / desktop / 图标缓存由发行版的文件触发器刷新。卸载后脚本与 deb 共用
+  `packaging/linux/common/postrm.sh`：deb 传 `remove` / `purge`，rpm 传还装着的份数（0 是卸载，升级是 1、不动），脚本两种都认；rpm 卸载时
+  另外删掉 `/usr/lib/kabegame`、`/usr/lib/Kabegame` 下剩的空目录（rpm 只删登记过的文件，放文件的子目录没登记成目录项）。
+- **包名**是 `kabegame`（产品名转小写），文件名 `Kabegame-<ver>-1.x86_64.rpm`。不要照 deb 写 `provides` / `conflicts`
+  `kabegame`：会和自己冲突。
+- `License` 标签取 `bundle.license`（`GPL-3.0`）。没有签名（要签设 `TAURI_SIGNING_RPM_KEY`），本地文件 `dnf install ./x.rpm`
+  默认不查签名。
+
+在 Fedora 上验证：
+
+```bash
+rpm -qp --requires <rpm>            # 依赖：都是 lib*.so*()(64bit)，没有 webkit
+rpm -qp --scripts <rpm>             # 只有 postuninstall
+sudo dnf install ./<rpm>            # 依赖都解析得到才装得上
+ldd /usr/bin/kabegame | grep "not found"   # 应当没有输出
+```
+
+2026-12-06 加的配置，**还没有出过包**：模板渲染结果过了 tauri 的配置 schema，卸载脚本用 `KABEGAME_POSTRM_DRY_RUN=1`
+分别以 `0` / `1` / `remove` / `upgrade` 跑过；真机项见 `versions/latest/regression.md`「rpm 安装包」。
 
 ## 踩坑清单（核心价值）
 

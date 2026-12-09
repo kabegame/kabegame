@@ -140,6 +140,10 @@ pub fn init_kgpg_plugin(
     tokio::spawn(task_future);
 }
 
+/// 主窗口自绘标题栏的高度（DIP）。与前端 `apps/kabegame/src/utils/windowFrame.ts` 的 `TITLEBAR_HEIGHT` 成对，改一处要改另一处。
+#[cfg(all(not(target_os = "android"), not(feature = "web")))]
+const MAIN_TITLEBAR_HEIGHT: f32 = 36.0;
+
 #[cfg(all(not(target_os = "android"), not(feature = "web")))]
 pub fn create_main_window<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Result<(), String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -170,6 +174,14 @@ pub fn create_main_window<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Resul
     // 补丁 10：iframe 上的 Ctrl+滚轮不缩放整个应用（主文档的由 App.vue 拦，子 frame 的它收不到）
     tauri_runtime_kbcef::disable_wheel_zoom("main");
 
+    // 主窗口由应用页自己画标题栏：页面的拖动区（`app-region`）交给窗口，移动、缩放、双击最大化、
+    // 右键窗口菜单都由系统处理。三个桌面平台都无边框，窗口按钮的来源各不相同：
+    // - Linux：CEF 补丁 15 的客户端装饰框架给阴影、圆角与原生窗口按钮（经 Window Controls Overlay 报位置）；
+    // - macOS：保留系统的红绿灯，垂直居中在这条标题栏里（页面在左端留位）；
+    // - Windows：CEF 的无边框框架视图（`CaptionlessFrameView`，建窗时 `remove_standard_frame`）没有按钮，
+    //   阴影、圆角与贴靠由 DWM / Chromium 给，三个按钮由页面自己画。
+    tauri_runtime_kbcef::custom_titlebar("main", MAIN_TITLEBAR_HEIGHT);
+
     let builder =
         WebviewWindowBuilder::new(app_handle, "main", WebviewUrl::App("index.html".into()))
             .title(t!("common.appName"))
@@ -188,6 +200,9 @@ pub fn create_main_window<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Resul
             // WPE 网页壁纸垫片：只在网页壁纸的 `file:` 直接子 iframe 里启用（预览与桌面同一份），
             // 应用页与其它 iframe 里第一行就返回。
             .initialization_script_for_all_frames(crate::commands::wpe_web::WPE_SHIM_JS);
+
+    // 无边框：标题栏由前端绘制（见上面的 custom_titlebar）。
+    let builder = builder.decorations(false);
 
     // #[cfg(not(target_os = "macos"))]
     // let builder = builder.transparent(true);
@@ -243,6 +258,7 @@ pub fn ensure_main_window<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), St
         let _ = w.set_focus();
         #[cfg(target_os = "macos")]
         activate_macos_window(&w, &app_handle);
+        crate::tray::sync_window_item(&app_handle, Some(true));
         return Ok(());
     }
     create_main_window(&app_handle)?;
@@ -252,6 +268,7 @@ pub fn ensure_main_window<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), St
         let _ = w.set_focus();
         #[cfg(target_os = "macos")]
         activate_macos_window(&w, &app_handle);
+        crate::tray::sync_window_item(&app_handle, Some(true));
     }
     Ok(())
 }
@@ -311,10 +328,11 @@ pub fn init_wallpaper_controller(app_handle: &AppHandle<crate::AppRuntime>) {
     // 由 `cleanup()` 在离开时销毁。下面的 `WallpaperController::init()` 只会
     // 初始化当前活动后端。
 
-    // 创建系统托盘（使用 Tauri 2.0 内置 API）
+    // 创建系统托盘（使用 Tauri 2.0 内置 API）：桌面有地方显示托盘才建（`init_pre` 里检测过），
+    // Linux 上没有时等托盘登记服务出现再建
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        crate::tray::setup_tray(app_handle.clone());
+        crate::tray::setup_tray_if_available(app_handle.clone());
     }
 
     tauri::async_runtime::spawn(async move {
@@ -488,10 +506,20 @@ pub fn start_event_loop<#[cfg(not(feature = "web"))] R: Runtime>(
             match &*event {
                 // 落盘是所有设置写入方的公共收口（命令、爬虫、壁纸轮播……都会改设置），
                 // 只能留在事件循环里；语言与并发等按 key 的副作用已下沉到各自 command。
-                AppEvent::SettingChange { .. } => {
+                AppEvent::SettingChange { changes } => {
                     if let Err(e) = Settings::trigger_debounce_save() {
                         tracing::warn!("保存设置失败 {}", e);
                     }
+                    // 托盘的壁纸段跟着设置走（设置页、托盘自己、CLI、GNOME 扩展掉线退回原生……任何入口改的都算）
+                    #[cfg(all(not(feature = "web"), not(mobile)))]
+                    if crate::tray::WALLPAPER_SECTION_KEYS
+                        .iter()
+                        .any(|key| changes.get(*key).is_some())
+                    {
+                        crate::tray::sync_wallpaper_section(&app);
+                    }
+                    #[cfg(any(feature = "web", mobile))]
+                    let _ = changes;
                 }
                 // surf 的所有导入路径最终都会广播 DownloadState，在这里统一反馈终态。
                 // 安卓上畅游下载也走 reqwest + 图库导入，同样在这里弹页内 toast。

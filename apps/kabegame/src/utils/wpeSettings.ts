@@ -33,6 +33,16 @@ export type WpeSettingKey =
   | "volumetrics"
   | "forceRender";
 
+/**
+ * 音量旁的静音按钮（只有设置页的桌面「壁纸设置」有）：静音是单独的全局设置 `wallpaperMuted`，不在字段表里——
+ * 预览设置没有静音，预览的声音由预览自己的音量与暂停决定。
+ */
+export interface WpeVolumeMute {
+  muted: boolean;
+  /** 读取 / 保存中 */
+  disabled?: boolean;
+}
+
 /** 帧率设置的取值：固定帧率，或跟随 WPE */
 export type WpeFpsValue = number | "follow";
 

@@ -13,7 +13,6 @@ pub async fn handle_settings_request(req: &IpcRequest) -> Option<IpcResponse> {
         IpcRequest::SettingsGetMaxConcurrentDownloads => Some(get_max_concurrent_downloads()),
         IpcRequest::SettingsGetMaxConcurrentTasks => Some(get_max_concurrent_tasks()),
         IpcRequest::SettingsGetNetworkRetryCount => Some(get_network_retry_count()),
-        IpcRequest::SettingsGetImageClickAction => Some(get_image_click_action()),
         IpcRequest::SettingsGetGalleryImageAspectRatio => Some(get_gallery_image_aspect_ratio()),
         IpcRequest::SettingsGetAutoDeduplicate => Some(get_auto_deduplicate()),
         IpcRequest::SettingsGetDefaultDownloadDir => Some(get_default_download_dir()),
@@ -70,9 +69,6 @@ pub async fn handle_settings_request(req: &IpcRequest) -> Option<IpcResponse> {
             Some(set_max_concurrent_tasks(*count))
         }
         IpcRequest::SettingsSetNetworkRetryCount { count } => Some(set_network_retry_count(*count)),
-        IpcRequest::SettingsSetImageClickAction { action } => {
-            Some(set_image_click_action(action.clone()))
-        }
         IpcRequest::SettingsSetAutoDeduplicate { enabled } => Some(set_auto_deduplicate(*enabled)),
         IpcRequest::SettingsSetDefaultDownloadDir { dir } => {
             Some(set_default_download_dir(dir.clone()))
@@ -227,13 +223,6 @@ fn set_network_retry_count(count: u32) -> IpcResponse {
     }
 }
 
-fn set_image_click_action(action: String) -> IpcResponse {
-    match Settings::global().set_image_click_action(action) {
-        Ok(()) => IpcResponse::ok("updated"),
-        Err(e) => IpcResponse::err(e),
-    }
-}
-
 fn set_auto_deduplicate(enabled: bool) -> IpcResponse {
     match Settings::global().set_auto_deduplicate(enabled) {
         Ok(()) => IpcResponse::ok("updated"),
@@ -300,11 +289,6 @@ fn get_max_concurrent_tasks() -> IpcResponse {
 
 fn get_network_retry_count() -> IpcResponse {
     let v = Settings::global().get_network_retry_count();
-    IpcResponse::ok_with_data("ok", serde_json::json!(v))
-}
-
-fn get_image_click_action() -> IpcResponse {
-    let v = Settings::global().get_image_click_action();
     IpcResponse::ok_with_data("ok", serde_json::json!(v))
 }
 

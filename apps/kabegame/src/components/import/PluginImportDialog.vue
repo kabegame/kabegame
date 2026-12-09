@@ -1,149 +1,188 @@
 <template>
-  <!-- 桌面是工作台尺寸的大对话框（详情主体自己管内部滚动）；紧凑档铺满屏幕 -->
   <Dialog
-    v-model:open="open"
-    :title="pageTitle"
-    :width="isCompact ? '100vw' : 'min(1120px, 92vw)'"
-    :height="isCompact ? undefined : preview ? 'min(720px, 82vh)' : undefined"
+    v-model:open="dialogOpen"
+    :title="t('plugins.importList.title')"
+    :width="isCompact ? '100vw' : 600"
     :fullscreen="isCompact"
     :close-on-overlay="false"
-    :body-class="preview ? '!p-0 !overflow-hidden flex flex-col' : ''"
+    :close-on-esc="!store.installing"
+    :hide-close="store.installing"
+    body-class="!px-3 !py-2"
   >
-    <PluginDetailContent v-if="preview" :loading="false" :show-skeleton="false" :plugin="preview" :is-remote="true" />
-    <Alert v-else-if="errorMsg" tone="danger" :title="t('common.parseFailed')" :description="errorMsg" />
-    <div v-else class="flex h-[200px] items-center justify-center gap-2 text-[13px] text-kb-fg-muted">
-      <Spinner :size="16" />
-      {{ t("common.loading") }}
+    <!-- 从「导入源」打开时列表是空的：在这里选文件，或者直接把包拖进来 -->
+    <div v-if="rows.length === 0" class="flex flex-col items-center gap-3 py-8 text-center">
+      <p class="m-0 text-[13px] text-kb-fg-muted">{{ t("plugins.importList.pickHint") }}</p>
+      <Button @click="pickPluginPackages()">
+        <FolderOpen />
+        {{ t("plugins.importList.pickFiles") }}
+      </Button>
     </div>
+    <ul v-else class="m-0 flex list-none flex-col gap-0.5 p-0">
+      <li
+        v-for="{ entry, status } in rows"
+        :key="entry.path"
+        class="flex items-start gap-3 rounded-kb-md px-2 py-2 transition-colors duration-150 hover:bg-kb-hover"
+      >
+        <Checkbox
+          class="mt-2"
+          :model-value="entry.selected"
+          :disabled="!isPluginImportSelectable(entry) || store.installing"
+          @update:model-value="(value) => (entry.selected = value === true)"
+        />
+        <!-- 名称区域：点开只读预览；解析失败的没有可预览的内容 -->
+        <button
+          type="button"
+          class="group flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-kb-sm border-0 bg-transparent p-0 text-left [font:inherit] text-kb-fg outline-none focus-visible:ring-2 focus-visible:ring-kb-ring disabled:cursor-default"
+          :disabled="!entry.plugin"
+          :title="entry.plugin ? t('plugins.importList.viewDetail') : undefined"
+          @click="openPreview(entry)"
+        >
+          <span class="grid size-9 shrink-0 place-items-center overflow-hidden rounded-kb-sm bg-kb-fill">
+            <img
+              v-if="iconUrlOf(entry)"
+              :src="iconUrlOf(entry)"
+              alt=""
+              draggable="false"
+              class="size-full object-contain"
+            />
+            <Puzzle v-else class="size-5 text-kb-fg-muted" />
+          </span>
+          <span class="flex min-w-0 flex-1 flex-col gap-1">
+            <span
+              class="truncate text-[13.5px] font-500 leading-5"
+              :class="entry.plugin ? 'group-hover:underline' : ''"
+            >
+              {{ displayNameOf(entry) }}
+            </span>
+            <span v-if="entry.plugin" class="flex min-w-0 flex-wrap items-center gap-1.5">
+              <Tag size="sm" class="font-mono">{{ entry.plugin.id }}</Tag>
+              <Tag size="sm" class="font-mono">v{{ entry.plugin.version }}</Tag>
+              <span class="text-[12px] text-kb-fg-muted">{{ formatBytes(entry.plugin.sizeBytes) }}</span>
+            </span>
+            <span v-else class="break-all font-mono text-[12px] leading-[1.5] text-kb-fg-muted">{{ entry.path }}</span>
+            <span v-if="entry.error" class="break-all text-[12px] leading-[1.5] text-kb-danger">{{ entry.error }}</span>
+          </span>
+        </button>
+        <Tooltip v-if="status.tip" :content="status.tip">
+          <span class="mt-2 inline-flex">
+            <Tag size="sm" :tone="status.tone">{{ status.label }}</Tag>
+          </span>
+        </Tooltip>
+        <Tag v-else size="sm" class="mt-2" :tone="status.tone">{{ status.label }}</Tag>
+      </li>
+    </ul>
 
-    <!-- 详情组件不再自带标题栏/操作区（已下沉到页面 PageHeader），导入这条路径由本弹窗提供 -->
-    <template v-if="preview" #footer>
-      <div class="flex w-full items-center gap-2 border-t border-t-solid border-kb-line pt-3">
-        <Tag size="sm" class="font-mono">{{ preview.id }}</Tag>
-        <Tag size="sm" class="font-mono">v{{ preview.version }}</Tag>
-        <div class="flex-1" />
-        <Button @click="open = false">{{ t("common.cancel") }}</Button>
-        <Button variant="primary" :disabled="!!preview.minAppIncompatible" @click="doInstall">
-          {{ installButtonText }}
+    <template #footer>
+      <div v-if="rows.length > 0" class="mr-auto flex items-center gap-3">
+        <Button variant="outline" size="sm" :disabled="store.installing" @click="pickPluginPackages()">
+          <FolderOpen />
+          {{ t("plugins.importList.pickFiles") }}
         </Button>
+        <span class="text-[12.5px] text-kb-fg-muted">
+          {{ t("plugins.importList.selectedCount", { count: selectedCount, total: store.entries.length }) }}
+        </span>
       </div>
+      <Button :disabled="store.installing" @click="store.close()">{{ t("common.cancel") }}</Button>
+      <Button variant="primary" :disabled="selectedCount === 0 || store.installing" @click="store.installSelected()">
+        <Spinner v-if="store.installing" :size="14" />
+        {{ t("plugins.importList.importCount", { count: selectedCount }) }}
+      </Button>
     </template>
   </Dialog>
+
+  <!-- 后打开，层级在列表之上 -->
+  <PluginPreviewDialog v-model:open="previewOpen" :path="previewPath" />
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+/**
+ * .kgpg 导入弹窗：列出待导入的包，勾选后一次导入。状态在 `stores/pluginImport.ts`，
+ * 带包的入口都经 `request` 打开，「导入源」按钮经 `show` 空着打开、在这里选文件；全局唯一，挂在 `App.vue`。
+ * 点某一行的名称打开只读预览。
+ */
+import { computed, ref, watch } from "vue";
+import { FolderOpen, Puzzle } from "@lucide/vue";
 import { useI18n, usePluginManifestI18n } from "@kabegame/i18n";
-import { invoke } from "@/api/rpc";
-import { kameMessage } from "@/utils/kameMessage";
-import type { Plugin } from "@/stores/plugins";
-import { usePluginActionState } from "@/composables/usePluginActionState";
+import { APP_VERSION } from "@/env";
+import { pickPluginPackages } from "@/composables/pickPluginPackages";
+import { pluginActionStateOf } from "@/composables/usePluginActionState";
+import { isPluginImportSelectable, usePluginImportStore, type PluginImportEntry } from "@/stores/pluginImport";
+import { pluginIconToDataUrl, usePluginStore } from "@/stores/plugins";
 import { useUiStore } from "@/stores/ui";
-import PluginDetailContent from "@/components/plugin/PluginDetailContent.vue";
-import { Alert, Button, Dialog, Spinner, Tag } from "@/components/ui";
-import { messageBox } from "@/components/ui/messageBox";
+import { formatBytes } from "@/utils/formatBytes";
+import PluginPreviewDialog from "@/components/import/PluginPreviewDialog.vue";
+import { Button, Checkbox, Dialog, Spinner, Tag, Tooltip } from "@/components/ui";
 
-const props = defineProps<{
-  kgpgPath: string | null;
-}>();
-
-const emit = defineEmits<{
-  (e: "success"): void;
-}>();
-
-/** 开关（Dialog 自己接 Android 返回栈与层级） */
-const open = defineModel<boolean>("open", { default: false });
-
-const uiStore = useUiStore();
-const isCompact = computed(() => uiStore.isCompact);
-
-const loading = ref(false);
-const errorMsg = ref<string | null>(null);
-const preview = ref<Plugin | null>(null);
-
-// 与详情页头部共用同一套判据：决定按钮文案与确认弹窗/成功提示用「安装/更新/重新安装」哪一套
-const { actionState } = usePluginActionState(preview, true);
-const isUpdateFlow = computed(() => actionState.value === "update");
-const isReinstallFlow = computed(() => actionState.value === "reinstall");
-const installButtonText = computed(() => {
-  switch (actionState.value) {
-    case "update":
-      return t("plugins.update");
-    case "reinstall":
-      return t("plugins.reinstall");
-    default:
-      return t("plugins.installButton");
-  }
-});
-
-watch(
-  () => props.kgpgPath,
-  async (newPath) => {
-    if (newPath && open.value) {
-      await loadPreview(newPath);
-    }
-  },
-);
-
-watch(open, async (val) => {
-  if (val && props.kgpgPath) {
-    await loadPreview(props.kgpgPath);
-  } else if (!val) {
-    loading.value = false;
-    preview.value = null;
-    errorMsg.value = null;
-  }
-});
-
-const loadPreview = async (path: string) => {
-  loading.value = true;
-  errorMsg.value = null;
-  preview.value = null;
-  try {
-    preview.value = await invoke<Plugin>("preview_import_plugin", { zipPath: path });
-  } catch (e: any) {
-    errorMsg.value = typeof e === "string" ? e : String(e?.message || e);
-  } finally {
-    loading.value = false;
-  }
-};
+type Tone = "neutral" | "accent" | "success" | "warning" | "danger";
 
 const { t } = useI18n();
 const { pluginName } = usePluginManifestI18n();
-const pageTitle = computed(() => (preview.value ? pluginName(preview.value) : "") || t("common.importPlugin"));
+const store = usePluginImportStore();
+const pluginStore = usePluginStore();
+const uiStore = useUiStore();
+const isCompact = computed(() => uiStore.isCompact);
 
-const doInstall = async () => {
-  if (!props.kgpgPath || !preview.value) return;
+/** Dialog 的开关接到 store：关闭一律经 close()（清空列表、导入中不关） */
+const dialogOpen = computed({
+  get: () => store.open,
+  set: (value: boolean) => {
+    if (!value) store.close();
+  },
+});
 
-  const confirmTitle = isReinstallFlow.value
-    ? t("plugins.confirmReinstall")
-    : isUpdateFlow.value
-      ? t("plugins.confirmUpdate")
-      : t("plugins.confirmInstall");
-  const successMsg = isReinstallFlow.value
-    ? t("plugins.reinstallSuccess")
-    : isUpdateFlow.value
-      ? t("plugins.updateSuccess")
-      : t("common.importSuccess");
+const rows = computed(() => store.entries.map((entry) => ({ entry, status: statusOf(entry) })));
 
-  try {
-    await messageBox.confirm(t("plugins.installLocalConfirm", { name: pluginName(preview.value) }), confirmTitle, {
-      type: "warning",
-      confirmButtonText: t("plugins.installButton"),
-      cancelButtonText: t("common.cancel"),
-    });
-  } catch {
-    return;
+const selectedCount = computed(
+  () => store.entries.filter((entry) => entry.selected && isPluginImportSelectable(entry)).length,
+);
+
+const previewOpen = ref(false);
+const previewPath = ref<string | null>(null);
+
+function openPreview(entry: PluginImportEntry) {
+  if (!entry.plugin) return;
+  previewPath.value = entry.path;
+  previewOpen.value = true;
+}
+
+// 列表关掉时预览一起关
+watch(
+  () => store.open,
+  (isOpen) => {
+    if (!isOpen) previewOpen.value = false;
+  },
+);
+
+const iconUrlOf = (entry: PluginImportEntry) => pluginIconToDataUrl(entry.plugin?.iconPngBase64);
+
+/** 解析失败时没有名字，退到文件名 */
+function displayNameOf(entry: PluginImportEntry): string {
+  if (entry.plugin) return pluginName(entry.plugin) || entry.plugin.id;
+  return entry.path.split(/[\\/]/).pop() || entry.path;
+}
+
+function statusOf(entry: PluginImportEntry): { label: string; tone: Tone; tip?: string } {
+  const plugin = entry.plugin;
+  if (!plugin) return { label: t("plugins.importList.statusParseFailed"), tone: "danger" };
+  if (plugin.minAppIncompatible) {
+    return {
+      label: t("plugins.importList.statusIncompatible"),
+      tone: "danger",
+      tip: t("plugins.detail.appVersionBad", { app: APP_VERSION ?? "?", min: plugin.minAppVersion ?? "?" }),
+    };
   }
-
-  try {
-    await invoke("import_plugin_from_zip", { zipPath: props.kgpgPath });
-    kameMessage.success(successMsg);
-    // plugin-added / plugin-changed 事件自动更新插件 store
-    emit("success");
-    open.value = false;
-  } catch (e: any) {
-    kameMessage.error(typeof e === "string" ? e : String(e?.message || e));
+  if (entry.error) return { label: t("plugins.importList.statusImportFailed"), tone: "danger" };
+  const installed = pluginStore.plugins.find((p) => p.id === plugin.id) ?? null;
+  switch (pluginActionStateOf(installed, plugin)) {
+    case "update":
+      return {
+        label: t("plugins.importList.statusUpdate", { from: installed?.version ?? "?", to: plugin.version }),
+        tone: "accent",
+      };
+    case "reinstall":
+      return { label: t("plugins.importList.statusReinstall"), tone: "neutral" };
+    default:
+      return { label: t("plugins.importList.statusInstall"), tone: "success" };
   }
-};
+}
 </script>

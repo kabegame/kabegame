@@ -7,12 +7,12 @@
     cancellable
     @cancel="hiddenCleanupService.cancel()"
   >
-    <span class="shrink-0">
+    <span>
       {{ store.progress.processed.toLocaleString() }} / {{ store.progress.total.toLocaleString() }}
     </span>
-    <span class="ml-auto min-w-0 truncate">
+    <template #detail>
       {{ t("gallery.hiddenCleanupDetail", { removed: store.progress.removed }) }}
-    </span>
+    </template>
   </BusyTaskCard>
 </template>
 

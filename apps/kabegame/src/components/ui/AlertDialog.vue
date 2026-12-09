@@ -4,13 +4,13 @@
     <AlertDialogPortal>
       <AlertDialogOverlay
         data-kb-motion
-        class="fixed inset-0 bg-[var(--kb-overlay)] data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
+        class="fixed inset-app bg-[var(--kb-overlay)] data-[state=open]:animate-[kb-fade-in_160ms_ease-out] data-[state=closed]:animate-[kb-fade-out_120ms_ease-in]"
         :style="{ zIndex }"
       />
       <AlertDialogContent
         data-kb-trap
         data-kb-motion
-        class="fixed inset-0 m-auto box-border flex h-fit w-[calc(100vw-32px)] max-w-[420px] flex-col gap-1 rounded-kb-lg bg-kb-surface-raised px-5 pb-4 pt-4.5 text-kb-fg shadow-kb-lg outline-none data-[state=open]:animate-[kb-pop-in_180ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_120ms_ease-in]"
+        class="fixed inset-app m-auto box-border flex h-fit w-[calc(100vw-32px)] max-w-[420px] flex-col gap-1 rounded-kb-lg bg-kb-surface-raised px-5 pb-4 pt-4.5 text-kb-fg shadow-kb-lg outline-none data-[state=open]:animate-[kb-pop-in_180ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_120ms_ease-in]"
         :style="{ zIndex }"
         @focus-outside="keepOpenOnToast"
         @interact-outside="keepOpenOnToast"

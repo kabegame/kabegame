@@ -85,7 +85,7 @@ kabegame-cli plugin run <plugin> [选项]
 | ---------------- | ---- | ------------------------------------------------------------------------------------------------ |
 | `<plugin>`       | 是   | 两种形态：**已安装**插件的 id，未安装会列出当前可用的 id；或一个 **`.kgpg` 文件路径**（按扩展名识别），临时运行、不安装。若路径里的包 id 恰好也已安装，**以路径里的包为准**。 |
 | `--id PLUGIN_ID` | 否   | 仅路径模式：指定本次运行用的插件 id（见下方「插件 id 怎么定」）。配已安装 id 使用会直接报错。 |
-| `--var KEY=VALUE`| 否   | 覆盖单个 `kbConfig` 项，可重复。值按该 key 在 `kbConfig` 里声明的类型自动转换（int/float/boolean 等），所以 `--var page=3` 会变成数字 `3`。未知 key 会直接报错并列出可用项。 |
+| `--var KEY=VALUE`| 否   | 覆盖单个 `kbConfig` 项，可重复。值按该 key 在 `kbConfig` 里声明的类型自动转换，所以 `--var page=3` 会变成数字 `3`；各类型的写法见下方「[按类型传 `--var`](#按类型传---var)」。未知 key 会直接报错并列出可用项。 |
 | `--output-dir`   | 否   | 图片输出目录。优先级高于插件默认配置里保存的 `outputDir`。                                          |
 | `--album-id`     | 否   | 目标画册 id。                                                                                     |
 | `--max-downloads N` | 否 | 本任务最大并发下载数，必须为正整数；超过全局上限时仍按全局值生效。不传则跟随全局设置。              |
@@ -100,9 +100,42 @@ kabegame-cli plugin run <plugin> [选项]
 2. 用户在应用里保存的插件默认配置（`plugins-directory/default-configs/<id>.json` 的 `userConfig`；同一文件里的 `httpHeaders` / `outputDir` 也会被采用）
 3. 本次命令行的 `--var`
 
-`--var key=` 会显式清空字段并提交 `null`，不会回落到用户默认或插件 `default`。checkbox 用逗号分隔已勾选项，例如 `--var wallpaper_type=desktop,mobile`；CLI 会补齐为包含全部 variable 的 boolean 对象，空值仍是 `null`。options 必须严格匹配声明的 `variable` 或显示名，未知值直接报错；只有清单中确实声明了 `variable: ""` 时，空字符串才是合法选项。
-
 隐藏字段不会出现在最终 JSON 中。可见的 `required: true` 字段若为 `null`，`--print-config` 与正式运行都会在创建任务前报错。
+
+#### 按类型传 `--var`
+
+`--var` 的值就是变量的[文本形式](/reference/plugin-schema/#文本形式)：一个 `--var` 传一个变量，`=` 左边是 `kbConfig` 的 `key`，第一个 `=` 之后的全部内容是值（值里可以再有 `=`）。
+
+| type | 命令行写法 | 最终配置里的值 |
+|---|---|---|
+| `int` | `--var page=3` | `3` |
+| `float` | `--var min_score=0.5` | `0.5` |
+| `string` | `--var tag=miku`<br/>`--var 'tag=hatsune miku'` | `"miku"`<br/>`"hatsune miku"` |
+| `boolean` | `--var include_hidden=true` | `true` |
+| `date` | `--var ranking_date=2026-12-06` | `"2026-12-06"` |
+| `options` | `--var quality=high`<br/>`--var quality=高清` | `"high"` |
+| `list` | `--var tags=miku,rin,len` | `["miku", "rin", "len"]` |
+| `checkbox` | `--var wallpaper_type=desktop` | `{ "desktop": true, "mobile": false }` |
+| 路径类 | `--var path=/home/me/图片`<br/>`--var 'path=C:\Users\me\Pictures'` | 路径字符串（脚本收到的是只读虚拟路径） |
+| 任意类型 | `--var tag=` | `null`（清空） |
+
+- **清空**：`--var key=` 显式清空字段并提交 `null`，不会回落到用户默认或插件 `default`。`boolean` 不能清空，要写 `true` 或 `false`。`options` 只有在清单里声明了 `variable: ""` 时，空值才是那个选项。
+- **`boolean`**：真写 `true` / `1` / `yes` / `y` / `on`，假写 `false` / `0` / `no` / `n` / `off`，不分大小写。只写 `--var include_hidden` 不算「打开」，见下面最后一条。
+- **`options`**：写声明的 `variable`，也认任一语言的显示名；不是声明过的选项、或该选项当前被 `when` 隐藏时报错。
+- **`list` / `checkbox`**：用英文逗号分隔，项的首尾空白会被去掉，项里不能含逗号。`checkbox` 只写要勾选的 `variable`（不认显示名），CLI 补齐成包含全部 `variable` 的 boolean 对象。
+- **路径类**：必须是已存在的绝对路径，相对路径会被拒绝（app 模式下读这个路径的是主程序，不是你敲命令的那个目录）。
+- **引号是给 shell 看的**：值里有空格、`&`、`*`、`?`、`#`、`!`、`$`、反斜杠这类字符时，把整个 `key=value` 用单引号包起来（PowerShell 同样用单引号，`cmd.exe` 用双引号）。引号由 shell 去掉，值本身不要再加引号：`--var 'tag="miku"'` 会把两个双引号也当成内容。
+- **顺序与重复**：同一个 key 传多次时取最后一次。不带 `=` 的值按 `kbConfig` 的声明顺序依次赋给各变量；写脚本或文档时请始终带上 `key=`。
+
+```bash
+# 一次传多种类型，先用 --print-config 看转换结果
+kabegame-cli plugin run my-plugin --print-config \
+  --var page=3 \
+  --var 'tag=hatsune miku' \
+  --var include_hidden=false \
+  --var tags=miku,rin \
+  --var wallpaper_type=desktop,mobile
+```
 
 **插件 id 怎么定**：`--id` → 包内 `package.json` 的 `name` → `.kgpg` 文件名 stem，取第一个非空的。三者都要过 id 合法性校验（ASCII 字母/数字/`_`/`-`，≤ 64 字节），且不能撞内建插件 id；报错里会写明这个 id 是从哪儿来的。
 

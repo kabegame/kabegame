@@ -4,12 +4,13 @@
   "video": "影片",
   "image": "圖片",
   "dropSupportedTypes": "支援拖入資料夾、插件(.kgpg)、圖片或影片",
-  "importPluginFailed": "匯入插件失敗",
-  "addedLocalImport": "已新增本機匯入任務",
   "importedPluginsCount": "已匯入 {count} 個源插件",
   "nothingToImport": "沒有可匯入的內容",
   "fileDropFailed": "處理檔案拖入失敗",
   "dropUnsupportedHere": "此處不支援拖入這些檔案",
+  "dropIgnoredPlugins": "已忽略夾在其中的 {count} 個源插件包，插件包請單獨拖入",
+  "skippedImportedPlugins": "已略過 {count} 個已匯入的源插件包",
+  "allPluginsImported": "這些源插件包都已匯入",
   "dropZone": {
     "galleryMedia": "匯入 {count} 個檔案到畫廊",
     "galleryFolders": "將 {count} 個資料夾中的媒體匯入畫廊",
@@ -18,7 +19,9 @@
     "albumFolders": "將 {count} 個資料夾中的媒體匯入「{album}」",
     "albumMixed": "將 {count} 個檔案和 {folders} 個資料夾匯入「{album}」",
     "plugins": "安裝 {count} 個源插件包",
-    "setPath": "設為「{name}」"
+    "appendPaths": "新增 {count} 項到匯入清單",
+    "setPath": "設為「{name}」",
+    "confirmHint": "放開後在對話框中確認"
   },
   "pathPickFile": "點擊選擇檔案",
   "pathPickFolder": "點擊選擇資料夾",

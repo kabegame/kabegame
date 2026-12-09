@@ -1,5 +1,7 @@
 <template>
-  <TooltipProvider :delay-duration="delay" :disabled="!content">
+  <!-- ignore-non-keyboard-focus：只有键盘带来的聚焦（:focus-visible）才弹。弹层 / 对话框关闭时会把焦点还给触发元素，
+       Reka 默认一收到 focus 就立即打开，鼠标选完过滤项、chip 没被悬停也会冒出提示。 -->
+  <TooltipProvider :delay-duration="delay" :disabled="!content" ignore-non-keyboard-focus>
     <TooltipRoot v-model:open="open">
       <TooltipTrigger as-child>
         <slot />
@@ -8,7 +10,7 @@
         <TooltipContent
           :side="side"
           :side-offset="6"
-          :collision-padding="8"
+          :collision-padding="popperCollisionPadding"
           :style="{ zIndex }"
           :class="multiline ? 'whitespace-pre-line' : ''"
           class="max-w-[280px] rounded-kb-sm bg-kb-fg px-2 py-1 text-[12px] leading-4 text-white shadow-kb-sm select-none origin-[var(--reka-popper-transform-origin)] data-[state=delayed-open]:animate-[kb-pop-in_120ms_var(--kb-ease-out)] data-[state=closed]:animate-[kb-pop-out_80ms_ease-in]"
@@ -27,6 +29,7 @@
  */
 import { ref } from "vue";
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { useLayerZIndex } from "./layer";
 
 withDefaults(

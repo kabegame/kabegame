@@ -31,6 +31,9 @@ pub mod web_server;
 pub mod window;
 #[cfg(feature = "wpe")]
 pub mod wpe;
+/// 开发期的 WPE 对照工具（debug 构建才有）
+#[cfg(all(debug_assertions, feature = "wpe"))]
+pub mod wpe_dev;
 #[cfg(feature = "wpe")]
 pub mod wpe_scene;
 #[cfg(feature = "wpe")]
@@ -66,6 +69,8 @@ pub use web_server::*;
 pub use window::*;
 #[cfg(feature = "wpe")]
 pub use wpe::*;
+#[cfg(all(debug_assertions, feature = "wpe"))]
+pub use wpe_dev::*;
 #[cfg(feature = "wpe")]
 pub use wpe_scene::*;
 #[cfg(feature = "wpe")]

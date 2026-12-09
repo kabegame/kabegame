@@ -46,6 +46,14 @@ tray:
   showWindow: 显示窗口
   hideWindow: 隐藏窗口
   nextWallpaper: 下一张壁纸
+  wallpaperEnabled: 打开壁纸
+  wallpaperMode: 壁纸模式
+  displayMode: 显示器模式
+  wallpaperStyle: 显示方式
+  wallpaperTransition: 过渡效果
+  wallpaperRotation: 壁纸轮播
+  wallpaperPaused: 暂停壁纸
+  wallpaperMuted: 壁纸静音
   quit: 退出
 
 notifications:

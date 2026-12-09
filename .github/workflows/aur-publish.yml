@@ -20,6 +20,26 @@ on:
         required: false
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v4.7.0; leave empty for latest)"
+        required: false
+        type: string
+        default: ""
+      pkgrel:
+        description: "AUR pkgrel"
+        required: false
+        type: string
+        default: "1"
+      dry_run:
+        description: "Validate and show diff without pushing to AUR"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      AUR_SSH_PRIVATE_KEY:
+        required: false
 
 concurrency:
   group: aur-publish
@@ -31,7 +51,7 @@ permissions:
 jobs:
   publish:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name != 'release' ||
       (github.event.release.prerelease == false && github.event.release.draft == false)
     runs-on: ubuntu-latest
     container: archlinux:base-devel
@@ -50,18 +70,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-          INPUT_PKGREL: ${{ github.event.inputs.pkgrel }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PKGREL: ${{ inputs.pkgrel }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
 
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            TAG="${INPUT_TAG}"
-            PKGREL="${INPUT_PKGREL:-1}"
-          else
+          if [[ "${EVENT_NAME}" == "release" ]]; then
             TAG="${RELEASE_TAG}"
             PKGREL="1"
+          else
+            TAG="${INPUT_TAG}"
+            PKGREL="${INPUT_PKGREL:-1}"
           fi
 
           if [[ -z "${TAG}" ]]; then
@@ -135,25 +155,22 @@ jobs:
             exit 1
           fi
 
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+          # GitHub Actions container jobs set HOME=/github/home while OpenSSH
+          # resolves ~/.ssh from /etc/passwd (/root). Avoid ~ entirely by
+          # passing explicit paths via GIT_SSH_COMMAND.
+          SSH_DIR="${RUNNER_TEMP:-/tmp}/aur-ssh"
+          mkdir -p "${SSH_DIR}"
+          chmod 700 "${SSH_DIR}"
 
-          printf '%s\n' "${AUR_SSH_PRIVATE_KEY}" > ~/.ssh/aur
-          chmod 600 ~/.ssh/aur
+          printf '%s\n' "${AUR_SSH_PRIVATE_KEY}" > "${SSH_DIR}/aur"
+          chmod 600 "${SSH_DIR}/aur"
 
-          cat > ~/.ssh/known_hosts <<'EOF'
+          cat > "${SSH_DIR}/known_hosts" <<'EOF'
           aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN
           EOF
-          chmod 644 ~/.ssh/known_hosts
+          chmod 644 "${SSH_DIR}/known_hosts"
 
-          cat > ~/.ssh/config <<'EOF'
-          Host aur.archlinux.org
-              User aur
-              IdentityFile ~/.ssh/aur
-              IdentitiesOnly yes
-              StrictHostKeyChecking yes
-          EOF
-          chmod 600 ~/.ssh/config
+          printf "GIT_SSH_COMMAND=ssh -i '%s/aur' -o 'UserKnownHostsFile=%s/known_hosts' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes\n" "${SSH_DIR}" "${SSH_DIR}" >> "${GITHUB_ENV}"
 
       - name: Update PKGBUILD, lint, and generate .SRCINFO
         env:
@@ -177,8 +194,8 @@ jobs:
           git config --global --add safe.directory "${AUR_DIR}"
           git -C "${AUR_DIR}" checkout -B master
 
-          cp packaging/aur/kabegame-bin/PKGBUILD "${AUR_DIR}/PKGBUILD"
-          cp packaging/aur/kabegame-bin/kabegame-bin.install "${AUR_DIR}/kabegame-bin.install"
+          cp src-tauri/kabegame/packaging/linux/aur/kabegame-bin/PKGBUILD "${AUR_DIR}/PKGBUILD"
+          cp src-tauri/kabegame/packaging/linux/aur/kabegame-bin/kabegame-bin.install "${AUR_DIR}/kabegame-bin.install"
 
           sed -i \
             -e "s/^pkgver=.*/pkgver=${PKGVER}/" \

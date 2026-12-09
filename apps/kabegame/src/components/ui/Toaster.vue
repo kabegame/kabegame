@@ -21,7 +21,7 @@
     </ToastRoot>
     <ToastViewport
       data-kb-toast
-      class="fixed left-1/2 top-[calc(12px+env(safe-area-inset-top))] m-0 box-border flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 list-none flex-col items-center gap-2 p-0 outline-none"
+      class="fixed left-1/2 top-[calc(12px_+_env(safe-area-inset-top)_+_var(--kb-titlebar-h,0px))] m-0 box-border flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 list-none flex-col items-center gap-2 p-0 outline-none"
       :style="{ zIndex: toastZIndex }"
     />
   </ToastProvider>

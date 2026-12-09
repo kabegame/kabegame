@@ -12,17 +12,17 @@ import "@/styles/tokens.css";
 import WallpaperWindow from "@/views/WallpaperWindow.vue";
 import { invoke } from "@/api/rpc";
 import { IS_LINUX } from "@/env";
-import { startWindowPointerFeed } from "@/components/wallpaper/framePointer";
+import { startWindowViewportFeed } from "@/components/wallpaper/framePointer";
 
 const app = createApp(WallpaperWindow);
 app.use(createPinia());
 app.use(i18n);
 app.mount("#app");
 
-// Linux 读不到全局光标。GNOME 下壁纸窗口是普通窗口、鼠标直接进来：页面把收到的鼠标交给应用，桌面上的网页 / 场景壁纸经它注入
-// （同主窗口）。Plasma 下壁纸窗口是离屏的，收不到真实鼠标，这里不会发出任何东西。
+// Linux（GNOME）：桌面上的鼠标由 Kabegame 的 Shell 扩展发给应用（桌面图标的窗口叠在壁纸窗口上面，鼠标进不来），坐标是壁纸窗口
+// 框架里的归一化坐标。页面只把视口宽高报上去，应用据此换成页面坐标再注入网页 / 场景壁纸。Plasma 下壁纸窗口是离屏的，报上去的不用。
 if (IS_LINUX) {
-  startWindowPointerFeed((pointer) => {
+  startWindowViewportFeed((pointer) => {
     void invoke("push_window_pointer", { ...pointer }).catch(() => {});
   });
 }

@@ -69,15 +69,11 @@ const handleChange = async (mode: string) => {
     }
     if (!ready) return;
     try {
-      await messageBox.confirm(
-        pluginModeConfirmMessage(ready.gnome),
-        t("settings.wallpaperModeConfirmTitle"),
-        {
-          confirmButtonText: t("settings.wallpaperModeConfirmOk"),
-          cancelButtonText: t("common.cancel"),
-          type: "warning",
-        },
-      );
+      await messageBox.confirm(pluginModeConfirmMessage(ready.gnome), t("settings.wallpaperModeConfirmTitle"), {
+        confirmButtonText: t("settings.wallpaperModeConfirmOk"),
+        cancelButtonText: t("common.cancel"),
+        type: "warning",
+      });
     } catch {
       return;
     }

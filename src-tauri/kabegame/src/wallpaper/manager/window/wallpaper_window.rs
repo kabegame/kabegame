@@ -150,8 +150,8 @@ impl<R: Runtime> WallpaperWindow<R> {
                 );
             }
         }
-        // 外部光标来源：Plasma 插件经输入 socket 把桌面上的鼠标发回来（`pointer_socket`），GNOME 下页面自己收到鼠标、经
-        // `push_window_pointer` 交给应用；iframe 照 Windows / macOS 登记 frame 注入
+        // 外部光标来源：Plasma 插件、GNOME 下 Kabegame 的 Shell 扩展经输入 socket 把桌面上的鼠标发回来（`pointer_socket`）；
+        // iframe 照 Windows / macOS 登记 frame 注入
         #[cfg(target_os = "linux")]
         {
             tauri_plugin_cursor::register_external_pointer(self.window.label());

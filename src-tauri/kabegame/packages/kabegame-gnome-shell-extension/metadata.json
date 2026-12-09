@@ -1,0 +1,8 @@
+{
+  "uuid": "kabegame@kabegame.app",
+  "name": "Kabegame",
+  "description": "Puts Kabegame's wallpaper windows on the desktop (installed by Kabegame).",
+  "version": 2,
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://github.com/kabegame/kabegame"
+}

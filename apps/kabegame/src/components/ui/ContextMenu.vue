@@ -5,7 +5,7 @@
     </ContextMenuTrigger>
     <ContextMenuPortal>
       <ContextMenuContent
-        :collision-padding="8"
+        :collision-padding="popperCollisionPadding"
         class="kb-menu-panel"
         :style="{ zIndex }"
         @focus-outside="keepOpenOnToast"
@@ -31,6 +31,7 @@
  * `contextmenu` MouseEvent 即可。
  */
 import { ContextMenuContent, ContextMenuPortal, ContextMenuRoot, ContextMenuTrigger } from "reka-ui";
+import { popperCollisionPadding } from "./popper";
 import { useModalBack } from "@/composables/useModalBack";
 import { useLayerZIndex, keepOpenOnToast } from "./layer";
 

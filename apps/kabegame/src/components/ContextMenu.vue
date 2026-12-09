@@ -6,7 +6,7 @@
         side="bottom"
         align="start"
         :side-offset="2"
-        :collision-padding="8"
+        :collision-padding="popperCollisionPadding"
         class="context-menu kb-menu-panel"
         :style="{ zIndex: layerZIndex }"
         @focus-outside="keepOpenOnToast"
@@ -72,6 +72,7 @@
  */
 import { computed, markRaw, toRaw, type Component } from "vue";
 import { DropdownMenuContent, DropdownMenuPortal, DropdownMenuRoot } from "reka-ui";
+import { popperCollisionPadding } from "@/components/ui/popper";
 import { MenuItem as KbMenuItem, MenuSeparator, MenuSub } from "@/components/ui";
 import { useLayerZIndex, keepOpenOnToast } from "@/components/ui/layer";
 

@@ -664,7 +664,8 @@ onMounted(async () => {
 /* 外层容器：无记录时整体可滚动；有记录时不滚动，由内部列表独立滚动 */
 .surf-scroll-container {
   flex: 1;
-  padding: 20px;
+  /* 顶部与两侧不留白：页头贴边；正文（.surf-content）自己居中、不靠这里的留白 */
+  padding: 0 0 20px;
   display: flex;
   flex-direction: column;
   min-height: 0;

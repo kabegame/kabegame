@@ -79,12 +79,17 @@ impl Dispatch<wl_callback::WlCallback, ()> for Probe {
 
 /// 当前会话是否可用通用 `wlr-layer-shell` 后端。
 ///
-/// Plasma 6 与 GNOME 已有各自专用后端；其余桌面在 Wayland 会话下探测是否暴露
-/// `zwlr_layer_shell_v1`、`wl_compositor` 与 `wl_shm`。结果进程内缓存。
+/// KDE Plasma（任何版本、有没有内置插件）与 GNOME 会话一律不用，走各自的原生 / 插件后端：
+/// Mutter 没有这个协议；KWin 有，但背景层表面会盖在 plasmashell 的桌面上面、挡住桌面图标
+/// （2026-11-29 在 Plasma 6 Wayland 上以 `KDE_SESSION_VERSION=5` 实测）。其余桌面在 Wayland
+/// 会话下探测是否暴露 `zwlr_layer_shell_v1`、`wl_compositor` 与 `wl_shm`。结果进程内缓存。
 pub fn available() -> bool {
     static AVAILABLE: OnceLock<bool> = OnceLock::new();
     *AVAILABLE.get_or_init(|| {
-        if super::plasma::install::available() || super::gnome::available() {
+        if matches!(
+            crate::linux_desktop::linux_desktop(),
+            crate::linux_desktop::LinuxDesktop::Plasma | crate::linux_desktop::LinuxDesktop::Gnome
+        ) {
             return false;
         }
         if std::env::var_os("WAYLAND_DISPLAY").is_none_or(|v| v.is_empty()) {

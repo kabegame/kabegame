@@ -4,12 +4,13 @@
   "video": "동영상",
   "image": "이미지",
   "dropSupportedTypes": "폴더, 플러그인(.kgpg), 이미지 또는 동영상 지원",
-  "importPluginFailed": "플러그인 가져오기 실패",
-  "addedLocalImport": "로컬 가져오기 작업 추가됨",
   "importedPluginsCount": "{count}개 플러그인 가져옴",
   "nothingToImport": "가져올 항목 없음",
   "fileDropFailed": "파일 드롭 처리 실패",
   "dropUnsupportedHere": "여기에는 이 파일을 드롭할 수 없습니다",
+  "dropIgnoredPlugins": "함께 드롭된 플러그인 패키지 {count}개는 무시했습니다. 플러그인 패키지는 따로 드롭하세요",
+  "skippedImportedPlugins": "이미 가져온 플러그인 패키지 {count}개를 건너뛰었습니다",
+  "allPluginsImported": "이 플러그인 패키지들은 모두 이미 가져왔습니다",
   "dropZone": {
     "galleryMedia": "{count}개 파일을 갤러리에 가져오기",
     "galleryFolders": "{count}개 폴더의 미디어를 갤러리로 가져오기",
@@ -18,7 +19,9 @@
     "albumFolders": "{count}개 폴더의 미디어를 \"{album}\"으로 가져오기",
     "albumMixed": "{count}개 파일과 {folders}개 폴더를 \"{album}\"으로 가져오기",
     "plugins": "{count}개 플러그인 패키지 설치",
-    "setPath": "\"{name}\"로 설정"
+    "appendPaths": "가져오기 목록에 {count}개 항목 추가",
+    "setPath": "\"{name}\"로 설정",
+    "confirmHint": "놓은 뒤 대화 상자에서 확인합니다"
   },
   "pathPickFile": "파일 선택",
   "pathPickFolder": "폴더 선택",
