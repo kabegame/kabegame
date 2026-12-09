@@ -509,6 +509,19 @@ jobs:
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: deno task build:ffmpeg
 
+      # Windows 的 FFmpeg 是 DLL（Unix 那边是静态库、直接链进 exe），而裸跑的 kabegame-cli.exe
+      # 在 target/release、DLL 在 bin/…/install/bin，既不同目录也不在 PATH，启动即
+      # 0xC0000135 STATUS_DLL_NOT_FOUND（deno 报退出码 -1073741515）。后面 pathql:generate 与
+      # 打包 .kgpg 都要跑 cli，所以把 DLL 目录加进 PATH。
+      # 开发机上看不出来：那儿的 PATH 往往有装过的 Kabegame 安装目录，里面正好有这几个 DLL。
+      # 顺带确认缓存命中时 DLL 也确实在。
+      - name: Add FFmpeg DLLs to PATH
+        run: |
+          dir="$PWD/bin/windows/x86_64/FFmpeg-build/install/bin"
+          test -d "$dir"
+          ls "$dir"/*.dll | xargs -n1 basename
+          cygpath -w "$dir" >> "$GITHUB_PATH"
+
       # 以下真正编 Rust / C++ 的几步必须用 pwsh，不能用本 job 默认的 bash：Actions 的
       # `shell: bash` 是 Git Bash，它把自己的 /usr/bin 顶到 PATH 最前，那里有个 coreutils 的
       # link.exe（建硬链接用的）盖住了 msvc-dev-cmd 设好的 MSVC 链接器——rustc 调 `link.exe` 时
