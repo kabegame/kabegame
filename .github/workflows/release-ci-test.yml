@@ -1,0 +1,25 @@
+name: Release (CI test)
+
+# 测试期的构建验证：只认 `v<版本>-ci-test.<序号>` 标签（如 v4.7.1-ci-test.1，同一版本可以反复打），
+# 构建后把三个平台的安装包挂成 workflow artifact，**不建 GitHub Release**。
+#
+# 为什么测试包不能发成主仓库的 pre-release：4.7.0 及更早的应用内更新不跳过预发布，还把 `-` 后缀
+# 丢掉（v4.7.1-ci-test.1 当成 4.7.1），发了就会提示用户升级到测试包。跳过 prerelease 是 4.7.1
+# 起才有的，见 cocs/updater/AUTO_UPDATE_FLOW.md。
+#
+# 正式发布走 release.yml（同一套构建，另加发布、changelog 归档与合并 main）。
+on:
+  push:
+    tags:
+      - "v*.*.*-ci-test.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ci-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml

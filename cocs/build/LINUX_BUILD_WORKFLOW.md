@@ -147,7 +147,7 @@ objdump -T root/usr/bin/kabegame | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail
 objdump -T root/usr/bin/kabegame | grep -c __isoc23
 ```
 
-## GitHub Actions（`release.yml` 的 `linux` job）
+## GitHub Actions（`build.yml` 的 `linux` job）
 
 CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04（`ubuntu-22.04`），守卫直接放行，不用挂载：
 

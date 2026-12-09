@@ -1,5 +1,23 @@
 # v4.7.1 regression
 
+## 发布流水线的正式发布一半
+
+2026-12-09。`.github/workflows/release.yml` 原来只有测试构建，改名成 `release-ci-test.yml` 保留原行为；三个平台的构建抽成 reusable
+workflow `build.yml`（`on: workflow_call`，两个入口共用，免得各存一份 500 行的 job 定义）；新的 `release.yml` 由不带后缀的 `v<版本>`
+标签触发，构建完跑 `publish` job 做三件事：建 Release（body 取 `versions/latest/changelog.md` 全文）→ changelog 归档（单独一个提交）
+→ `--no-ff` 合进 `main`。Release 不能是 draft 或 prerelease：应用内更新会跳过那两种（[AUTO_UPDATE_FLOW.md](../../cocs/updater/AUTO_UPDATE_FLOW.md)）。
+归档与合并排在建 Release 之后，前面任一步失败都不动 `main`。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | RP1 三个 workflow 的接线 | 本机 | 用 `@std/yaml` 解析四个 workflow，看触发条件与 job | `build.yml` 是 `workflow_call`、三个 job 步数不变；两个入口都 `uses: ./.github/workflows/build.yml`；`release.yml` 的 tag filter 带 `!v*-ci-test.*` | 2026-12-09 Claude：macos 19 步 / linux 22 步 / windows 22 步，与拆分前逐项一致；`publish` 9 步、`needs: build`、`permissions: contents: write` |
+| [x] | RP2 归档步骤的 shell 渲染 | 本机 | 把 `Archive the changelog` 的 `run` 从 YAML 解析出来逐行看缩进 | heredoc 的 `EOF` 与多行 commit message 的续行都在行首 | 2026-12-09 Claude：YAML 块标量剥掉公共缩进后正确；写错的话 `EOF` 带缩进会让 heredoc 永不结束 |
+| [ ] | RP3 正式发布全流程 | GitHub Actions | 打 `v4.7.1` 标签 | Release 建出来（非 draft 非 prerelease、三平台包都在）；`versions/v4.7.1` 归档提交进版本分支；版本分支合进 `main` | **没跑过**。第一次跑就是真发版，没有演练的机会——下面几条是它可能踩的地方 |
+| [ ] | RP4 测试标签不触发正式发布 | GitHub Actions | 打 `v4.7.1-ci-test.<n>` | 只有 `release-ci-test.yml` 跑，`release.yml` 不跑 | `v*.*.*` 这条 glob 本身会匹配 `v4.7.1-ci-test.1`（`*` 吃 `-`），靠 `!v*-ci-test.*` 排掉 |
+| [ ] | RP5 归档的幂等与前置 | GitHub Actions | 对已经归档过的版本重打标签 | `versions/v<版本>` 已存在就直接失败，不覆盖 | 前置检查还查了 changelog 标题含该版本号、标签在版本分支上、标签与 `Cargo.toml` 一致 |
+| [ ] | RP6 合并 main 遇冲突 | GitHub Actions | `main` 上有与版本分支冲突的提交时发布 | `git merge --abort` 后报错退出，`main` 不动 | Release 与归档此时已经完成，需要人工合并——这是有意的顺序（宁可留个未合并的 main，也不要半个 Release） |
+| [ ] | RP7 AUR 自动接力 | GitHub Actions | 发布后看 `aur-publish.yml` | 它被 `release: published` 触发并跑通 | 没在这次改动里碰它，但发布方式变了（以前没有自动建 Release 这一步） |
+
 ## 发布流水线的 Windows job
 
 2026-12-09。`.github/workflows/release.yml` 加第三个 job（`windows-2025`）。与另两个的差别集中在三处：一是 checkout 之前必须
