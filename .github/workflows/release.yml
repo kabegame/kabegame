@@ -12,7 +12,7 @@ name: Release
 # 与平台 token（win `…x64-setup.exe` / mac `…aarch64.dmg` / linux `…amd64.deb`），
 # release-plugin.ts 产出的名字已经满足，所以这里原样挂上去即可。
 #
-# 建完 Release 会触发 aur-publish.yml（它监听 release: published），不需要在这里调。
+# 用 GITHUB_TOKEN 建的 Release 不会触发其他 workflow 的 release: published，所以在 publish 之后显式通过 workflow_call 调 aur-publish.yml。
 on:
   push:
     tags:
@@ -38,6 +38,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.ctx.outputs.tag }}
+      release_created: ${{ steps.release.outputs.created }}
     env:
       GH_TOKEN: ${{ github.token }}
 
@@ -160,6 +163,7 @@ jobs:
 
       # 不是 draft、不是 prerelease：应用内更新会跳过那两种
       - name: Create the GitHub Release
+        id: release
         run: |
           set -euo pipefail
           gh release create "${{ steps.ctx.outputs.tag }}" \
@@ -169,6 +173,7 @@ jobs:
             artifacts/*
           gh release view "${{ steps.ctx.outputs.tag }}" --json isDraft,isPrerelease,assets \
             --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease) assets=\(.assets | length)"'
+          echo "created=true" >> "$GITHUB_OUTPUT"
 
       - name: Archive the changelog (its own commit)
         run: |
@@ -240,3 +245,14 @@ jobs:
             echo "- changelog archived to \`versions/v${{ steps.ctx.outputs.version }}\`"
             echo "- \`${{ steps.ctx.outputs.branch }}\` merged into \`main\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-aur:
+    name: Publish to AUR
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.outputs.release_created == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/aur-publish.yml
+    with:
+      tag: ${{ needs.publish.outputs.tag }}
+    secrets: inherit
