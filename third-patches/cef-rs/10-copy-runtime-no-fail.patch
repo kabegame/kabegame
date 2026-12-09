@@ -1,0 +1,43 @@
+diff --git a/sys/build.rs b/sys/build.rs
+index e15c5ed13d9f2d92d09d2ba4ddf3455f930e8945..72d225f2f64ac49a432c9eba55e5181bac8aa942 100644
+--- a/sys/build.rs
++++ b/sys/build.rs
+@@ -433,12 +433,33 @@ fn copy_directory(src: &std::path::Path, dest: &std::path::Path) -> Result<(), s
+     std::fs::create_dir_all(dest)?;
+     for entry in std::fs::read_dir(src)? {
+         let entry = entry?;
+-        if entry.path().is_file() {
+-            let dest = dest.join(entry.file_name());
+-            if dest.is_file() {
+-                std::fs::remove_file(&dest)?;
++        if !entry.path().is_file() {
++            continue;
++        }
++        let dest = dest.join(entry.file_name());
++        // kabegame: skip files that are already in place, judged by size. The runtime is
++        // hundreds of megabytes (libcef.dll alone is ~300 MB), so re-copying it on every
++        // build is pure waste; more importantly, the destination may be held open by a
++        // running binary, in which case the remove_file below fails with os error 5 and
++        // takes the whole build down even though the file is already correct.
++        if let (Ok(from), Ok(to)) = (entry.metadata(), dest.metadata()) {
++            if from.len() == to.len() {
++                continue;
+             }
+-            std::fs::copy(entry.path(), dest)?;
++        }
++        if dest.is_file() {
++            // kabegame: a failure here is not fatal either - fall through to the copy and
++            // let it report. Deleting is only an attempt to make the copy succeed.
++            let _ = std::fs::remove_file(&dest);
++        }
++        // kabegame: do not propagate. A locked destination must not fail the build; warn so
++        // that a genuinely stale runtime is still visible in the build log.
++        if let Err(err) = std::fs::copy(entry.path(), &dest) {
++            println!(
++                "cargo::warning=cef-dll-sys: could not copy {} to {}: {err}",
++                entry.file_name().to_string_lossy(),
++                dest.display(),
++            );
+         }
+     }
+     Ok(())
