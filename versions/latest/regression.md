@@ -17,6 +17,7 @@ workflow `build.yml`（`on: workflow_call`，两个入口共用，免得各存�
 | [ ] | RP5 归档的幂等与前置 | GitHub Actions | 对已经归档过的版本重打标签 | `versions/v<版本>` 已存在就直接失败，不覆盖 | 前置检查还查了 changelog 标题含该版本号、标签在版本分支上、标签与 `Cargo.toml` 一致 |
 | [ ] | RP6 合并 main 遇冲突 | GitHub Actions | `main` 上有与版本分支冲突的提交时发布 | `git merge --abort` 后报错退出，`main` 不动 | Release 与归档此时已经完成，需要人工合并——这是有意的顺序（宁可留个未合并的 main，也不要半个 Release） |
 | [ ] | RP7 AUR 自动接力 | GitHub Actions | 发布后看 `aur-publish.yml` | 它被 `release: published` 触发并跑通 | 没在这次改动里碰它，但发布方式变了（以前没有自动建 Release 这一步） |
+| [x] | RP8 产物说明表格 | 本机 | 造出和 CI 同名的七个空文件，把 `Build the release notes` 的 `run` 从 YAML 原样提取出来跑 | 五行表格齐全（win / mac / deb / rpm / cli），changelog 接在后面且不重复 H1 | 2026-12-09 Claude：表格按实际存在的文件生成，少出一种包就不会列它。**第一次演练是我自己写错了**：手抄时把 workflow 的单引号改成双引号，反引号被 bash 当命令替换执行，deb / rpm 两行空白——workflow 里是单引号、没这个问题。所以后来改成直接提取 `run` 来跑，不手抄 |
 
 ## 发布流水线的 Windows job
 

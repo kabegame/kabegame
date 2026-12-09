@@ -116,13 +116,55 @@ jobs:
             echo "  ok: $(basename "$found")"
           done
 
+      # Release body = 产物说明表格 + changelog。加表格是因为用户面对 exe / dmg / deb / rpm /
+      # cli 一堆文件时常不知道该下哪个。表格按 artifacts 里**实际存在**的文件生成，不写死清单，
+      # 这样哪天少出一种包也不会列出不存在的文件。
+      - name: Build the release notes
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "## 下载哪个"
+            echo ""
+            echo "| 文件 | 适用 | 怎么用 |"
+            echo "| --- | --- | --- |"
+          } > "$notes"
+
+          row() {   # row <glob> <适用> <怎么用>
+            local f
+            f=$(find artifacts -maxdepth 1 -name "$1" -printf '%f\n' | sort | head -1)
+            [ -n "$f" ] || return 0
+            printf '| `%s` | %s | %s |\n' "$f" "$2" "$3" >> "$notes"
+          }
+          row 'Windows-*-setup.exe' 'Windows 10 / 11（64 位）' '双击安装'
+          row 'MacOS-*.dmg' 'macOS（Apple 芯片）' '打开后把 Kabegame 拖进「应用程序」'
+          row 'Linux-*.deb' 'Debian / Ubuntu（64 位）' '`sudo apt install ./<文件名>`'
+          row 'Linux-*.rpm' 'Fedora / openSUSE（64 位）' '`sudo dnf install ./<文件名>`'
+          # CLI 三个平台各一个、说明相同，合成一行
+          cli=$(find artifacts -maxdepth 1 -name 'kabegame-cli-*' | wc -l)
+          if [ "$cli" -gt 0 ]; then
+            printf '| `kabegame-cli-standard_*`（%s 个） | 三个桌面平台 | 无界面的命令行版，给自动化与插件开发用；**平常使用不需要** |\n' \
+              "$cli" >> "$notes"
+          fi
+
+          # changelog 的第一行是 `# v<版本> changelog`，与 Release 标题重复，跳掉它
+          {
+            echo ""
+            tail -n +2 versions/latest/changelog.md
+          } >> "$notes"
+
+          echo "--- release notes ---"
+          head -20 "$notes"
+          echo "..."
+          echo "notes=$notes" >> "$GITHUB_ENV"
+
       # 不是 draft、不是 prerelease：应用内更新会跳过那两种
       - name: Create the GitHub Release
         run: |
           set -euo pipefail
           gh release create "${{ steps.ctx.outputs.tag }}" \
             --title "${{ steps.ctx.outputs.tag }}" \
-            --notes-file versions/latest/changelog.md \
+            --notes-file "$notes" \
             --verify-tag \
             artifacts/*
           gh release view "${{ steps.ctx.outputs.tag }}" --json isDraft,isPrerelease,assets \
