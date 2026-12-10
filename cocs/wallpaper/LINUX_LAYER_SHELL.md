@@ -55,6 +55,16 @@ PR #33（2026-11-28 合并）引入。GNOME 与 KDE Plasma 以外的 Wayland 会
 - 壁纸只在 Kabegame 运行时存在：进程退出时由合成器移除表面；关掉「打开壁纸」或切走壁纸时，`cleanup` 销毁壁纸窗口与表面。之后桌面露出合成器自己的底色，或者其它壁纸程序画的画面。
 - swaybg、hyprpaper、swww、mpvpaper 这类程序同样画在背景层。协议没有规定同一层内的先后，谁盖住谁由合成器决定，代码里不处理；README 建议用户先关掉它们。
 
+## Noctalia（Umbriel 等）
+
+Noctalia 的壁纸也画在 background 层，和本后端的表面同一层。协议没有规定同层先后，实测 Umbriel 上后创建的
+表面在上，所以不接管也能显示；但 Noctalia 的 Material You 调色板仍来自它自己的壁纸。Noctalia 给外部壁纸
+引擎的接管接口（`noctalia.setWallpaperEnabled` / `noctalia.setWallpaper`）只暴露给 Luau 插件，外部进程没有
+等价 IPC，因此集成放在 [`packages/kabegame-noctalia-plugin/`](../../src-tauri/kabegame/packages/kabegame-noctalia-plugin/)：
+插件在 Kabegame 渲染期间关掉 Noctalia 的壁纸表面，并把当前壁纸的静态图（视频 / WPE 用图库缩略图）交给
+Noctalia 取色，停止渲染或退出时恢复。插件只在日志确认本后端已启用后才接管，4.7.0 及更早版本不受影响。
+安装与限制见该目录的 README。
+
 ## 已知局限
 
 - 每块屏只能显示同一画面：没有 Linux 的显示器枚举，逐屏独立与跨屏拼接都没做（见 [MULTI_SCREEN.md](MULTI_SCREEN.md)）。

@@ -1,0 +1,21 @@
+# Kabegame ↔ Noctalia wallpaper bridge.
+#
+# Noctalia draws its own wallpaper on the wlroots background layer; Kabegame
+# 4.7.1+ renders onto the same layer. This headless service hands the layer to
+# Kabegame while it is rendering and keeps Noctalia's palette on the current
+# wallpaper. See service.luau and README.md in this directory.
+
+id = "mousebar01/kabegame"
+name = "Kabegame Wallpaper"
+version = "0.1.0"
+plugin_api = 3
+author = "mousebar01"
+license = "GPL-3.0"
+icon = "photo"
+description = "Let Kabegame's wallpaper drive Noctalia: hand over the background layer and keep the palette in sync."
+tags = ["wallpaper", "kabegame", "umbriel", "wayland"]
+dependencies = ["sqlite3"]
+
+[[service]]
+id = "service"
+entry = "service.luau"
