@@ -441,7 +441,7 @@ export class ModePlugin extends BasePlugin {
   //   PluginManager::seed_bundled_plugins）。
   // - start：不打包插件；正式环境插件从 GitHub Releases 下载
   packagePlugins(bs: BuildSystem): void {
-    // 显式跳过插件打包(rspack + kabegame-cli 均为 JS/宿主工具链步骤)。
+    // 显式跳过插件打包(均为宿主的 JS 工具链步骤)。
     // web-release 容器设置此变量:插件打包已在宿主完成(scripts/build-web.ts),
     // 且 web 二进制不消费 resources/plugins(运行时读 exe 旁目录,部署只传二进制),
     // 容器内重打包纯属浪费——x86_64 模拟层下 V8 浮点损坏,容器里也不该跑任何 JS 构建。
@@ -492,12 +492,7 @@ export class ModePlugin extends BasePlugin {
         cwd: CRAWLER_PLUGINS_DIR,
       });
     } else if (comp.isMain && cmd.isBuild) {
-      // 注意：本步骤在 tauri/cargo 编译 kabegame 主程序之前执行（build-system.ts
-      // 的 beforeBuild hook 早于实际编译调用），因此依赖 kabegame-cli release
-      // sidecar（target/release/kabegame-cli[.exe]）已提前构建好（package-plugin.ts
-      // 的 cliPackPlugin 通过它打包 .kgpg）。CI 中 .github/workflows/release.yml
-      // 已保证先 `deno task b -c kabegame-cli` 再 `deno task b -c kabegame --release`；
-      // 本地构建需遵循同样的顺序。
+      // 本步骤在 tauri/cargo 编译 kabegame 主程序之前执行；package-plugin.ts 自己写出 .kgpg，不依赖任何 cargo 产物。
       this.log(
         chalk.blue(
           "打包插件到安装包资源目录: deno task package --out-dir ../src-tauri/kabegame/resources/plugins",

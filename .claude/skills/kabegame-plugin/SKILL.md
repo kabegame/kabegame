@@ -22,7 +22,7 @@ K=.claude/skills/kabegame-plugin/scripts
 | `$K/probe.ts sel <file\|url> <css> [attr\|@text\|@html]` | 选择器实测（与插件 V8 运行时同一个 deno-dom） |
 | `$K/probe.ts json <file\|url> [a.b.0]` | JSON 或 HTML 内嵌 state 的结构概览 |
 | `$K/probe.ts media <url> [--referer R]` | Range 拉前 64 字节，按魔数判定是不是真媒体 |
-| `$K/deploy.sh <id> [--release]` | 构建 + 打包到 `.kabegame/debug/data/plugins-directory/<id>.kgpg` |
+| `$K/deploy.sh <id>` | 构建 + 打包到 `.kabegame/debug/data/plugins-directory/<id>.kgpg` |
 | `$K/run-cli.sh <id> [--release] [--id T] [--secs N] [--no-freeze-template] [--var k=v]…` | deploy → CLI（默认 dev）`plugin run <kgpg> --id <id>-test --freeze-template`，限时取消并摘要 |
 | `deno run -A $K/app-run.ts <id> '<userConfig JSON>' [--secs N] [--out DIR]` | 在 dev app 里跑任务（WebView 插件唯一验证途径） |
 | `$K/render-desc.ts <id> --db [--release] [--where <sql>]` | 从库里取真实 metadata 渲染 `description.ejs` 并截图 |
@@ -222,9 +222,9 @@ $K/run-cli.sh <id> --secs 60 --var mode=search --var keyword=miku --var start_pa
    到了时限就发 SIGINT 取消；
 3. 从所用数据目录的 `images.db` 读任务计数，再汇总日志和本次新增的文件数。
 
-**切到 release CLI**：`run-cli.sh` / `deploy.sh` / `render-desc.ts` 都接受 `--release`
+**切到 release CLI**：`run-cli.sh` / `render-desc.ts` 都接受 `--release`
 （或 `export KB_CLI_PROFILE=release` 一次切全部）。此时用 `target/release/kabegame-cli`，
-库在系统用户数据目录。默认 profile 是 `debug`，打包（`plugin pack`）也用同一个 CLI。
+库在系统用户数据目录。默认 profile 是 `debug`。打包由 `src-crawler-plugins/package-plugin.ts` 完成，与 CLI 无关。
 
 测试 id 可以用 `--id` 自己指定；连续改连续跑时，可以加 `--no-deploy` 跳过重新打包。
 `--var` 的 key 必须是 `kbConfig` 里的 key，写错时 CLI 会列出可用项。配置要尽量缩到一两页，

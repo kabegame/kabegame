@@ -120,7 +120,7 @@ cache token，所以「用 PR 合并关闭触发」拿不到可写的缓存。`r
 | [x] | RA5 签名 secret | 本机 + GitHub | 从本机 keystore 灌三个 secret；把 job 里「Set up release signing」的脚本用同样的值在临时目录跑一遍 | 还原出的 `kabegame.jks` 与本机逐字节相同，`keystore.properties` 三行相同 | 2026-12-10 Claude：符合；证书 SHA-256 `329baf21…2c2a0b` 与 4.6.1、4.7.1 发布的 APK 一致 |
 | [x] | RA6 workflow 可解析 | 本机 | PyYAML 解析四个 workflow | `build.yml` 有 `macos` / `linux` / `android` / `windows` 四个 job | 2026-12-10 Claude：通过 |
 | [x] | RA6b 全新检出演练 | 本机 | 按仓库记录的提交另外检出一份（只拉 job 列的子模块），照 `android` job 的步骤顺序跑：装依赖、打补丁、`--prebuilt`、编安卓 FFmpeg、生成 PathQL 客户端、还原签名、出包、`Verify package` | 全部通过，只出一个 APK，`Remove signing files` 之后不留 keystore | 2026-12-11 Claude：通过，出包约 9 分钟，34 个内置插件。没覆盖到的：runner 的 22.04 系统与 Rust 1.97.1（本机 1.96.1）、装 SDK / apt 包、读 GitHub 的 secret、缓存。当时还要编宿主 cli、生成 PathQL 客户端、自己打插件包，现在都不做了，见末尾「前端去掉生成的 PathQL 客户端」一节 |
-| [ ] | RA7 Android job 跑通 | GitHub Actions | 打 `v<版本>-ci-test-android.<序号>` 标签 | `Android (arm64)` 绿；`Verify package` 打出发版证书、`libkabegame.so` 与内置插件数；artifact `kabegame-<tag>-android-arm64` 里只有那个 APK | 2026-12-11 第一次试跑（`v4.7.1-ci-test-android.1`）停在 `Build Kabegame`：编 vendored OpenSSL 时找不到 `aarch64-linux-android-ranlib`，`make install_dev` 失败。已修，见 PC8，还没重跑 |
+| [x] | RA7 Android job 跑通 | GitHub Actions | 打 `v<版本>-ci-test-android.<序号>` 标签 | `Android (arm64)` 绿；`Verify package` 打出发版证书、`libkabegame.so` 与内置插件数；artifact `kabegame-<tag>-android-arm64` 里只有那个 APK | 2026-12-11 第一次试跑（`v4.7.1-ci-test-android.1`）停在 `Build Kabegame`：编 vendored OpenSSL 时找不到 `aarch64-linux-android-ranlib`，`make install_dev` 失败。已修，见 PC8，还没重跑。2026-12-11 Claude：第二次试跑（`v4.7.1-ci-test-android.2`，run 48792740606）通过，没有缓存、全程 28 分钟，APK 129.9 MB，内置插件 34 个，新旧两张证书都对 |
 | [ ] | RA8 缓存 | GitHub Actions | main 上跑过一次后再打测试标签 | Android 的 FFmpeg 缓存命中、`Build FFmpeg` 跳过；Rust / Gradle 缓存命中 | 未测；FFmpeg 键带 NDK 版本 |
 | [ ] | RA9 覆盖安装 | 真机 | 装着 4.7.1 的 APK，装 CI 出的 APK | 直接覆盖升级、数据还在 | 未测 |
 | [ ] | RA10 发布 | GitHub Actions | 发下一个版本 | Release 上有 `Kabegame_<版本>_android-preview.apk`，下载说明表格里有 Android 一行 | 未测 |
@@ -136,9 +136,9 @@ cache token，所以「用 PR 合并关闭触发」拿不到可写的缓存。`r
 | --- | --- | --- | --- | --- | --- |
 | [x] | SP1 拆分没改动步骤 | 本机 | PyYAML 解析，逐步骤比对拆分前后 | 桌面三个平台除了版本核对与缓存步骤，其余步骤与 job 配置都不变；job id 不变（rust-cache 的键含它） | 2026-12-11 Claude：符合；没有跑 actionlint |
 | [x] | SP2 读标签 | 本机 | 抽出 `select` 的脚本，喂各种标签名 | `-ci-test.1` → all，`-ci-test-<四个平台>.<n>` → 对应平台；平台名拼错、漏序号、两个平台、版本不符都报错退出 | 2026-12-11 Claude：12 个标签全部符合 |
-| [ ] | SP3 只跑一个平台 | GitHub Actions | 打 `v<版本>-ci-test-android.1` | 只有 Android 跑，其余三个显示 skipped，整次运行绿 | 未测 |
+| [x] | SP3 只跑一个平台 | GitHub Actions | 打 `v<版本>-ci-test-android.1` | 只有 Android 跑，其余三个显示 skipped，整次运行绿 | 2026-12-11 Claude：`v4.7.1-ci-test-android.2` 只跑 Android，另外三个 skipped，整次绿 |
 | [x] | SP4 Android 不等别的 job | 本机 | 看 `build-android.yml` | 没有 `needs`，也不下载别的 job 的 artifact；插件包来自插件仓库的 Release | 2026-12-11 Claude：符合；下载插件包的验证见 PC6、PC7 |
-| [ ] | SP5 测试标签不存缓存 | GitHub Actions | 打一个测试标签跑完后看 `gh cache list` | 没有这个标签名下的条目 | 未测 |
+| [x] | SP5 测试标签不存缓存 | GitHub Actions | 打一个测试标签跑完后看 `gh cache list` | 没有这个标签名下的条目 | 2026-12-11 Claude：`v4.7.1-ci-test-android.2` 跑完后缓存列表里没有它的条目 |
 | [ ] | SP6 发布仍是四个全跑 | GitHub Actions | 发下一个版本 | 四个平台都跑，main 名下存下缓存 | 未测 |
 
 ## 安卓换正式签名（密钥轮换）
@@ -175,3 +175,32 @@ CI 多两个 secret（`ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYST
 | [x] | PC8 OpenSSL 用 NDK 的 ranlib | 本机 | 清掉安卓的 `openssl-sys` 后 `deno task check -c kabegame --mode android` | 编过，`openssl-sys` 的构建输出里 ranlib 是 NDK 的 `llvm-ranlib` | 2026-12-11 Claude：符合 |
 | [ ] | PC9 用到转义的页面 | 桌面 | 画廊搜带 `/`、开头是 `~` 的词；打开任务详情、运行配置详情与其关联任务、任务抽屉里搜索 | 结果与改之前相同 | 未测 |
 | [ ] | PC10 流水线 | GitHub Actions | 打一个全平台的测试标签 | 四个平台都绿；Android 的 `bundled plugins` 是 34 | 未测 |
+
+## 插画全平台改用 WebP
+
+2026-12-11。五张插画（看板娘站立 / 挥手、图片丢失、空画册、畅游 logo）桌面与 Android 原来用 PNG 原图，共 7.5 MB；Web 版早有按显示
+尺寸 3 倍压缩的 WebP，共 245 KB。改成全平台都用 WebP，删掉 PNG 原图与 `vite.config.ts` 里只为二选一存在的 `dropUnreferencedSrcAssets`。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | IL1 画质 | 本机 | 同尺寸并排比对 PNG 与 WebP | 看不出差别；WebP 正好是界面显示尺寸的 3 倍 | 2026-12-11 Claude：符合 |
+| [x] | IL2 产物 | 本机 | Android 模式与 Web 模式各跑一次 vite build | 产物里五张都是 WebP，没有这几张的 PNG | 2026-12-11 Claude：符合，两种模式都能构建；vue-tsc 0 错误 |
+| [ ] | IL3 界面 | 桌面 / Android | 看看板娘（含挥手）、空画册、丢失图片的占位、没有记录时的畅游页 | 五张都正常显示，看板娘背景透明 | 未测 |
+
+## 打包插件不再依赖 kabegame-cli
+
+2026-12-12。主程序的 `dev` / `b` / `build:web` 都要在编译前先打插件包，原来靠 `kabegame-cli plugin pack`，所以得先编一遍它。改成
+`src-crawler-plugins/package-plugin.ts` 自己校验清单、写出 `.kgpg`；`kabegame-cli plugin pack` 不动，留给插件作者用。这是去掉单独的
+`kabegame-cli` 的第一步，计划见 `.claude/plans/cli-remove/`。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | PP1 与 CLI 等价 | 本机 | 打包脚本与 4.7.1 的 `kabegame-cli` 各打一遍 34 个插件，解开比对 | 条目、内容、头部前 64 字节逐字节相同；同一插件打两遍产物逐字节相同 | 2026-12-11 Claude：34 个全部符合；2026-12-12 内联进脚本后重打，34 个包与当时逐字节相同 |
+| [x] | PP2 应用能读 | 本机 | 34 个新包逐个 `kabegame-cli plugin run <包> --print-config --via local` | 都能读出清单 | 2026-12-11 Claude：28 个打印出配置；另 6 个读完清单后因缺必填变量（3 个）或是 WebView 后端（3 个）停下，符合预期 |
+| [x] | PP3 图标 | 本机 | 并排比对 8 个小图标插件新旧包头部里的图标 | 看不出差别 | 2026-12-11 Claude：符合；不到 128 px 的图标放大算法与原来不同，像素值有差 |
+| [x] | PP4 打包脚本 | 本机 | `deno task package` 的全部、单个、`--only` 三种用法 | 产物齐全，`--only` 照旧清掉别的包 | 2026-12-12 Claude：符合，全部一遍 34 个成功 |
+| [x] | PP5 校验 | 本机 | 用临时插件目录逐条喂不合规的清单（版本、路径越界、图片没声明、`when` 成环等 28 种） | 全部拒绝并说明原因 | 2026-12-12 Claude：28 种全部拒绝；图片路径归一化的 24 个用例与 Rust 一致 |
+| [x] | PP6 前端 | 本机 | vue-tsc 与应用的 vitest | 全过 | 2026-12-12 Claude：vue-tsc 0 错误；136 个文件 1368 条通过 |
+| [ ] | PP7 dev 启动 | 桌面 | 删掉 `target/*/kabegame-cli` 后 `deno task dev -c kabegame` | 正常启动，「源」页面插件与图标都在，文档里的图片正常 | 未测 |
+| [ ] | PP8 出包 | Ubuntu 22.04 虚拟机 / CI | 不编 cli 直接 `deno task b -c kabegame --release` | 正常出包，装好后内置插件齐全 | 未测 |
+| [ ] | PP9 快捷预览的 banner 图 | 桌面 / Android | 「源」页面右键插件卡片、收集弹窗的插件下拉里悬停（Android 为长按），再打开插件详情 | 有 banner 图的插件三处都出走马灯；商店里没装的不出图；切换插件不串图 | 未测；2026-12-12 起三处共用 `useBannerPreviewImages` |

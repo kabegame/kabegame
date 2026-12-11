@@ -253,7 +253,6 @@ import PluginGridCard from "@/components/plugin/PluginGridCard.vue";
 import PluginGridSkeleton from "@/components/plugin/PluginGridSkeleton.vue";
 import PluginQuickPreviewPanel, { type QuickPreviewPluginLike } from "@/components/plugin/PluginQuickPreviewPanel.vue";
 import HoverRevealPanel from "@/components/common/HoverRevealPanel.vue";
-import { bannerPreviewImages } from "@/utils/assetPath";
 import { IS_ANDROID, IS_WEB } from "@/env";
 import { useUiStore } from "@/stores/ui";
 import { useSettingsStore } from "@/stores/settings";
@@ -509,11 +508,10 @@ const quickPreviewUpdateVersion = (item: PluginListItem): string | null => {
 
 /** 面板 props 现算不缓存：面板只在真正弹出的那一张卡片上渲染，算一次的成本可以忽略 */
 const quickPreviewProps = (item: PluginListItem) => {
-  const installed = quickPreviewInstalledMatch(item);
   return {
     plugin: item as QuickPreviewPluginLike,
     iconSrc: getPluginIconSrc(item),
-    images: bannerPreviewImages(installed),
+    bannerPlugin: quickPreviewInstalledMatch(item),
     updateAvailableVersion: quickPreviewUpdateVersion(item),
   };
 };

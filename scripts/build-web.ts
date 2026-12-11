@@ -30,7 +30,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { ROOT, TARGET_DIR } from "./paths.ts";
+import { ROOT } from "./paths.ts";
 
 interface ParsedArgs {
   rebuild: boolean;
@@ -72,15 +72,6 @@ function run(command: string, args: string[]): void {
   }
 }
 
-function isExecutable(filename: string): boolean {
-  try {
-    fs.accessSync(filename, fs.constants.X_OK);
-    return fs.statSync(filename).isFile();
-  } catch {
-    return false;
-  }
-}
-
 function hasPackagedPlugin(directory: string): boolean {
   try {
     return fs.readdirSync(directory, { withFileTypes: true }).some((entry) =>
@@ -105,14 +96,6 @@ function main(): void {
   }
 
   // 1) 宿主原生构建前端（vite → dist-kabegame-web/）+ 打包爬虫插件。
-  //    插件打包经 kabegame-cli sidecar（宿主 TARGET_DIR/release/），缺失则先构建。
-  const cli = path.join(TARGET_DIR, "release", "kabegame-cli");
-  const cliExecutable = process.platform === "win32" ? `${cli}.exe` : cli;
-  if (!isExecutable(cliExecutable)) {
-    console.log("==> 宿主 kabegame-cli 缺失，先构建（插件 .kgpg 打包所需）");
-    run("deno", ["task", "b", "-c", "kabegame-cli", "--release"]);
-  }
-
   console.log("==> [宿主] 构建 web 前端 dist-kabegame-web/ + 插件 .kabegame/release/plugins/");
   run("deno", [
     "task",

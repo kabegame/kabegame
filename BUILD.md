@@ -151,13 +151,6 @@ deno task build:plasma-plugin --qt ~/Qt/6.6.3/gcc_64
 
 ## 五、开发运行
 
-开始dev之前，要先打包release版本的cli，cli会用来打包插件目录下的插件，用来在dev下使用。
-
-```sh
-deno task b -c kabegame-cli --release
-```
-
-之后运行
 ```sh
 deno task dev -c kabegame 
 ```
@@ -195,7 +188,7 @@ Linux 一次构建同时出两个包，内容相同、只是包装不同：
 程序多链接了一个系统库时，`tauri.conf.json.handlebars` 里 deb 的 `depends`（写包名）与 rpm 的 `depends`（写库名，如
 `libgtk-3.so.0()(64bit)`）要一起加，否则对应发行版上装得上却起不来。
 
-构建安卓用 `deno task b -c kabegame --mode android --release`（先准备好安卓的 FFmpeg 与上面的 v8，打插件包还要 release 版的 `kabegame-cli`，或用 `KABEGAME_CLI` 指定别的）。
+构建安卓用 `deno task b -c kabegame --mode android --release`（先准备好安卓的 FFmpeg 与上面的 v8）。
 产物复制到 `.kabegame/release/Kabegame_<版本>_android-preview.apk`，只含 arm64-v8a。release 签名读安卓工程根的 `keystore.properties`（被 git 忽略，
 `storeFile` 相对 `app/`、`keyAlias`、`password`），没有它时退回 `~/.android/debug.keystore`；CI 从仓库 secret 还原它（见 `.github/workflows/build-android.yml`）。
 发版的 APK 用新旧两把 key 签：Android 13 起认新 key（`keystore.properties` 的 `newStoreFile` / `newKeyAlias` / `newPassword`），12 及以下认旧 key，装过旧版的都能直接覆盖升级。

@@ -125,8 +125,8 @@ ssh ubuntu22 'setsid bash /home/cm/code/kabegame/.vm/run-build.sh > \
 1. **重编 x264+FFmpeg**：`deno task build:ffmpeg`（踩坑 1），校验 `libx264.a` 无 `__isoc23`。
    产物落 `bin/linux/x86_64/{FFmpeg,x264}-build/`，host 的 debug 开发也用这一份。
 2. **构建 kabegame-cli（release）**：`deno task b -c kabegame-cli --release`，并 `--version`
-   自检**能在 guest glibc 2.35 上运行**。cli 是打包 `.kgpg` 的工具，主构建的插件打包步骤
-   会调用它（踩坑 4）。
+   自检**能在 guest glibc 2.35 上运行**。它只是另一个要发布的产物，主构建不再依赖它：打包 `.kgpg` 由
+   `src-crawler-plugins/package-plugin.ts` 自己完成。
 3. **构建 Plasma 壁纸插件**：`deno task build:plasma-plugin --qt ~/Qt/6.6.3/gcc_64`，日志最后一行应是「用的 Qt
    6.6.3」。产物在树内 `bin/linux/x86_64/plasma-wallpaper-plugin-build/package/`，下一步打包时拷进 resources；没有产物
    时 deb 照常出、只是不带插件（插件模式只在已经装过插件的 Plasma 6 上可选）。CMake 构建目录按系统与 Qt 分开
@@ -233,9 +233,9 @@ host 的 debug 迭代不会污染 guest 的 release 产物。真正要防的是�
 
 **4. 构建脚本里写死的 `target/release`。** 多处曾用绝对 `ROOT/target` 而非
 `CARGO_TARGET_DIR`，导致隔离 target 构建时误用旧产物。已改为统一从 `TARGET_DIR` 取
-（见"涉及文件"）。其中 `src-crawler-plugins/package-plugin.ts` 最隐蔽：它 `spawn`
+（见"涉及文件"）。其中 `src-crawler-plugins/package-plugin.ts` 最隐蔽：它曾 `spawn`
 `target/release/kabegame-cli` 来打包 `.kgpg`——在 guest 上会去跑 **host 那份 cli**。
-修复 = 该脚本按 `CARGO_TARGET_DIR` 定位 cli + **先把 cli 构建出来**。
+4.7.2 起由这个脚本自己打包、不再 `spawn` cli，这一例不存在了。
 同类第二例：`tauri.conf.json.handlebars` 的 bundle files 源路径曾写死
 `../../target/release/kabegame-cef-helper`——修复 = component-plugin 往模板注入
 `targetDir`（= `TARGET_DIR`），模板改用 `{{targetDir}}/release/kabegame-cef-helper`。

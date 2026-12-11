@@ -44,8 +44,9 @@ import { computed } from "vue";
 import { ChevronRight, Puzzle } from "@lucide/vue";
 import { useI18n, usePluginManifestI18n } from "@kabegame/i18n";
 import PluginLabelTags from "./PluginLabelTags.vue";
-import PluginQuickPreviewCarousel, { type PluginQuickPreviewImage } from "./PluginQuickPreviewCarousel.vue";
-import type { PluginManifestText } from "../../stores/plugins";
+import PluginQuickPreviewCarousel from "./PluginQuickPreviewCarousel.vue";
+import { useBannerPreviewImages } from "@/services/pluginFiles";
+import type { Plugin, PluginManifestText } from "../../stores/plugins";
 import type { PluginLabel } from "../../stores/pluginLabels";
 
 /** 已安装 Plugin 与商店 StorePluginResolved 的最小公共形状（结构化类型，两侧均满足） */
@@ -62,7 +63,8 @@ const props = withDefaults(
   defineProps<{
     plugin: QuickPreviewPluginLike;
     iconSrc?: string | null;
-    images: PluginQuickPreviewImage[];
+    /** banner 图取自这个已安装的插件；商店里没装的条目为 null，不出图 */
+    bannerPlugin: Plugin | null;
     carouselLoading?: boolean;
     /** 已知的可更新版本号；未知或已是最新则为 null，面板只显示"点击查看详情" */
     updateAvailableVersion?: string | null;
@@ -71,6 +73,8 @@ const props = withDefaults(
   }>(),
   { showDetailHint: true },
 );
+
+const images = useBannerPreviewImages(computed(() => props.bannerPlugin));
 
 /** 页脚两项都没有就整条去掉，改由面板自身补底部内边距 */
 const showFooter = computed(() => props.showDetailHint || !!props.updateAvailableVersion);
