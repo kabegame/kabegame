@@ -4,7 +4,7 @@ name: Build Android
 # 入口、缓存规则与怎么单独跑一个平台都写在它的文件头。
 #
 # 调用方要 `secrets: inherit`，APK 用新旧两把 key 签（为什么要两把见 scripts/android-signing.ts）：
-#   旧 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD
+#   旧 ANDROID_KEYSTORE_BASE64
 #   新 ANDROID_RELEASE_KEYSTORE_BASE64 / ANDROID_RELEASE_KEYSTORE_PASSWORD
 #
 # rusty_v8 的静态库不在 CI 里编：`build:v8 --prebuilt` 从 kabegame/kabegame-cef-builds 的 Releases 取。升级 v8 或改了
@@ -184,16 +184,16 @@ jobs:
       - name: Set up release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          # 别名不用保密，也不能存成 secret：GitHub 会把日志里与 secret 值相同的文字都打成 ***，
-          # 别名叫 kabegame，存了之后满屏都是 ***-cli
+          # 两个别名与旧 key 的密码不要存成 secret：GitHub 会把日志里与 secret 值相同的文字都打成 ***，
+          # 而它们就是 kabegame、android 这样的词。旧 key 是调试证书，密码是公开的默认值，靠密钥文件本身保密
           KEY_ALIAS: androiddebugkey
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_PASSWORD: android
           RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           RELEASE_KEY_ALIAS: kabegame
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD; do
+          for name in KEYSTORE_BASE64 RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD; do
             if [ -z "${!name}" ]; then
               echo "::error::secret ANDROID_$name is not set (callers need secrets: inherit)"
               exit 1
