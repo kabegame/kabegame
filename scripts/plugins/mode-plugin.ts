@@ -161,7 +161,9 @@ export class ModePlugin extends BasePlugin {
               `rusty_v8 Android 自建产物缺失: ${
                 path.relative(ROOT, rustyV8Dir)
               }/`,
-              "在 x86_64 Linux 上一次性复现(产物 gitignore、不入库):",
+              "下载与当前源码对应的预编译包(产物 gitignore、不入库):",
+              "  deno task build:v8 --prebuilt",
+              "没有对应的包(升级了 v8 或改了 third-patches/rusty_v8)时在 x86_64 Linux 上自己编:",
               "  deno task build:v8",
               "见 third-patches/rusty_v8/README.md 与 cocs/crawler/V8_RUNTIME.md。",
             ].join("\n"),

@@ -109,3 +109,7 @@ __pycache__/
 
 release
 
+# 签名密钥：绝不入库（安卓发版的在 src-tauri/kabegame/packages/kabegame-android/app/）
+*.jks
+*.keystore
+*.p12
