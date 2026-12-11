@@ -189,12 +189,6 @@ pub fn get_wallpaper_default_screen() -> Option<String> {
     Settings::global().get_wallpaper_default_screen()
 }
 
-#[tauri::command]
-pub fn get_window_state() -> Option<serde_json::Value> {
-    let window_state = Settings::global().get_window_state();
-    serde_json::to_value(window_state).ok()
-}
-
 /// 收藏画册 id 是常量而非设置项：走 core 复用 `kabegame_core::storage::FAVORITE_ALBUM_ID`，
 /// 不要再抄字面量。
 #[tauri::command]

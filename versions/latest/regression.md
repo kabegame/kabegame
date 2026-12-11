@@ -204,3 +204,14 @@ CI 多两个 secret（`ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYST
 | [ ] | PP7 dev 启动 | 桌面 | 删掉 `target/*/kabegame-cli` 后 `deno task dev -c kabegame` | 正常启动，「源」页面插件与图标都在，文档里的图片正常 | 未测 |
 | [ ] | PP8 出包 | Ubuntu 22.04 虚拟机 / CI | 不编 cli 直接 `deno task b -c kabegame --release` | 正常出包，装好后内置插件齐全 | 未测 |
 | [ ] | PP9 快捷预览的 banner 图 | 桌面 / Android | 「源」页面右键插件卡片、收集弹窗的插件下拉里悬停（Android 为长按），再打开插件详情 | 有 banner 图的插件三处都出走马灯；商店里没装的不出图；切换插件不串图 | 未测；2026-12-12 起三处共用 `useBannerPreviewImages` |
+
+## 删掉没人用的 windowState 设置
+
+2026-12-12。主窗口每次居中弹出，`windowState` 从来没有写入方，前端登记的 `set_window_state` 后端也没有。整条链路删掉：命令、core 的设置键
+与类型、app IPC 的 `SettingsGetWindowState`、前端设置项、五种语言的文案。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | WS1 编译与单测 | 本机 | `check-kabegame` skill；应用的 vitest；`kabegame-core --lib settings` | 全过 | 2026-12-12 Claude：vue-tsc 与 cargo 0 错误；136 个文件 1368 条、core 58 条通过 |
+| [x] | WS2 没有残留引用 | 本机 | 在 `apps`、`packages`、`src-tauri`、`src-crawler-plugins`、`scripts`、`cocs` 里搜 `window_state` / `windowState` | 一处都没有 | 2026-12-12 Claude：符合 |
+| [x] | WS3 旧设置文件 | 桌面 | 用带 `"windowState": null` 的 `settings.json` 启动，改一项设置 | 正常启动，其它设置不变；保存后文件里没有 `windowState` | 2026-12-12 Claude：Linux dev 上符合，其余键与值都没变 |

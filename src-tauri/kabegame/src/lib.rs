@@ -942,7 +942,6 @@ pub(crate) fn configure_app(
             // --- Window ---
             #[cfg(not(target_os = "android"))]
             toggle_fullscreen,
-            get_window_state,
             #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
             wallpaper_window_ready,
             #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]

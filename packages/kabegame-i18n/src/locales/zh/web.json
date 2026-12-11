@@ -14,7 +14,6 @@
     "crawl": "开始收集",
     "autoLaunch": "开机自启",
     "defaultDownloadDir": "默认下载目录",
-    "windowState": "窗口状态",
     "downloadSettings": "下载设置",
     "gallerySettings": "画廊显示",
     "autoDeduplicate": "自动去重",

@@ -196,7 +196,6 @@ export function buildSettingsDescriptors(): SettingsDescriptorMap {
       "set_wallpaper_video_playback_rate",
       "rate",
     ),
-    tauri("windowState", "get_window_state", "set_window_state"),
   ];
 
   if (!IS_ANDROID) {
@@ -293,7 +292,6 @@ export function buildSettingsDescriptors(): SettingsDescriptorMap {
       readonly("wallpaperDisplayMode", "multiple"),
       readonly("wallpaperDefaultScreen", null),
       readonly("wallpaperMode", "native"),
-      readonly("windowState", null),
       readonly("defaultDownloadDir", null),
       readonly("autoLaunch", false),
     ];

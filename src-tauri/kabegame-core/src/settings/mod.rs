@@ -67,16 +67,6 @@ fn atomic_replace_file(tmp: &Path, dest: &Path) -> Result<(), String> {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WindowState {
-    pub x: Option<f64>,
-    pub y: Option<f64>,
-    pub width: f64,
-    pub height: f64,
-    pub maximized: bool,
-}
-
 // TODO: 将 setting 写成非哈希表的形式，因为这些是编译期已知结构
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,8 +136,6 @@ pub enum SettingKey {
     /// WPE 安装目录（场景的 `assets`、`config.json` 与 `ui_` 词条都从这里读）；None 时由
     /// `wpe::discover::engine_dir` 自动查找并写入，用户可以在壁纸设置里覆盖
     WpeEngineDir,
-    /// 窗口状态（窗口位置、大小、是否最大化）
-    WindowState,
     /// 导入插件推荐运行配置时，是否默认启用定时（可在设置中关闭）
     ImportRecommendedScheduleEnabled,
     /// 界面语言（空/None 表示跟随系统）
@@ -172,8 +160,6 @@ pub enum SettingValue {
     F64(f64),
     String(String),
     OptionString(Option<String>),
-    WindowState(WindowState),
-    OptionWindowState(Option<WindowState>),
     VecString(Vec<String>),
     WallpaperTargets(WallpaperTargets),
 }
@@ -210,23 +196,6 @@ impl SettingValue {
     fn as_option_string(&self) -> Option<Option<String>> {
         match self {
             SettingValue::OptionString(s) => Some(s.clone()),
-            _ => None,
-        }
-    }
-
-    #[allow(unused)]
-    fn as_window_state(&self) -> Option<WindowState> {
-        match self {
-            SettingValue::WindowState(ws) => Some(ws.clone()),
-            SettingValue::OptionWindowState(Some(ws)) => Some(ws.clone()),
-            _ => None,
-        }
-    }
-
-    fn as_option_window_state(&self) -> Option<Option<WindowState>> {
-        match self {
-            SettingValue::OptionWindowState(ws) => Some(ws.clone()),
-            SettingValue::WindowState(ws) => Some(Some(ws.clone())),
             _ => None,
         }
     }
@@ -363,7 +332,6 @@ impl Settings {
                 SettingValue::String(DEFAULT_WPE_SCENE_VOLUMETRICS.to_string())
             }
             SettingKey::WpeFps => wpe_fps_setting_value(WpeFps::default()),
-            SettingKey::WindowState => SettingValue::OptionWindowState(None),
             SettingKey::ImportRecommendedScheduleEnabled => SettingValue::Bool(true),
             SettingKey::Language => SettingValue::OptionString(None),
             SettingKey::WebServerEnabled => SettingValue::Bool(false),
@@ -422,7 +390,6 @@ impl Settings {
             SettingKey::WpeSceneVolumetrics,
             SettingKey::WpeFps,
             SettingKey::WpeEngineDir,
-            SettingKey::WindowState,
             SettingKey::ImportRecommendedScheduleEnabled,
             SettingKey::Language,
             SettingKey::WebServerEnabled,
@@ -636,13 +603,6 @@ impl Settings {
                     .unwrap_or_default();
                 Ok(SettingValue::VecString(values))
             }
-            SettingKey::WindowState => {
-                if let Ok(ws) = serde_json::from_value::<WindowState>(json.clone()) {
-                    Ok(SettingValue::OptionWindowState(Some(ws)))
-                } else {
-                    Ok(SettingValue::OptionWindowState(None))
-                }
-            }
         }
     }
 
@@ -762,7 +722,6 @@ impl Settings {
             SettingKey::WpeSceneVolumetrics => "wpeSceneVolumetrics".to_string(),
             SettingKey::WpeFps => "wpeFps".to_string(),
             SettingKey::WpeEngineDir => "wpeEngineDir".to_string(),
-            SettingKey::WindowState => "windowState".to_string(),
             SettingKey::ImportRecommendedScheduleEnabled => {
                 "importRecommendedScheduleEnabled".to_string()
             }
@@ -788,13 +747,6 @@ impl Settings {
             SettingValue::String(s) => Ok(serde_json::Value::String(s.clone())),
             SettingValue::OptionString(opt) => match opt {
                 Some(s) => Ok(serde_json::Value::String(s.clone())),
-                None => Ok(serde_json::Value::Null),
-            },
-            SettingValue::WindowState(ws) => serde_json::to_value(ws)
-                .map_err(|e| format!("Failed to serialize WindowState: {}", e)),
-            SettingValue::OptionWindowState(opt) => match opt {
-                Some(ws) => serde_json::to_value(ws)
-                    .map_err(|e| format!("Failed to serialize WindowState: {}", e)),
                 None => Ok(serde_json::Value::Null),
             },
             SettingValue::WallpaperTargets(targets) => serde_json::to_value(targets)
@@ -1115,13 +1067,6 @@ impl Settings {
             .unwrap_or_default(),
             None => WpeFps::default(),
         }
-    }
-
-    pub fn get_window_state(&self) -> Option<WindowState> {
-        Self::cells()
-            .get(&SettingKey::WindowState)
-            .and_then(|c| c.load().as_option_window_state())
-            .flatten()
     }
 
     /// 解析后的界面语言（受支持的语言码；未设置时为系统语言），与 `sync_locale` 同口径。
@@ -1578,26 +1523,6 @@ impl Settings {
             cell.store(Arc::new(new_value.clone()));
         }
         Self::emit_setting_change(SettingKey::WpeEngineDir, &new_value);
-        Ok(())
-    }
-
-    pub fn save_window_state(&self, window_state: WindowState) -> Result<(), String> {
-        let cells = Self::cells();
-        let new_value = SettingValue::OptionWindowState(Some(window_state));
-        if let Some(cell) = cells.get(&SettingKey::WindowState) {
-            cell.store(Arc::new(new_value.clone()));
-        }
-        Self::emit_setting_change(SettingKey::WindowState, &new_value);
-        Ok(())
-    }
-
-    pub fn clear_window_state(&self) -> Result<(), String> {
-        let cells = Self::cells();
-        let new_value = SettingValue::OptionWindowState(None);
-        if let Some(cell) = cells.get(&SettingKey::WindowState) {
-            cell.store(Arc::new(new_value.clone()));
-        }
-        Self::emit_setting_change(SettingKey::WindowState, &new_value);
         Ok(())
     }
 

@@ -37,6 +37,7 @@
 - `build.yml` 的版本标签改成显式入参 `inputs.tag`（原来读 `github.ref_name`），`release.yml` 与 `release-ci-test.yml` 各自传入。
 - 三个 `Cache Rust` 加 `save-if: github.ref == 'refs/heads/main'`，只让默认分支写缓存。
 - 删掉主仓的 `.husky/pre-push` 钩子与无人引用的 `scripts/git/ensure-tag.mjs`：tag 现在是发布流水线的产物，push 前抢先打 tag 会让 gate 判成「tag 已存在 = 不是发布」，永远发不出版。（它此前也并未真正生效：读主仓根 `package.json` 的 `version`，而那里没有这个字段，每次 push 只打一行非阻断警告。）插件子仓 `src-crawler-plugins` 自己的同名钩子是它自己的发版流程，不受影响。
+- 删掉没人用的窗口状态设置 `windowState`：它从来没有被写入过（主窗口每次居中弹出）。`get_window_state` 命令、core 的 `WindowState` 与读写方法、app IPC 的 `SettingsGetWindowState`、前端的设置项与文案一起去掉；IPC 协议版本不变，旧设置文件里残留的 `windowState` 会被忽略、下次保存时消失。
 
 ### Fixed
 

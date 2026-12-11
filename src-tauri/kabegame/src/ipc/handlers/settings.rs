@@ -34,7 +34,6 @@ pub async fn handle_settings_request(req: &IpcRequest) -> Option<IpcResponse> {
         IpcRequest::SettingsGetWallpaperVideoPlaybackRate => {
             Some(get_wallpaper_video_playback_rate())
         }
-        IpcRequest::SettingsGetWindowState => Some(get_window_state()),
         IpcRequest::SettingsGetCurrentWallpaperImageId { target } => {
             Some(get_current_wallpaper_image_id(target.as_deref()))
         }
@@ -390,14 +389,6 @@ fn get_wallpaper_volume() -> IpcResponse {
 fn get_wallpaper_video_playback_rate() -> IpcResponse {
     let v = Settings::global().get_wallpaper_video_playback_rate();
     IpcResponse::ok_with_data("ok", serde_json::json!(v))
-}
-
-fn get_window_state() -> IpcResponse {
-    let v = Settings::global().get_window_state();
-    IpcResponse::ok_with_data(
-        "ok",
-        serde_json::to_value(v).unwrap_or(serde_json::Value::Null),
-    )
 }
 
 fn get_current_wallpaper_image_id(target: Option<&str>) -> IpcResponse {

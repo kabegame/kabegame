@@ -49,7 +49,6 @@ const WEB_READONLY_FEATURE_KEY_MAP: Partial<Record<AppSettingKey, string>> = {
   wallpaperRotationEnabled: "wallpaperRotation",
   wallpaperRotationIntervalMinutes: "wallpaperRotation",
   wallpaperMode: "wallpaper",
-  windowState: "windowState",
   autoLaunch: "autoLaunch",
   defaultDownloadDir: "defaultDownloadDir",
 };
