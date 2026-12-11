@@ -147,7 +147,7 @@ objdump -T root/usr/bin/kabegame | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail
 objdump -T root/usr/bin/kabegame | grep -c __isoc23
 ```
 
-## GitHub Actions（`build.yml` 的 `linux` job）
+## GitHub Actions（`build-linux.yml`）
 
 CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04（`ubuntu-22.04`），守卫直接放行，不用挂载：
 
@@ -158,9 +158,13 @@ CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04�
   虚拟机里平时碰不到这个问题：wpefont 的产物在共享的树里，`--if-stale` 见指纹没变就跳过。
 - **CEF**：`build:chromium --prebuilt`，不在 CI 里编；改了 `third-patches/cef` 要先在本机编好、发到 `kabegame-cef-builds`。
 - **缓存**：FFmpeg / x264 的 `install/` 按两个子模块的提交与构建脚本缓存（`.pc` 里的绝对路径在 runner 上固定）；Qt 6.6.3 按版本缓存。
+  只有 main 存，测试标签只读（原因见 `build.yml` 的文件头）。
 - **Plasma 插件**：对着 aqtinstall 装的 Qt 6.6.3 编，产物不在就让这一步失败（打包时没有产物只告警）。
 - **检查**：打包后解开 deb，主程序、helper 与 `libcef.so` 的 `GLIBC_` 上限不得超过 2.35、不得引用 `__isoc23_*`（同「验证」），
   插件的 `metadata.json` 要在包里。
+- **单独跑**：四个平台各一个 `build-<平台>.yml`，推 `v<版本>-ci-test-linux.<序号>` 标签只跑 Linux（见 `release-ci-test.yml` 的文件头）。
+  `build-android.yml` 也跑在 `ubuntu-22.04` 上，自己编宿主的 FFmpeg 与 debug 版 cli，FFmpeg 缓存与这里同键、但只读不存：
+  它装的 apt 包少，而 FFmpeg 的 configure 按装了什么库自动开功能，编出来的不能拿给 Linux 的安装包用。
 - 不用腾磁盘：runner 的系统盘 146 GB、开始时可用 87 GB（2026-12-08），删预装工具链那一步只会白白多花几分钟。
 
 ## rpm 包

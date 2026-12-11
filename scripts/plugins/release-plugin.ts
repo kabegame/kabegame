@@ -8,6 +8,7 @@ import { Component } from "./component-plugin.ts";
 import { OSPlugin } from "./os-plugin.ts";
 import { ensureDir, platformExeExt, readCargoTomlVersion, run } from "../utils.ts";
 import { ANDROID_PROJECT_DIR, ARTIFACT_DIR, RELEASE_DIR, ROOT } from "../utils.ts";
+import { signApkWithRotatedKey } from "../android-signing.ts";
 
 function walkFiles(dir: string): string[] {
   return glob.sync("**/*", {
@@ -243,6 +244,15 @@ export class ReleasePlugin extends BasePlugin {
           srcPath,
         });
         const dstPath = path.join(releaseDir, dstName);
+        if (OSPlugin.isAndroid && signApkWithRotatedKey(srcPath, dstPath)) {
+          this.log(
+            `signed ${path.relative(ROOT, srcPath)} -> ${path.relative(ROOT, dstPath)}（新旧两把 key）`,
+          );
+          continue;
+        }
+        if (OSPlugin.isAndroid) {
+          this.log("keystore.properties 没有配新 key（newPassword），这个 APK 只有旧签名，不能拿去发版");
+        }
         fs.copyFileSync(srcPath, dstPath);
         this.log(
           `copied ${path.relative(ROOT, srcPath)} -> ${path.relative(

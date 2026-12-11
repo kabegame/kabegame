@@ -17,7 +17,8 @@ name: Release
 # 为什么 Release 既不是 draft 也不是 prerelease：应用内更新会跳过这两种（见
 # cocs/updater/AUTO_UPDATE_FLOW.md），发成那样等于不发。asset 名必须含模式 token `-standard_`
 # 与平台 token（win `…x64-setup.exe` / mac `…aarch64.dmg` / linux `…amd64.deb`），
-# release-plugin.ts 产出的名字已经满足，所以这里原样挂上去即可。
+# release-plugin.ts 产出的名字已经满足，所以这里原样挂上去即可。Android 的 APK
+# （`Kabegame_<版本>_android-preview.apk`）不参与应用内更新，名字沿用 README 与文档里写的那个。
 #
 # AUR 的接力在 publish 之后显式 workflow_call 调 aur-publish.yml（它那边已经去掉 release:
 # published 触发器）：调用顺序写死，不依赖「谁建的 Release、事件发不发得出去」。
@@ -95,9 +96,11 @@ jobs:
     if: ${{ needs.gate.outputs.release == 'true' }}
     uses: ./.github/workflows/build.yml
     with:
-      # build.yml 用它给 artifact 命名并校验 Cargo.toml 版本。以前它读 github.ref_name，
-      # 那时触发器是 tag；现在触发器是 main，必须显式传。
+      # build.yml 用它给 artifact 命名。以前它读 github.ref_name，那时触发器是 tag；
+      # 现在触发器是 main，必须显式传。platform 不传，默认四个平台全跑
       tag: ${{ needs.gate.outputs.tag }}
+    # Android 的 APK 签名 secret
+    secrets: inherit
 
   publish:
     name: Publish
@@ -144,22 +147,23 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # 三个平台的包必须齐，而且名字要能被应用内更新认出来（见文件头注释）
+      # 四个平台的包必须齐，桌面的名字还要能被应用内更新认出来（见文件头注释）
       - name: Verify release assets
         run: |
           set -euo pipefail
           ls -la artifacts
-          for pattern in '*-standard_*_x64-setup.exe' '*-standard_*_aarch64.dmg' '*-standard_*_amd64.deb'; do
+          for pattern in '*-standard_*_x64-setup.exe' '*-standard_*_aarch64.dmg' '*-standard_*_amd64.deb' \
+            'Kabegame_*_android-preview.apk'; do
             # shellcheck disable=SC2086
             found=$(find artifacts -maxdepth 1 -name "$pattern" | head -1)
             if [ -z "$found" ]; then
-              echo "::error::no asset matching $pattern - the updater would not find it"
+              echo "::error::no asset matching $pattern"
               exit 1
             fi
             echo "  ok: $(basename "$found")"
           done
 
-      # Release body = 产物说明表格 + changelog。加表格是因为用户面对 exe / dmg / deb / rpm /
+      # Release body = 产物说明表格 + changelog。加表格是因为用户面对 exe / dmg / deb / rpm / apk /
       # cli 一堆文件时常不知道该下哪个。表格按 artifacts 里**实际存在**的文件生成，不写死清单，
       # 这样哪天少出一种包也不会列出不存在的文件。
       - name: Build the release notes
@@ -183,6 +187,7 @@ jobs:
           row 'MacOS-*.dmg' 'macOS（Apple 芯片）' '打开后把 Kabegame 拖进「应用程序」'
           row 'Linux-*.deb' 'Debian / Ubuntu（64 位）' '`sudo apt install ./<文件名>`'
           row 'Linux-*.rpm' 'Fedora / openSUSE（64 位）' '`sudo dnf install ./<文件名>`'
+          row 'Kabegame_*_android-preview.apk' 'Android 8.0 及以上（64 位 ARM）' '在手机上打开，允许安装未知来源的应用'
           # CLI 三个平台各一个、说明相同，合成一行
           cli=$(find artifacts -maxdepth 1 -name 'kabegame-cli-*' | wc -l)
           if [ "$cli" -gt 0 ]; then
@@ -204,7 +209,7 @@ jobs:
       # tag 是发布的产物而不是触发器。打在触发这次 run 的那个 main 提交上（= build job 构建的
       # 那一棵树），所以 main 天然包含它，不需要再把谁合进 main。
       # 这次 tag 推送不会触发别的流水线：release.yml 已经不听 tag，release-ci-test.yml 只认
-      # `v*.*.*-ci-test.*`。
+      # `v*.*.*-ci-test*`。
       - name: Create and push the tag
         run: |
           set -euo pipefail

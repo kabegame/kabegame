@@ -185,8 +185,8 @@ struct Foo {
 
 分支按版本归组：
 
-- 版本分支：`v<版本号>/main`，当前是 `v4.7.1/main`。
-- 项目分支：`v<版本号>/feat/<项目名>`，例如 `v4.7.1/feat/custom-titlebar`。
+- 版本分支：`v<版本号>/main`，当前是 `v4.7.2/main`。
+- 项目分支：`v<版本号>/feat/<项目名>`，例如 `v4.7.2/feat/custom-titlebar`。
 
 新开项目分支照这个命名，不要再用不带版本号的 `feat/<项目名>`。
 

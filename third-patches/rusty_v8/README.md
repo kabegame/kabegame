@@ -46,6 +46,25 @@ is stored raw (no gzip) — the dir is gitignored, so there's no committed-blob 
 The submodule is marked `ignore = dirty` in `.gitmodules` — the fat working tree (nested submodules +
 `target/` + baked fixups) is intentional and should not show in `git status`.
 
+## Prebuilt archives (CI and app-only developers)
+
+Building V8 needs this fat tree, ~15 GB and an hour or more, so CI never does it. `deno task build:v8 --pack`
+packs `bin/android/arm64/rusty_v8-build/` into
+`.kabegame/release/kabegame-<version>-aarch64-linux-android-rusty_v8@<id>.tar.zst` (one top-level
+`rusty_v8-build/` directory, deterministic tar), which is uploaded by hand to a release of
+[kabegame/kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds) — the same repository as the
+prebuilt CEF. `deno task build:v8 --prebuilt` finds the asset by its `-aarch64-linux-android-rusty_v8@<id>`
+suffix, checks the sha256 digest GitHub reports and replaces `bin/android/arm64/rusty_v8-build/`. The
+Android CI build (`.github/workflows/build-android.yml`) uses it.
+
+`<id>` is the first 9 hex digits of a sha256 over the three inputs that decide the archive: Cargo.lock's
+`v8` version, the `third/rusty_v8` commit recorded in the superproject (the gitlink, so the submodule
+does not need to be checked out), and the content of each patch here in file-name order (renumbering a
+patch does not change it). `--pack` refuses unless the fat tree is checked out at that commit, its
+`Cargo.toml` version equals Cargo.lock's, both patches are applied and the exported `.a` is byte-identical
+to the fat tree's `gn_out/obj/librusty_v8.a`. It cannot tell whether that `.a` was rebuilt after the
+patches last changed; run `deno task build:v8` before packing.
+
 ## Re-vendor (new v8 version)
 
 1. Bump `third/rusty_v8` to the tag matching the app's `v8` version; `git submodule update --init --recursive`.
@@ -53,3 +72,5 @@ The submodule is marked `ignore = dirty` in `.gitmodules` — the fat working tr
    regenerate them here.
 3. `deno task build:v8` — first run fetches nested submodules + NDK and builds from source (~15 GB),
    applying the patches and the three fresh-checkout fixups.
+4. `deno task build:v8 --pack` and upload the archive to a `kabegame-cef-builds` release; until then
+   CI's Android job fails at `build:v8 --prebuilt` with the id it looked for.

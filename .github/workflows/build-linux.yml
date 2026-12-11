@@ -1,0 +1,214 @@
+name: Build Linux
+
+# Linux 的构建，出 deb、rpm 与 kabegame-cli，挂成名为 kabegame-<tag>-<平台> 的 artifact。只由 build.yml 调用，
+# 入口、缓存规则与怎么单独跑一个平台都写在它的文件头。
+#
+# CEF 不在 CI 里编（几个小时、约 90 GB）：`build:chromium --prebuilt` 按 third/cef 打好补丁的源码算出 cef@<提交>，
+# 从 kabegame/kabegame-cef-builds 的 Releases 取对应的预编译包。改了 third-patches/cef 之后要先在本机编好 CEF、
+# 发到那个仓库，这里才找得到包。
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Version tag these artifacts belong to (e.g. v4.7.2 or v4.7.2-ci-test.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (x86_64)
+    # 必须是 22.04：最终链接在哪台机器上做，产物的 glibc 下限就是它的版本（2.35），更新的系统出的包在
+    # Ubuntu 22.04 / Debian 12 上起不来。`deno task b --release` 与 build:ffmpeg 在 Linux 上只认 Ubuntu 22.04
+    # （scripts/paths.ts 的 requireUbuntu2204），换 runner 会直接报错。见 cocs/build/LINUX_BUILD_WORKFLOW.md。
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    env:
+      CARGO_TERM_COLOR: always
+      DEBIAN_FRONTEND: noninteractive
+      # build:chromium --prebuilt 读 Releases 时带上，免得匿名 API 限流
+      GH_TOKEN: ${{ github.token }}
+      # build:wpefont 要 LLVM 20 起才认的 -wasm-use-legacy-eh=false，22.04 自带的 clang 14 不行；
+      # 用 apt.llvm.org 的 LLVM 21（同开发机），它自己目录下有 wasm-ld。只给 wpefont 用，不改系统的 clang
+      WPEFONT_CLANG: /usr/lib/llvm-21/bin/clang
+      QT_VERSION: "6.6.3"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # 同 build-macos.yml：浅克隆、不递归、不拉 third/rusty_v8；third/pipewire-rs 在 Linux 上真的会编
+      - name: Checkout submodules
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          set -- \
+            src-crawler-plugins \
+            packages/photoswipe-vue packages/kabegame-plugin-sdk packages/kabegame-types \
+            third/tauri third/deno third/cef third/cef-rs \
+            third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg \
+            third/freetype third/harfbuzz third/msdfgen third/pipewire-rs
+          git submodule update --init --depth 1 --jobs 8 -- "$@" \
+            || git submodule update --init --jobs 8 -- "$@"
+          git submodule status -- "$@"
+          df -h /
+
+      # 与构建虚拟机装的一致（LINUX_BUILD_WORKFLOW.md「guest 依赖」），另加：ninja（cef-dll-sys 编 libcef_dll wrapper）、
+      # zstd（解预编译 CEF）、libdbus-1-dev（tao 的 dbus）、libgl / libegl / libxkbcommon（Plasma 插件对着 Qt 6.6 编）。
+      # 不要 webkit2gtk / libsoup：tauri 补丁 21 起桌面构建不带 wry
+      - name: Install build tools
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo gpg --dearmor -o /usr/share/keyrings/apt.llvm.org.gpg
+          echo "deb [signed-by=/usr/share/keyrings/apt.llvm.org.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-21 main" \
+            | sudo tee /etc/apt/sources.list.d/llvm-21.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake ninja-build git curl file zstd nasm \
+            clang libclang-dev clang-21 lld-21 \
+            zlib1g-dev libssl-dev libgtk-3-dev libglib2.0-dev libdbus-1-dev libayatana-appindicator3-dev \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libgl-dev libegl-dev libxkbcommon-dev
+          "$WPEFONT_CLANG" --version | head -1
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+
+      - name: Install JavaScript dependencies
+        run: |
+          deno install --frozen
+          (cd src-crawler-plugins && deno install --frozen)
+
+      - name: Apply third-party patches
+        run: |
+          for repo in tauri deno cef cef-rs rsmpeg rusty_ffmpeg freetype harfbuzz pipewire-rs; do
+            deno task patch "$repo"
+          done
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          # 只有 main 存，见 build.yml 的文件头
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # Linux 的预编译包按 Chromium 的 sysroot 编，glibc 下限 2.25
+      - name: Install prebuilt CEF
+        run: deno task build:chromium --prebuilt
+
+      - name: FFmpeg cache key
+        id: ffmpeg
+        run: |
+          sources=$(git rev-parse HEAD:third/FFmpeg HEAD:third/x264 | shasum | cut -c1-16)
+          echo "key=ffmpeg-${{ runner.os }}-${{ runner.arch }}-$sources-${{ hashFiles('scripts/build-ffmpeg.ts', 'scripts/paths.ts') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bin/linux/x86_64/FFmpeg-build/install
+            bin/linux/x86_64/x264-build/install
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      - name: Build FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: deno task build:ffmpeg
+
+      - name: Save FFmpeg cache
+        if: github.ref == 'refs/heads/main' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            bin/linux/x86_64/FFmpeg-build/install
+            bin/linux/x86_64/x264-build/install
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      # Plasma 壁纸插件跑在用户的 plasmashell 进程里、用用户的 Qt，Qt 只向后兼容，所以对着 Plasma 6 的下限 6.6 编。
+      # apt 的 Qt 是 6.2，用 Qt 官方二进制（aqtinstall）；6.6 的 arch 名是 gcc_64（6.7 起改叫 linux_gcc_64）
+      - name: Restore Qt cache
+        id: qt-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Qt/${{ env.QT_VERSION }}
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-gcc_64
+
+      - name: Install Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m pip install --user aqtinstall
+          python3 -m aqt install-qt linux desktop "$QT_VERSION" gcc_64 -O ~/Qt
+
+      - name: Save Qt cache
+        if: github.ref == 'refs/heads/main' && steps.qt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Qt/${{ env.QT_VERSION }}
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-gcc_64
+
+      # 打包时 PlasmaWallpaperPlugin 只在没有产物时告警、照样出 deb，所以这里自己确认产物在
+      - name: Build Plasma wallpaper plugin
+        run: |
+          deno task build:plasma-plugin --qt ~/Qt/"$QT_VERSION"/gcc_64
+          test -f bin/linux/x86_64/plasma-wallpaper-plugin-build/package/org.kabegame.wallpaper/metadata.json
+
+      - name: Build scene wasm
+        run: |
+          deno task build:wpesl2wgsl
+          deno task build:wpefont
+
+      - name: Build kabegame-cli
+        run: deno task b -c kabegame-cli --release
+
+      - name: Generate PathQL client
+        run: deno task pathql:generate --skip-build
+
+      # 出 deb 与 rpm（rpm 的打包器是纯 Rust 的，不需要 rpmbuild），以发布资产名复制到 .kabegame/release/
+      - name: Build Kabegame
+        run: deno task b -c kabegame --release
+
+      # 22.04 上链接的不会超过 2.35；主要防预编译的 libcef.so 与缓存里的 FFmpeg 带进更新的符号（__isoc23_* 不带版本标签，
+      # 只看 GLIBC_ 会漏），以及 Plasma 插件没进包
+      - name: Verify packages
+        run: |
+          set -euo pipefail
+          cd .kabegame/release
+          deb=$(ls Linux-Kabegame-standard_*_amd64.deb)
+          rpm=$(ls Linux-Kabegame-standard_*_x86_64.rpm)
+          echo "deb: $deb"; echo "rpm: $rpm"
+          root="$RUNNER_TEMP/deb-root"
+          rm -rf "$root"
+          dpkg-deb -x "$deb" "$root"
+          for f in usr/bin/kabegame usr/lib/kabegame/kabegame-cef-helper usr/lib/kabegame/libcef.so; do
+            max=$(objdump -T "$root/$f" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)
+            echo "$f: $max"
+            if [ "$(printf '%s\n' "$max" GLIBC_2.35 | sort -V | tail -1)" != GLIBC_2.35 ]; then
+              echo "::error::$f requires $max, newer than GLIBC_2.35"
+              exit 1
+            fi
+            if objdump -T "$root/$f" | grep -q __isoc23_; then
+              echo "::error::$f references __isoc23_* (glibc 2.38+)"
+              exit 1
+            fi
+          done
+          find "$root" -path '*org.kabegame.wallpaper/metadata.json' | grep . \
+            || { echo "::error::Plasma wallpaper plugin is missing from $deb"; exit 1; }
+          ls -la
+          df -h /
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kabegame-${{ inputs.tag }}-linux-x86_64
+          path: .kabegame/release/*
+          if-no-files-found: error
+          retention-days: 14
