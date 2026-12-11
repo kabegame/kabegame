@@ -19,6 +19,19 @@
  * 仅 Linux 宿主（NDK 工具链按 linux-x86_64）。首次拉取 nested submodules + NDK 需 ≥15 GB 磁盘、可联网。
  * 另需 clang 19+ 的 libclang（build.rs 在 V8_FROM_SOURCE 下总跑 bindgen）——脚本自动探测 llvm-19。
  *
+ * 用法：
+ *   deno task build:v8              从源码编（上面说的胖树，增量）
+ *   deno task build:v8 --prebuilt   不编，下载与当前源码对应的预编译包，解成上面两个产物（替换已有的）
+ *   deno task build:v8 --pack       把编好的产物打成预编译包，放到 .kabegame/release/，交给人工上传
+ *
+ * 预编译包挂在 kabegame/kabegame-cef-builds 的 Releases 上（与 CEF 的同一个仓库，见 prebuilt-releases.ts），
+ * 包名 `kabegame-<版本>-aarch64-linux-android-rusty_v8@<指纹>.tar.zst`，包里只有一个顶层 `rusty_v8-build/`。
+ * 指纹（prebuiltId）只取决于决定产物内容的三样：Cargo.lock 里 v8 的版本、仓库记录的 third/rusty_v8 提交、
+ * third-patches/rusty_v8 各补丁的内容（不看文件名），所以不用检出那棵胖树就能算——CI 与只做 App 的开发者
+ * 用 `--prebuilt`，宿主不限 Linux（产物只看目标三元组）。三样里任何一样变了都找不到包，只能在 x86_64 Linux 上
+ * 真编一次、`--pack`、上传。`--pack` 核对胖树的检出与补丁就是当前源码、导出的 `.a` 与胖树刚编出来的逐字节
+ * 相同；补丁改了却没重编时胖树产物仍是旧的，这一点核对不到（同 CEF 的打包）。
+ *
  * 环境变量：
  *   GN / NINJA   指向「真 chromium 树」的 gn / ninja（非 depot_tools 包装脚本）。默认复用
  *                CHROMIUM_DIR 下 chromium 自带的 gn/ninja；按需覆盖。
@@ -34,12 +47,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   CHROMIUM_DIR,
   repoBuildDir,
   ROOT,
   THIRD_DIR,
 } from "./paths.ts";
+import { readCargoTomlVersion, RELEASE_DIR } from "./utils.ts";
+import {
+  downloadPrebuiltAsset,
+  listPrebuiltReleases,
+  PREBUILT_REPO,
+  type ReleaseAsset,
+  sha256File,
+} from "./prebuilt-releases.ts";
 
 const TARGET = "aarch64-linux-android";
 const SUB = path.join(THIRD_DIR, "rusty_v8");
@@ -55,6 +77,16 @@ const ARCHIVE_OUT = path.join(
 const BINDING_OUT = path.join(
   OUT_DIR,
   `src_binding_simdutf_release_${TARGET}.rs`,
+);
+/** 胖树里 cargo 编出来的静态库（build 拷走它，`--pack` 拿它核对导出的那份）。 */
+const FAT_TREE_ARCHIVE = path.join(
+  SUB,
+  "target",
+  TARGET,
+  "release",
+  "gn_out",
+  "obj",
+  "librusty_v8.a",
 );
 
 function log(message: string): void {
@@ -299,7 +331,215 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-function main(): void {
+/** third-patches/rusty_v8 顶层的补丁，按文件名排序（即应用顺序）。 */
+function listPatchFiles(): string[] {
+  if (!fs.existsSync(PATCH_DIR) || !fs.statSync(PATCH_DIR).isDirectory()) {
+    die(`缺少补丁目录: ${PATCH_DIR}`);
+  }
+  return fs.readdirSync(PATCH_DIR)
+    .filter((name) => name.endsWith(".patch"))
+    .map((name) => {
+      if (!/^\d{2}-.+\.patch$/.test(name)) {
+        die(`补丁文件名须为两位编号加名称: ${name}`);
+      }
+      return name;
+    })
+    .sort()
+    .map((name) => path.join(PATCH_DIR, name));
+}
+
+/** Cargo.lock 里 v8 crate 的版本，即 App 实际链接的那个。 */
+function lockedV8Version(): string {
+  const lock = fs.readFileSync(path.join(ROOT, "Cargo.lock"), "utf8");
+  const match = /\[\[package\]\]\nname = "v8"\nversion = "([^"]+)"/.exec(lock);
+  if (!match) die("Cargo.lock 里没有 v8 包");
+  return match[1];
+}
+
+/** 仓库 HEAD 记录的 third/rusty_v8 提交（gitlink），不要求子模块已检出。 */
+function pinnedRustyV8Commit(): string {
+  const commit = captureOptional("git", ["rev-parse", "HEAD:third/rusty_v8"]);
+  if (!commit || !/^[0-9a-f]{40}$/.test(commit)) {
+    die("读不出仓库记录的 third/rusty_v8 提交（git rev-parse HEAD:third/rusty_v8）");
+  }
+  return commit;
+}
+
+/**
+ * 预编译包的指纹：v8 版本、third/rusty_v8 提交、各补丁内容的 sha256，取前 9 位。
+ * 补丁只认内容不认文件名，重编号不换包；补丁之间的顺序由文件名决定，算在内容序列里。
+ */
+function prebuiltId(): string {
+  const hash = createHash("sha256");
+  hash.update(`v8 ${lockedV8Version()}\n`);
+  hash.update(`rusty_v8 ${pinnedRustyV8Commit()}\n`);
+  for (const patchFile of listPatchFiles()) {
+    hash.update(`${createHash("sha256").update(fs.readFileSync(patchFile)).digest("hex")}\n`);
+  }
+  return hash.digest("hex").slice(0, 9);
+}
+
+/** 包名的结尾（不含 Kabegame 版本）：找包只认它，同 CEF 只认 `-<三元组>-cef@<提交>`。 */
+function prebuiltStem(id: string): string {
+  return `-${TARGET}-rusty_v8@${id}.tar.zst`;
+}
+
+/** 包里唯一的顶层目录，解到 bin/android/arm64/ 下即 OUT_DIR。 */
+const PACKAGE_DIR_NAME = path.basename(OUT_DIR);
+
+/**
+ * `--prebuilt`：下载与当前源码对应的预编译包，解压成 OUT_DIR（替换已有的）。
+ * 下载、解压都落在 OUT_DIR 旁边，校验通过才换进去，失败不动已有的产物。
+ */
+async function installPrebuilt(): Promise<void> {
+  requireCommand("git");
+  requireCommand("zstd", "装 zstd（apt install zstd / brew install zstd）");
+  requireCommand("tar");
+
+  const id = prebuiltId();
+  const stem = prebuiltStem(id);
+  log(`v8 ${lockedV8Version()}，rusty_v8@${id}`);
+
+  const releases = await listPrebuiltReleases().catch((e: Error) => die(e.message));
+  let found: { tag: string; asset: ReleaseAsset } | undefined;
+  for (const release of releases) {
+    const asset = release.assets.find((a) => a.name.endsWith(stem));
+    if (asset) {
+      found = { tag: release.tag_name, asset };
+      break;
+    }
+  }
+  if (!found) {
+    const published = releases
+      .flatMap((r) => r.assets.map((a) => a.name))
+      .filter((name) => name.includes(`-${TARGET}-rusty_v8@`));
+    die(
+      [
+        `${PREBUILT_REPO} 没有 rusty_v8@${id} 的预编译包（找的是 *${stem}）。`,
+        published.length
+          ? `已发的包：\n${published.map((name) => `  ${name}`).join("\n")}`
+          : "还没发过 rusty_v8 的包。",
+        "升级了 v8、改过 third-patches/rusty_v8 或 third/rusty_v8 的提交时，在 x86_64 Linux 上",
+        "deno task build:v8 && deno task build:v8 --pack，再把包传到那个仓库的 Release。",
+      ].join("\n"),
+    );
+  }
+  const { tag, asset } = found;
+  log(`使用 ${tag} 的 ${asset.name}（${formatSize(asset.size)}）`);
+
+  const workDir = `${OUT_DIR}.prebuilt`;
+  const archive = path.join(workDir, `${PACKAGE_DIR_NAME}.tar.zst`);
+  const tarFile = archive.slice(0, -".zst".length);
+  const unpackDir = path.join(workDir, "unpack");
+  fs.rmSync(workDir, { recursive: true, force: true });
+  fs.mkdirSync(unpackDir, { recursive: true });
+  try {
+    const verified = await downloadPrebuiltAsset(asset, archive)
+      .catch((e: Error) => die(e.message));
+    log(verified ? "sha256 校验通过" : "这个附件没有摘要，跳过校验");
+
+    run("zstd", ["-d", "-q", "-f", archive, "-o", tarFile], {
+      failureMessage: `zstd 解压 ${asset.name} 失败`,
+    });
+    run("tar", ["-xf", tarFile, "-C", unpackDir], {
+      failureMessage: `tar 解包 ${asset.name} 失败`,
+    });
+    const unpacked = path.join(unpackDir, PACKAGE_DIR_NAME);
+    for (const file of [ARCHIVE_OUT, BINDING_OUT]) {
+      if (!fs.existsSync(path.join(unpacked, path.basename(file)))) {
+        die(`${asset.name} 里没有 ${PACKAGE_DIR_NAME}/${path.basename(file)}`);
+      }
+    }
+    fs.rmSync(OUT_DIR, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(OUT_DIR), { recursive: true });
+    fs.renameSync(unpacked, OUT_DIR);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+  log(`预编译 rusty_v8 已解压到 ${displayPath(OUT_DIR)} ✓`);
+}
+
+/**
+ * `--pack`：把 OUT_DIR 打成预编译包放到 .kabegame/release/。先核对它确实是当前源码编出来的：
+ * 胖树检出的是仓库记录的提交、v8 版本与 Cargo.lock 一致、补丁全部打着、导出的 `.a` 与胖树产物相同。
+ */
+async function pack(): Promise<void> {
+  if (process.platform !== "linux") {
+    die(`--pack 只在编过 V8 的 Linux 宿主上跑（host: ${process.platform}）。`);
+  }
+  requireCommand("git");
+  requireCommand("zstd", "apt install zstd");
+  requireCommand("tar");
+  if (!fs.existsSync(path.join(SUB, "Cargo.toml"))) {
+    die("third/rusty_v8 没有检出：--pack 要在编过 V8 的那棵胖树旁边跑。");
+  }
+
+  const pinned = pinnedRustyV8Commit();
+  const checkedOut = captureOptional("git", ["-C", SUB, "rev-parse", "HEAD"]);
+  if (checkedOut !== pinned) {
+    die(
+      `third/rusty_v8 检出的是 ${checkedOut ?? "?"}，仓库记录的是 ${pinned}。` +
+        "先提交子模块的改动（或 git submodule update）再编、再打包。",
+    );
+  }
+  const subVersion = /^version\s*=\s*"([^"]+)"/m.exec(
+    fs.readFileSync(path.join(SUB, "Cargo.toml"), "utf8"),
+  )?.[1];
+  const locked = lockedV8Version();
+  if (subVersion !== locked) {
+    die(`third/rusty_v8 是 v8 ${subVersion ?? "?"}，Cargo.lock 锁的是 ${locked}，两者必须相同。`);
+  }
+  for (const patchFile of listPatchFiles()) {
+    if (
+      !commandSucceeds("git", ["-C", SUB, "apply", "--reverse", "--check", patchFile])
+    ) {
+      die(`${path.basename(patchFile)} 没有打在 third/rusty_v8 上：先 deno task build:v8。`);
+    }
+  }
+  for (const file of [ARCHIVE_OUT, BINDING_OUT, FAT_TREE_ARCHIVE]) {
+    if (!fs.existsSync(file)) die(`缺少 ${displayPath(file)}：先 deno task build:v8。`);
+  }
+  if (await sha256File(ARCHIVE_OUT) !== await sha256File(FAT_TREE_ARCHIVE)) {
+    die(
+      `${displayPath(ARCHIVE_OUT)} 与胖树产物 ${displayPath(FAT_TREE_ARCHIVE)} 不同：` +
+        "先 deno task build:v8 把最新产物导出来。",
+    );
+  }
+
+  const id = prebuiltId();
+  const name = `kabegame-${readCargoTomlVersion()}${prebuiltStem(id)}`;
+  const output = path.join(RELEASE_DIR, name);
+  const staging = path.join(RELEASE_DIR, `.rusty_v8-pack`);
+  const tarFile = path.join(staging, `${PACKAGE_DIR_NAME}.tar`);
+  fs.rmSync(staging, { recursive: true, force: true });
+  fs.mkdirSync(path.join(staging, PACKAGE_DIR_NAME), { recursive: true });
+  try {
+    for (const file of [ARCHIVE_OUT, BINDING_OUT]) {
+      fs.copyFileSync(file, path.join(staging, PACKAGE_DIR_NAME, path.basename(file)));
+    }
+    // 排序、属主、时间都钉死：同一份产物打两次得到同样的字节
+    run("tar", [
+      "--sort=name",
+      "--owner=0",
+      "--group=0",
+      "--numeric-owner",
+      "--mtime=@0",
+      "-cf",
+      tarFile,
+      "-C",
+      staging,
+      PACKAGE_DIR_NAME,
+    ]);
+    run("zstd", ["-19", "-T0", "-q", "-f", tarFile, "-o", output]);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+  log(`wrote ${formatSize(fs.statSync(output).size)}  ${displayPath(output)}`);
+  log(`sha256 ${await sha256File(output)}`);
+  log(`上传到 ${PREBUILT_REPO} 的 Release（tag 用 Kabegame 版本，如 v${readCargoTomlVersion()}）。`);
+}
+
+function buildFromSource(cargoArgs: string[]): void {
   if (process.platform !== "linux") {
     die(`build-v8.ts only runs on Linux (host: ${process.platform}).`);
   }
@@ -349,20 +589,7 @@ function main(): void {
   // 全部顶层 *.patch 都打到 third/rusty_v8；02 的路径带 build/ 前缀，
   // git apply 会跨进嵌套 build 子模块。
   log("ensuring kabegame patches …");
-  if (!fs.existsSync(PATCH_DIR) || !fs.statSync(PATCH_DIR).isDirectory()) {
-    die(`缺少补丁目录: ${PATCH_DIR}`);
-  }
-  const patchFiles = fs.readdirSync(PATCH_DIR)
-    .filter((name) => name.endsWith(".patch"))
-    .map((name) => {
-      if (!/^\d{2}-.+\.patch$/.test(name)) {
-        die(`补丁文件名须为两位编号加名称: ${name}`);
-      }
-      return name;
-    })
-    .sort()
-    .map((name) => path.join(PATCH_DIR, name));
-  for (const patchFile of patchFiles) applyPatch(SUB, patchFile);
+  for (const patchFile of listPatchFiles()) applyPatch(SUB, patchFile);
 
   const env: NodeJS.ProcessEnv = { ...process.env };
   // bindgen 需要 clang 19+ 的 libclang——build.rs 在 V8_FROM_SOURCE 下总会跑 bindgen
@@ -407,20 +634,12 @@ function main(): void {
       TARGET,
       "--features",
       "simdutf",
-      ...process.argv.slice(2),
+      ...cargoArgs,
     ],
     { env },
   );
 
-  const archiveIn = path.join(
-    SUB,
-    "target",
-    TARGET,
-    "release",
-    "gn_out",
-    "obj",
-    "librusty_v8.a",
-  );
+  const archiveIn = FAT_TREE_ARCHIVE;
   if (!fs.existsSync(archiveIn) || !fs.statSync(archiveIn).isFile()) {
     die(`构建未产出 ${archiveIn}`);
   }
@@ -462,6 +681,22 @@ function main(): void {
     "done. Android build picks these up via mode-plugin " +
       "(RUSTY_V8_ARCHIVE / RUSTY_V8_SRC_BINDING_PATH).",
   );
+  log("要给 CI 用的话：deno task build:v8 --pack，再把包传到预编译仓库。");
 }
 
-main();
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const prebuilt = args.includes("--prebuilt");
+  const packing = args.includes("--pack");
+  if (prebuilt && packing) die("--prebuilt 与 --pack 不能同时使用");
+  if (prebuilt || packing) {
+    const extra = args.filter((a) => a !== "--prebuilt" && a !== "--pack");
+    if (extra.length) die(`--prebuilt / --pack 不接受其它参数：${extra.join(" ")}`);
+    await (prebuilt ? installPrebuilt() : pack());
+    return;
+  }
+  // 其余参数原样交给 cargo build
+  buildFromSource(args);
+}
+
+await main();

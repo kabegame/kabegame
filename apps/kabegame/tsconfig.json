@@ -3,8 +3,7 @@
   "compilerOptions": {
     "noFallthroughCasesInSwitch": false,
     "paths": {
-      "@/*": ["./src/*"],
-      "@kabegame/pathql-client": ["../../packages/kabegame-pathql-client/index.ts"]
+      "@/*": ["./src/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "./*.ts"]

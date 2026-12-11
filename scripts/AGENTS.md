@@ -178,8 +178,6 @@ deno task format                 # Prettier 格式化前端源码（apps/ 与 pa
                                  # 规则见 .cursor/rules/code-formatting.mdc；packages 范围与排除项
                                  # 见 packages/AGENTS.md
 deno task format:check           # 同上但只检查不写入（prettier --check），退出码非 0 即有文件不合规
-deno task pathql:generate        # 生成 PathQL 客户端 packages/kabegame-pathql-client/index.ts
-                                 # 生成方式与入库边界见 packages/AGENTS.md
 deno task patch deno             # 将 third/deno 重置到干净基线，然后应用完整补丁序列
 deno task patch deno -r          # 将 third/deno 重置到干净基线
 deno task patch --all --check    # 试运行所有由补丁管理器管理的 third-patches/* 序列
@@ -212,7 +210,7 @@ deno task build:chromium --prebuilt  # 不编：按 third/cef 打好补丁的源
                                  # 包格式按本机有什么工具挑：有 zstd + tar 就取更小的 .tar.zst，否则取内容相同的
                                  # .zip（unzip / bsdtar / Windows 的 Expand-Archive），所以 CI 上不必为它装 zstd。
                                  # 有 GH_TOKEN / GITHUB_TOKEN 就带上（放宽 API 限流）。
-                                 # .github/workflows/release.yml 用它取 CEF。
+                                 # CI 的三个桌面平台用它取 CEF。
 deno task build:wpesl2wgsl       # 把 src-tauri/wpesl2wgsl（WPE 着色器 → WGSL）编成 wasm，
                                  # 输出 bin/wasm/wpesl2wgsl/wpesl2wgsl.wasm（已被 git 忽略，与平台无关）。
                                  # 需要 rustup 目标 wasm32-unknown-unknown（缺失时报错并给出 rustup target add 命令）；
@@ -237,6 +235,17 @@ deno task build:wpefont          # 把 FreeType 2.14.3 + HarfBuzz 15.0.0 + msdfg
 deno task build:ffmpeg --target android  # 通过环境中的 NDK（NDK_HOME 等）交叉编译 aarch64 FFmpeg
                                  # 输出到已被 git 忽略的 bin/android/arm64/FFmpeg-build/（可通过
                                  # 命令重现，不提交）。执行 Android Cargo 构建/检查前必须先运行此命令。
+deno task build:v8               # 从 third/rusty_v8 胖树交叉编译 aarch64-linux-android 的 librusty_v8.a（仅 Linux，
+                                 # 首次约 15 GB），导出到 bin/android/arm64/rusty_v8-build/（git 忽略）。其余参数交给 cargo build。
+                                 # 见 third-patches/rusty_v8/README.md。
+deno task build:v8 --prebuilt    # 不编：按 Cargo.lock 的 v8 版本、仓库记录的 third/rusty_v8 提交与补丁内容算出
+                                 # rusty_v8@<指纹>，从 kabegame/kabegame-cef-builds 的 Releases 找
+                                 # `*-aarch64-linux-android-rusty_v8@<指纹>.tar.zst`，校验 sha256 后解压替换
+                                 # bin/android/arm64/rusty_v8-build/。不用检出 third/rusty_v8，宿主不限 Linux；要 zstd + tar。
+                                 # .github/workflows/build-android.yml 用它取 V8。
+deno task build:v8 --pack        # 核对胖树检出的是仓库记录的提交、补丁都打着、导出的 .a 与胖树产物相同，
+                                 # 再打成 .kabegame/release/kabegame-<版本>-aarch64-linux-android-rusty_v8@<指纹>.tar.zst
+                                 # （tar 的排序 / 属主 / 时间钉死），打印 sha256；上传到 kabegame-cef-builds 的 Release 由人来做。
 ```
 
 ### 验证流程

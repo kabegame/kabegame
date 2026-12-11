@@ -22,7 +22,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import AndroidPickerDuration from "@/components/AndroidPickerDuration.vue";
 import KbNumber from "@/components/common/form/KbNumber.vue";
 import { useUiStore } from "@/stores/ui";

@@ -760,7 +760,7 @@ iframe 里的右键到不了父页面（DOM 事件不跨 frame），所以垫片
     平移。只看指针事件的修饰键、不听键盘：拖动中焦点可能在 iframe 里（`keepFocusOutOfFrames` 等左键松开才还）。平移的同一次拖动
     也照常注入进了壁纸（接受）。
   - 中键：平移，不看 Ctrl；一律阻止默认（中键自动滚动）。
-  - 画布里要能点的元素（带 `data-wallpaper-clickable`，如缩略图底部的「我就要看」，选择器 `WALLPAPER_CLICKABLE_SELECTOR` 在
+  - 画布里要能点的元素（带 `data-wallpaper-clickable`，如失败原因下面的「我就要看」「打开设置」，选择器 `WALLPAPER_CLICKABLE_SELECTOR` 在
     `framePointer.ts`）在覆盖层下面收不到点击：左键按下时按位置（`document.elementsFromPoint`）找到它就不平移，松开时还在同一个
     元素上才 `click()` 它；悬停时光标为手形。同一次点击照常注入进了壁纸（显示不了时宿主不在画，无影响）。
   - 右键：冒泡到预览容器弹菜单。
@@ -866,10 +866,10 @@ iframe 里的右键到不了父页面（DOM 事件不跨 frame），所以垫片
     清晰的缩略图、没有文字，就是没加载出来）；场景按宿主上报的进度画（规则见 [scene/HOST.md](scene/HOST.md)「加载进度」），网页壁纸
     只有不定进度条与「加载中」。实时画面出来时走满、停 200 ms 再淡出（模糊一起淡掉）；换一张从头再来。Android / Web 没有。
     **显示不了**（`fail(reasons)`，用户定）：文字与进度条变红、走满，标题「喵呜，这张壁纸渲染失败了呢」（用户定；超时是「加载超时」），下面一行是原因（宿主报的键，
-    `; ` 连接，最多两行；超时不列）；停 200 ms 后模糊与中间那块淡出，红字原因换到缩略图底部（`placement="bottom"`，不模糊、没有进度条）
+    `; ` 连接，最多两行；超时不列）；停 200 ms 后模糊与中间那块淡出，红字原因换到缩略图正中（`variant="caption"`，不模糊、没有进度条，底色不透明；2026-12-11 用户定由底部改到正中）
     留着，直到实时画面出来（改属性后又能渲染）或换图。
     **屏幕上的大小固定**：预览画布按壁纸分辨率排版再整体缩放（3840×2160 缩到约 0.25 倍），覆盖层按 200 ms 量自己的显示缩放
-    （`displayScaleOf`，含 Panzoom），中间那块反向缩放、宽度取 320 px 与显示宽度 70% 的较小值（底部那块 480 px 与 90%），模糊半径
+    （`displayScaleOf`，含 Panzoom），中间那块反向缩放、宽度取 320 px 与显示宽度 70% 的较小值（失败后留下的那块按文字收窄，上限是 480 px 与 90%），模糊半径
     除以缩放；不这样做文字只剩一两个像素。那一块按覆盖层绝对定位、`translate(-50%)` 对中，不用 grid 居中：小场景放大显示时（如
     dino_run，排版宽 343 px）它的排版宽度比场景还宽，grid 的列被撑开、从左边排起，中心会偏右（2026-11-16 修）。覆盖层必须是单根
     组件、由调用方定位（`absolute inset-0`），调用方的定位类才落得到。
@@ -961,8 +961,9 @@ tauri 补丁 19 起，CEF 下**每个子 frame 都有 Tauri 的 IPC 桥**（包�
   `get_wpe_scene_force_render` 并跟 `setting-change`。切换就是场景实时画面的刷新键（用户定）：`ImageContent` 按它给
   `WpeWallpaperContent` 换 key 重挂、回到加载初态，进度从 0 重走（缩略层不动、不再发 ready），不然要等宿主整场重载完才有反应、
   看着像没生效；网页壁纸不看它、不重挂。
-  - **原因下面的提示**（`WpeLoadingOverlay` 的 `forceRenderPrompt`，`ImageContent` 在场景显示不了、还没开强制渲染、原因不是
-    `render:timeout` / `host:*` 时给）：预览（调用方给 `offerForceRender`）是「我就要看」链接文字（用户定：不做成按钮），点了确认后
+  - **原因下面的补救**（`WpeLoadingOverlay` 的 `remedy`，`ImageContent` 的 `failureRemedy` 定）：找不到 WPE 安装目录（`assets:missing`）时是
+    打开设置，规则见 [scene/HOST.md](scene/HOST.md)「找不到 WPE 安装目录」；其余场景显示不了、还没开强制渲染、原因不是
+    `render:timeout` / `host:*` 时是强制渲染：预览（调用方给 `offerFailureRemedy`）是「我就要看」链接文字（用户定：不做成按钮），点了确认后
     打开这张的强制渲染；预览画布上盖着拦指针的覆盖层，它把左键点击转交给带 `data-wallpaper-clickable` 的元素（见下「预览放大」的
     覆盖层）。桌面（壁纸变体）点不到，是一行文字「可以打开壁纸设置 -> 强制渲染」（用户定）。
   - **应用背景一律强制渲染**（用户定）：`useWpePreviewPlayback(…, { forceRender: true })`，不看这张的预览设置，也就没有提示。

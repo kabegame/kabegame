@@ -12,7 +12,7 @@
 import { computed, ref, watch } from "vue";
 import { resolveManifestText, useI18n } from "@kabegame/i18n";
 import { kameMessage } from "@/utils/kameMessage";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useUiStore } from "@/stores/ui";
 import { useWallpaperCapabilities } from "@/composables/useWallpaperCapabilities";
 import KbSegmentedControl from "@/components/common/form/KbSegmentedControl.vue";

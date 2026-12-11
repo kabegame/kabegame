@@ -33,7 +33,7 @@
 import { computed } from "vue";
 import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
 import { useI18n } from "@kabegame/i18n";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { BUILTIN_COLOR_THEMES, colorThemeName, findColorTheme } from "@/theme/colorTheme";
 
 const { locale } = useI18n();

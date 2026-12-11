@@ -66,6 +66,9 @@ export interface WallpaperPlayback {
   style?: Mode;
 }
 
+/** 壁纸显示不了时，用户自己能做的补救：打开这张壁纸的强制渲染，或去设置里指定 Wallpaper Engine 目录。 */
+export type WpeFailureRemedy = "forceRender" | "openSettings";
+
 /** `Wallpaper` 暴露给壁纸窗口调试面板的只读状态。 */
 export interface WallpaperDebugState {
   mode: Mode;

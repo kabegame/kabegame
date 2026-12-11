@@ -11,7 +11,7 @@ vi.mock("@kabegame/i18n", () => ({
   i18n: { global: { t: (key: string) => key } },
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mocks.openUrl }));
-vi.mock("../composables/useSettingChoice", () => ({
+vi.mock("../composables/settings/useSettingChoice", () => ({
   resolveSettingWithPrompt: mocks.resolveSettingWithPrompt,
 }));
 vi.mock("../env", () => ({ IS_ANDROID: true, IS_WEB: false }));

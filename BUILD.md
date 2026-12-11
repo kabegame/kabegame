@@ -60,13 +60,23 @@ deno task build:ffmpeg
 ```
 
 ### v8
-rusty_v8 官方没有继续支持安卓二进制，kabegame自己编译了aarch64版本的
+rusty_v8 官方没有继续支持安卓二进制，kabegame自己编译了aarch64版本的。只构建桌面端不需要这一步。
+
+**直接下载**：没升级 v8、没改 `third-patches/rusty_v8` 的话，用 [kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds/releases) 的预编译包（和 CEF 放在一起），Linux、macOS 宿主都能用：
+
+```sh
+deno task build:v8 --prebuilt
+```
+
+包名里的 `rusty_v8@<指纹>` 由 `Cargo.lock` 里 v8 的版本、仓库记录的 `third/rusty_v8` 提交和补丁内容算出来，脚本据此找包、校验 sha256 后解压成 `bin/android/arm64/rusty_v8-build/`。需要 `zstd` 与 `tar`。找不到就说明这三样有变化，要自己编。
+
+**自己编**（只能在 x86_64 Linux 上，首次约 15 GB、要联网）：
 
 ```sh
 deno task build:v8
 ```
 
-注意还需要安装NDK工具链。
+注意还需要安装NDK工具链。编好之后 `deno task build:v8 --pack` 把产物打成预编译包放到 `.kabegame/release/`，上传到 kabegame-cef-builds 的 Release，CI 的 Android job 才找得到。
 
 ### cef
 
@@ -185,8 +195,24 @@ Linux 一次构建同时出两个包，内容相同、只是包装不同：
 程序多链接了一个系统库时，`tauri.conf.json.handlebars` 里 deb 的 `depends`（写包名）与 rpm 的 `depends`（写库名，如
 `libgtk-3.so.0()(64bit)`）要一起加，否则对应发行版上装得上却起不来。
 
-构建安卓用 `deno task b -c kabegame --mode android --release`
+构建安卓用 `deno task b -c kabegame --mode android --release`（先准备好安卓的 FFmpeg 与上面的 v8，打插件包还要 release 版的 `kabegame-cli`，或用 `KABEGAME_CLI` 指定别的）。
+产物复制到 `.kabegame/release/Kabegame_<版本>_android-preview.apk`，只含 arm64-v8a。release 签名读安卓工程根的 `keystore.properties`（被 git 忽略，
+`storeFile` 相对 `app/`、`keyAlias`、`password`），没有它时退回 `~/.android/debug.keystore`；CI 从仓库 secret 还原它（见 `.github/workflows/build-android.yml`）。
+发版的 APK 用新旧两把 key 签：Android 13 起认新 key（`keystore.properties` 的 `newStoreFile` / `newKeyAlias` / `newPassword`），12 及以下认旧 key，装过旧版的都能直接覆盖升级。
+没配新 key 时照样能出包，只是不能拿去发版，原因见 `scripts/android-signing.ts`。
+CI 的 Android job 不打插件包，从 [插件仓库](https://github.com/kabegame/crawler-plugins/releases) 的 Release 下载 `src-crawler-plugins` 记录的那个提交对应的版本。
+所以更新了 `src-crawler-plugins` 之后，要先在插件仓库发版，再发主程序或推测试标签，否则 Android job 会报错停下。
+
 构建web用 `deno task build:web`，这会启动一个docker容器构建，固定的 aliyun centos 分发系统镜像构建。
+
+想在 GitHub Actions 上试打包，推一个测试标签即可，安装包挂在那次运行的 artifact 里，不会发布：
+
+| 标签 | 跑哪些 | 例子 |
+| --- | --- | --- |
+| `v<版本>-ci-test.<序号>` | 四个平台全跑 | `v4.7.1-ci-test.1` |
+| `v<版本>-ci-test-<平台>.<序号>` | 只跑一个，平台是 `macos` / `linux` / `windows` / `android` | `v4.7.1-ci-test-android.1` |
+
+`<版本>` 要与 `Cargo.toml` 一致。测试标签能读 main 存下的构建缓存，自己不存。
 
 当前版本通过以下命令设置，例如 4.7.0
 

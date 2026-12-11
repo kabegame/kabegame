@@ -41,7 +41,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     onmessage: (message: unknown) => void = () => {};
   },
   invoke: vi.fn(async (command: string) =>
-    command === "wpe_scene_target" ? { path: "P:/test", sceneAssets: [] } : "disabled",
+    command === "wpe_scene_target" ? { path: "P:/test", sceneAssets: ["P:/we/assets"] } : "disabled",
   ),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));

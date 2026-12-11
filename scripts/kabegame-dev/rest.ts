@@ -60,6 +60,7 @@ export interface DevBackend {
   click(target: string, selector: string): Promise<ClickResponse>;
   text(target: string, selector: string): Promise<string>;
   invoke(command: string, args: Record<string, unknown>): Promise<unknown>;
+  devCmd(name: string, args: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
   consoleStart(target: string): Promise<ConsoleStartResponse>;
   consoleRead(id: string, since: number): Promise<ConsoleBatch>;
   consoleStop(id: string): Promise<ConsoleStopResponse>;
@@ -294,6 +295,18 @@ export function createRestHandler(backend: DevBackend) {
         const args = body.args ?? {};
         if (!args || typeof args !== "object" || Array.isArray(args)) throw badRequest("args 要是对象");
         json(res, { value: await backend.invoke(str(body, "command")!, args as Record<string, unknown>) });
+      },
+    },
+    {
+      // 主窗口前端挂的 dev 命令（`listenDevCmd`）
+      method: "POST",
+      pattern: /^\/cmd$/,
+      handle: async (_m, req, res) => {
+        const body = await readJson(req);
+        const args = body.args ?? {};
+        if (!args || typeof args !== "object" || Array.isArray(args)) throw badRequest("args 要是对象");
+        const timeoutMs = optNumber(body, "timeoutMs");
+        json(res, { value: await backend.devCmd(str(body, "name")!, args as Record<string, unknown>, timeoutMs) });
       },
     },
     {

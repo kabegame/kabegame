@@ -61,5 +61,117 @@ cache token，所以「用 PR 合并关闭触发」拿不到可写的缓存。`r
 | [ ] | RC7 缓存真的命中 | GitHub Actions | 发布一次之后再打一个 ci-test 标签 | `Cache Rust` 不再是 `No cache found`，`Build Kabegame` 明显变快 | 未测。这是整件事的目的 |
 | [ ] | RC8 配额不再超限 | GitHub | 发布后看 `gh cache list` | 只有 `refs/heads/main` 作用域的条目，总量在 10 GB 以内 | 未测 |
 | [ ] | RC9 版本号误改的护栏 | GitHub Actions | 改了 `Cargo.toml` 版本但 `versions/latest/changelog.md` 标题没跟上，合进 main | gate 报错退出，不静悄悄跳过 | 未测 |
-| [ ] | RC10 tag 不触发别的流水线 | GitHub Actions | 发布时流水线打出 `v4.7.2` | `release-ci-test.yml` 不被触发（它只认 `v*.*.*-ci-test.*`），`release.yml` 也不再听 tag | 未测 |
+| [ ] | RC10 tag 不触发别的流水线 | GitHub Actions | 发布时流水线打出 `v4.7.2` | `release-ci-test.yml` 不被触发（它只认 `v*.*.*-ci-test*`），`release.yml` 也不再听 tag | 未测 |
 | [x] | RC11 主仓 push 不再自动打 tag | 本机 | 看 `.husky/` 与 `scripts/git/` | 主仓没有 `pre-push` 钩子，`scripts/git/ensure-tag.mjs` 已删；`.husky/post-merge`（third-patches 重同步）保留 | 2026-12-10 Claude：已删。原钩子跑的是插件子仓那份脚本、从主仓根读 `package.json` 的 `version`（不存在），一直是 no-op + 警告；但根 `package.json` 一旦加上 `version` 就会抢在合并前打 tag，让 gate 永远判成「不是发布」。插件子仓 `src-crawler-plugins/.husky/pre-push` 未动 |
+
+## 场景壁纸找不到 WPE 安装目录时提前退回
+
+2026-12-11。场景壁纸的目标没有 `sceneAssets`（后端没找到 WPE 安装目录，或设置里的目录失效）时，以前照常挂宿主进编译，
+编到第一个读不到的着色器才退回，原因里混着 `shader:<名>:missing`，还给出没用的「我就要看」。现在应用页 `WpeWallpaperContent`
+拿到目标就判、不挂宿主；宿主 `reload()` 取到目标先判、不进编译。原因沿用编译期已有的 `assets:missing`，覆盖层把它显示成
+「找不到 Wallpaper Engine 目录」，强制渲染的提示换成「打开设置」（预览是链接、桌面是指路文字），打开后定位到那一项；改了目录后
+预览与桌面自动重新加载。「Wallpaper Engine 目录」一行顺带移出跟「打开壁纸」置灰的范围，否则关着壁纸时打开设置也改不了。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | WA1 宿主不进编译 | 单测 | `apps/wpe-scene` 的 `host.test.ts`「找不到 WPE 安装目录」 | `wpe_scene_target` 回空 `sceneAssets` 时报 `fallback(["assets:missing"])`，编译一次都没调；之后回非空时重新取目标、照常 ready | 2026-12-11 Claude：通过；其余宿主单测的目标 mock 改成非空 `sceneAssets` 后全部通过（216） |
+| [x] | WA2 应用页不挂宿主 | 单测 | `WpeWallpaperContent.test.ts` | 给的目标与按 id 取到的目标没有 `sceneAssets`：直接 `fail(["assets:missing"])`，没挂 `WpeSceneView`，没起 30 s 计时 | 2026-12-11 Claude：通过 |
+| [x] | WA3 文案与补救 | 单测 | `WpeLoadingOverlay.test.ts`、`ImageContent.wallpaper.test.ts` | 原因显示成 `gallery.wpeSceneEngineMissing`；`assets:missing` 给「打开设置」而不是「我就要看」，预览是链接、桌面是文字、应用背景没有 | 2026-12-11 Claude：通过 |
+| [x] | WA4 预览真机 | macOS / Windows dev | 清空设置「Wallpaper Engine 目录」并让自动查找找不到（挪走 Steam 库或拉取的本体），打开一张场景的预览 | 很快停在清晰的预览图上，正中红字「找不到 Wallpaper Engine 目录」，下面是「打开设置」，没有「我就要看」，日志没有编译相关的输出 | 2026-12-11 Claude macOS dev：符合（把识别标志 `assets/shaders/common.h` 临时改名来模拟，场景 9010，预览里没有 iframe） |
+| [x] | WA5 桌面真机 | Windows / macOS dev，窗口模式 | 同上条件下把场景设为壁纸 | 桌面停在预览图，正中是原因与「可以在壁纸设置 -> Wallpaper Engine 目录里指定」，壁纸窗口没有场景宿主 iframe | 2026-12-11 Claude macOS dev 窗口模式：符合（iframe 0 个）。Windows 未测 |
+| [x] | WA6 指定目录后自动恢复（真机） | dev | WA4、WA5 的状态下在设置里指定目录，不关预览、不换壁纸 | 预览与桌面都回到加载进度、然后正常渲染 | 2026-12-11 Claude macOS dev：预览在设置里点「恢复默认」后自动查找到目录，约 1.5 s 重新渲染出来；桌面指定目录后同样恢复 |
+| [x] | WA7 有目录不受影响 | dev | 正常有 WPE 目录时打开几张场景 | 加载进度、编译与首帧同以前 | 2026-12-11 Claude macOS dev：9002 / 9004 / 9008 / 9011 四张约 1.2–1.5 s 出画面 |
+| [x] | WA8 失败原因在正中 | 单测 | `WpeLoadingOverlay.test.ts`、`ImageContent.wallpaper.test.ts` | 进度覆盖层收起后留下的原因块（`variant="caption"`，原 `placement="bottom"`）以中心对中、以中心为原点反向缩放，不模糊、没有进度条 | 2026-12-11 Claude：通过（用户定由底部改到正中） |
+| [x] | WA9 失败原因在正中（真机） | dev | 预览一张显示不了的场景（不支持项或找不到目录），再在桌面设成壁纸 | 红字变红走满后，原因块留在缩略图正中；预览放大、缩小时大小不变；「我就要看」仍点得到 | 2026-12-11 Claude macOS dev：在正中，预览放大 1.5 倍后提示块屏幕尺寸不变（201×89），放大后「打开设置」点得到。「我就要看」没有合适的场景，未测 |
+| [x] | WA10 打开设置并定位 | 单测 | `useSettingFocus.test.ts`、`useSettingsEntry.test.ts` | 切到所在分区、滚到中间、高亮一次；等弹窗弹出动画播完才滚；不认识的锚点不理；系统开了减少动态效果时不做平滑滚动；等待期间关掉的不再动 | 2026-12-11 Claude：通过 |
+| [x] | WA11 改目录后自动重试 | 单测 | `ImageContent.wallpaper.test.ts`、`WpeWallpaperContent.test.ts` | 只在 `assets:missing` 期间盯 `wpeEngineDir`，变了就重挂、回到加载初态；恢复后不再盯。给的目标缺 `sceneAssets` 时按 id 重新取 | 2026-12-11 Claude：通过；应用页单测共 1338 个全过 |
+| [x] | WA12 打开设置（真机） | dev | WA4 的预览里点「打开设置」 | 设置弹窗叠在预览上、预览不关；停在「壁纸设置」，滚到「Wallpaper Engine 目录」并高亮约 3 秒；关掉设置回到原来的预览。从侧栏正常打开设置不会定位 | 2026-12-11 Claude macOS dev：符合。第一次测出滚动停早（1482 / 1533，弹窗弹出动画的缩放所致）与高亮偏短，已修；修后滚到底 1533、那一行完整可见，停稳后高亮还保持约 1 s 再淡出。⌘, 正常打开不滚不高亮 |
+| [x] | WA13 关着壁纸也能改目录 | dev | 关掉「打开壁纸」，看设置的壁纸分区 | 「Wallpaper Engine 目录」可以点，其余照旧置灰 | 2026-12-11 Claude macOS dev：符合（另有 18 行置灰） |
+
+## dev 命令框架与 kabegame-dev 读写设置
+
+2026-12-11。kabegame-dev MCP 以前往主窗口塞临时 JS（从 DOM 往上扒 Vue 内部找预览弹窗、拼 iframe 等）。现在这些事由前端用
+`listenDevCmd` 挂成具名命令（只有 dev 构建才挂），vite 一侧只发同一句 `window.__kabegameDevCmd(名字, 参数)`；MCP 工具与 REST 的
+接口不变。另加 `settings_get` / `settings_set`。没迁的两处：`click` / `text` / 按选择器截图（要能指向没有我们前端的页面）、场景宿主
+（已有自己的 dev 探针）。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | DC1 框架 | 单测 | `apps/kabegame` 的 `api/devCmd.test.ts`；`deno test -A --no-check scripts/kabegame-dev/` | 不是 dev 构建什么都不挂；按名字分发、错误原样；没挂与处理出错分得开；换页时旧页面后注销不误摘 | 2026-12-11 Claude：通过；vite 插件 28 组 143 步全过 |
+| [x] | DC2 读写设置 | 单测 | `services/devSettings.test.ts`、`mcp.test.ts` | 读写形状一致；键名 / 类型不对一个都不写；中途被拒停下并给出已写成的；还原次序相反；没等到事件不锁界面 | 2026-12-11 Claude：通过。MCP 一侧 `hashCompare.test.ts` 有一条 Windows 路径用例在 macOS 上失败，不含本次改动同样失败 |
+| [x] | DC3 读写设置（真机） | macOS dev | `settings_get`；`settings_set` 改帧率、音量（给 5）、网格列数、显示器模式 + 目标样式，再照 `restore` 改回；键名错、值被拒、目标不活跃各一次 | 立即生效、音量落成 1、改回后与原来一致；三种错误各报各的原因 | 2026-12-11 Claude：符合，一次 20–40 ms |
+| [x] | DC4 迁移的工具（真机） | macOS dev | `invoke`（含不存在的命令）、`app_state`、`host_open` / `host_close`（屏外与主窗口预览）、`render_scene`、`open_image_preview`（含开着宿主、图片不存在） | 和迁移前一样 | 2026-12-11 Claude：符合；收尾后预览关、路由回 `/gallery`、没有残留宿主 |
+| [x] | DC7 命令类型同步 | 本机 | 依次改坏 `kabegame-dev-mcp-bridge` 里的返回值字段、参数名、命令名，跑 `vue-tsc` 与 `deno check` | 前端与工具两边都报错 | 2026-12-11 Claude：三种都被拦住，改回后两边 0 error |
+| [ ] | DC5 安卓 | Android dev | `status`、`invoke`、`app_state`、`settings_get` | 和桌面一样 | 未测：没有连着的设备 |
+| [ ] | DC6 release 不挂 | release 构建 | 控制台看 `window.__kabegameDevCmd` | `undefined` | 未测，由 `IS_DEV` 门控（DC1 的单测覆盖） |
+## 发布流水线加 Android job
+
+2026-12-10。流水线新增 Android 构建（现在在 `build-android.yml`，见下一节），NDK 钉 29.0.14206865（同开发机），V8 走新加的 `build:v8 --prebuilt`（包在 `kabegame-cef-builds` 的 Release 上，指纹
+`rusty_v8@3efdfddc9`），签名从仓库 secret 还原，
+只出 APK（`-- --apk`），出包后核对签名证书 SHA-256、`libkabegame.so` 与内置插件。`release.yml` 的 publish 要求 APK 也在、下载说明表格多一行；
+两个调用方改成 `secrets: inherit`。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | RA1 打 V8 预编译包 | 本机 | `deno task build:v8 --pack` | 核对通过，出 `kabegame-4.7.1-aarch64-linux-android-rusty_v8@3efdfddc9.tar.zst`，包里只有 `rusty_v8-build/` 下两个文件 | 2026-12-10 Claude：20.8 MiB；胖树检出 = gitlink dd1b4e9c（v149.4.0），两个补丁已打，导出的 `.a` 与胖树产物逐字节相同 |
+| [x] | RA2 没有包时的报错 | 本机 | 上传前跑 `deno task build:v8 --prebuilt` | 退出码 1，报要找的 `*-aarch64-linux-android-rusty_v8@3efdfddc9.tar.zst` 与「还没发过」 | 2026-12-10 Claude：符合 |
+| [x] | RA3 下载预编译包 | 本机 | 上传后 `deno task build:v8 --prebuilt` | 校验 sha256、解压替换 `bin/android/arm64/rusty_v8-build/`，两个文件与原来的逐字节相同 | 2026-12-11 Claude：包已传到 `kabegame-cef-builds` 的 v4.7.1 Release；下载回来 sha256 校验通过，`diff -r` 相同 |
+| [x] | RA4 CEF `--prebuilt` 未受重构影响 | 本机 | `CEF_EXPORT_ROOT=<临时目录> deno task build:chromium --prebuilt` | 找到 `cef@a7aae33b4` 的 Linux 包、sha256 校验通过、解压出 `cef-build/` | 2026-12-10 Claude：符合；`deno check` 三个脚本通过 |
+| [x] | RA5 签名 secret | 本机 + GitHub | 从本机 keystore 灌三个 secret；把 job 里「Set up release signing」的脚本用同样的值在临时目录跑一遍 | 还原出的 `kabegame.jks` 与本机逐字节相同，`keystore.properties` 三行相同 | 2026-12-10 Claude：符合；证书 SHA-256 `329baf21…2c2a0b` 与 4.6.1、4.7.1 发布的 APK 一致 |
+| [x] | RA6 workflow 可解析 | 本机 | PyYAML 解析四个 workflow | `build.yml` 有 `macos` / `linux` / `android` / `windows` 四个 job | 2026-12-10 Claude：通过 |
+| [x] | RA6b 全新检出演练 | 本机 | 按仓库记录的提交另外检出一份（只拉 job 列的子模块），照 `android` job 的步骤顺序跑：装依赖、打补丁、`--prebuilt`、编安卓 FFmpeg、生成 PathQL 客户端、还原签名、出包、`Verify package` | 全部通过，只出一个 APK，`Remove signing files` 之后不留 keystore | 2026-12-11 Claude：通过，出包约 9 分钟，34 个内置插件。没覆盖到的：runner 的 22.04 系统与 Rust 1.97.1（本机 1.96.1）、装 SDK / apt 包、读 GitHub 的 secret、缓存。当时还要编宿主 cli、生成 PathQL 客户端、自己打插件包，现在都不做了，见末尾「前端去掉生成的 PathQL 客户端」一节 |
+| [ ] | RA7 Android job 跑通 | GitHub Actions | 打 `v<版本>-ci-test-android.<序号>` 标签 | `Android (arm64)` 绿；`Verify package` 打出发版证书、`libkabegame.so` 与内置插件数；artifact `kabegame-<tag>-android-arm64` 里只有那个 APK | 2026-12-11 第一次试跑（`v4.7.1-ci-test-android.1`）停在 `Build Kabegame`：编 vendored OpenSSL 时找不到 `aarch64-linux-android-ranlib`，`make install_dev` 失败。已修，见 PC8，还没重跑 |
+| [ ] | RA8 缓存 | GitHub Actions | main 上跑过一次后再打测试标签 | Android 的 FFmpeg 缓存命中、`Build FFmpeg` 跳过；Rust / Gradle 缓存命中 | 未测；FFmpeg 键带 NDK 版本 |
+| [ ] | RA9 覆盖安装 | 真机 | 装着 4.7.1 的 APK，装 CI 出的 APK | 直接覆盖升级、数据还在 | 未测 |
+| [ ] | RA10 发布 | GitHub Actions | 发下一个版本 | Release 上有 `Kabegame_<版本>_android-preview.apk`，下载说明表格里有 Android 一行 | 未测 |
+
+## 流水线按平台拆开，测试标签可以只跑一个平台
+
+2026-12-11。`build.yml` 拆成四个 `build-<平台>.yml`，自己只剩按 `inputs.platform` 挑平台；`release-ci-test.yml` 加 `select` job，
+从标签 `v<版本>-ci-test[-<平台>].<序号>` 读出平台、顺便核对版本号（四个平台各自的那份核对删掉）。Android 原来要等 Linux job
+编好的 cli 来打插件包，单独跑时没有，现在插件包从插件仓库的 Release 下载，用不着 cli（见末尾一节）。测试标签一律只读缓存：`actions/cache` 拆成 restore + 只在 main 上跑的 save，
+`setup-gradle` 用 `cache-read-only`；`setup-msys2` 没有只读的档，测试标签上直接不用它的缓存。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | SP1 拆分没改动步骤 | 本机 | PyYAML 解析，逐步骤比对拆分前后 | 桌面三个平台除了版本核对与缓存步骤，其余步骤与 job 配置都不变；job id 不变（rust-cache 的键含它） | 2026-12-11 Claude：符合；没有跑 actionlint |
+| [x] | SP2 读标签 | 本机 | 抽出 `select` 的脚本，喂各种标签名 | `-ci-test.1` → all，`-ci-test-<四个平台>.<n>` → 对应平台；平台名拼错、漏序号、两个平台、版本不符都报错退出 | 2026-12-11 Claude：12 个标签全部符合 |
+| [ ] | SP3 只跑一个平台 | GitHub Actions | 打 `v<版本>-ci-test-android.1` | 只有 Android 跑，其余三个显示 skipped，整次运行绿 | 未测 |
+| [x] | SP4 Android 不等别的 job | 本机 | 看 `build-android.yml` | 没有 `needs`，也不下载别的 job 的 artifact；插件包来自插件仓库的 Release | 2026-12-11 Claude：符合；下载插件包的验证见 PC6、PC7 |
+| [ ] | SP5 测试标签不存缓存 | GitHub Actions | 打一个测试标签跑完后看 `gh cache list` | 没有这个标签名下的条目 | 未测 |
+| [ ] | SP6 发布仍是四个全跑 | GitHub Actions | 发下一个版本 | 四个平台都跑，main 名下存下缓存 | 未测 |
+
+## 安卓换正式签名（密钥轮换）
+
+2026-12-11。原来的发版 key 是一把调试证书（`CN=Android Debug`）。Android 只让同一把 key 的包覆盖升级，所以用 APK Signature Scheme
+v3.1 的密钥轮换：`scripts/android-signing.ts` 在 release-plugin 复制 APK 时用新旧两把 key 重签，Android 13 起认新的，12 及以下认旧的。
+CI 多两个 secret（`ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYSTORE_PASSWORD`；别名写在 `build-android.yml` 里，
+存成 secret 会让日志里的 `kabegame` 全变成 `***`），
+`Verify package` 对照入库的 `signing-lineage.bin` 核对两张证书。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | KR1 签名链路 | 本机 | 用一次性的假 key（密码带反斜杠、空格、引号、`$`）跑 CI 的还原密钥 → 重签 → 核对 → 清理 | 两把都在时通过；缺 secret、只有旧签名的包都报错；清理后不留 keystore | 2026-12-11 Claude：符合；`zipalign -c -P 16` 通过 |
+| [x] | KR2 正式的轮换凭证 | 本机 | 用真 key 生成 `signing-lineage.bin`，出一个 release 包 | `apksigner verify --print-certs`：API 33 起是新证书，24–32 是 `329baf21…2c2a0b` | 2026-12-11 Claude：拿 4.7.1 的 release 包重签，符合；新证书 `7271d43a…485b6f`（RSA 4096）；CI 的 `Verify package` 脚本通过；三个 secret 已设 |
+| [ ] | KR3 Android 13 以上覆盖升级 | 真机 | 装着 4.7.1，装新签名的包 | 直接覆盖，数据还在 | 未测 |
+| [ ] | KR4 Android 12 及以下覆盖升级 | 真机 / 模拟器 | 同上 | 直接覆盖，数据还在 | 未测 |
+| [x] | KR5 私钥没进仓库 | 本机 | `git ls-files '*.jks'`、`git check-ignore` | 没有跟踪任何 `.jks`，新旧两把都被忽略 | 2026-12-11 Claude：符合，git 历史里也没有；`signing-lineage.bin` 不含私钥、要入库 |
+
+## 前端去掉生成的 PathQL 客户端，Android 流水线不再编 cli
+
+2026-12-11。前端从 `@kabegame/pathql-client` 只用了 `encodeSeg` / `decodeSeg`，移到 `apps/kabegame/src/utils/pathqlSegment.ts`，包、
+`scripts/generate-pathql-client.ts` 与四条流水线的 `Generate PathQL client` 一起删掉。Android 流水线因此只剩打插件包还要 cli，改成从
+`kabegame/crawler-plugins` 的 Release 下载 `.kgpg`，宿主的 FFmpeg 与 cli 都不编了。顺带修掉第一次试跑时 OpenSSL 找不到 ranlib 的失败。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | PC1 路径段转义 | 本机 | `deno task test src/utils/pathqlSegment.test.ts`（在 `apps/kabegame`） | 与 Rust 侧 `escape_path_segment` / `unescape_path_segment` 的用例输入输出相同，往返一致 | 2026-12-11 Claude：19 条通过 |
+| [x] | PC2 前端单测与类型 | 本机 | `apps/kabegame` 全部 vitest；`check-kabegame` skill 加 `--skip cargo` | 全过 | 2026-12-11 Claude：134 个文件 1355 条通过；vue-tsc 0 错误 |
+| [x] | PC3 依赖锁 | 本机 | `deno install` 后再 `deno install --frozen` | 都成功，`deno.lock` 没有变化，`node_modules` 里不再有 `@kabegame/pathql-client` | 2026-12-11 Claude：符合 |
+| [x] | PC4 没有残留引用 | 本机 | 全仓搜 `pathql-client`、`pathql:generate` | 只剩历史记录（`versions/`、`.claude/plans/`）与 CLI 自己的文档 | 2026-12-11 Claude：符合 |
+| [x] | PC5 流水线只少该少的步骤 | 本机 | PyYAML 解析，逐步骤与 HEAD 比对 | 桌面三个平台只少 `Generate PathQL client`；Android 另少宿主 FFmpeg 两步与 `Build kabegame-cli`，多 `Download plugin packages` | 2026-12-11 Claude：符合；没有跑 actionlint |
+| [x] | PC6 下载插件包 | 本机 | 抽出 `Download plugin packages` 的脚本，在 gitlink 与主仓相同的临时仓库里跑 | 找到 v4.7.0，下载 34 个 `.kgpg`，不含 `index.json` | 2026-12-11 Claude：符合；`index.json` 里的版本与该提交的插件源码一致 |
+| [x] | PC7 插件仓库没发版 | 本机 | 同上，gitlink 换成没有 tag 指向的提交 | 退出码 1，说明插件仓库的这个提交还没发版 | 2026-12-11 Claude：符合 |
+| [x] | PC8 OpenSSL 用 NDK 的 ranlib | 本机 | 清掉安卓的 `openssl-sys` 后 `deno task check -c kabegame --mode android` | 编过，`openssl-sys` 的构建输出里 ranlib 是 NDK 的 `llvm-ranlib` | 2026-12-11 Claude：符合 |
+| [ ] | PC9 用到转义的页面 | 桌面 | 画廊搜带 `/`、开头是 `~` 的词；打开任务详情、运行配置详情与其关联任务、任务抽屉里搜索 | 结果与改之前相同 | 未测 |
+| [ ] | PC10 流水线 | GitHub Actions | 打一个全平台的测试标签 | 四个平台都绿；Android 的 `bundled plugins` 是 34 | 未测 |

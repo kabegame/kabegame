@@ -60,37 +60,55 @@ describe("WpeLoadingOverlay", () => {
     expect(wrapper.find('[data-testid="wpe-loading-detail"]').exists()).toBe(false);
   });
 
-  it("强制渲染提示：action 是可转交点击的链接「我就要看」，settings 是指向壁纸设置的文字；只在 bottom", async () => {
+  it("找不到 WPE 安装目录：原因显示成文案、按词换行；技术键照原样列、任意处断开", async () => {
     const wrapper = mount(WpeLoadingOverlay, {
-      props: { scene: true, value: 1, stage: "gpu", failure: ["tex:animation"], placement: "bottom" },
+      props: { scene: true, value: 1, stage: "page", failure: ["assets:missing"], variant: "caption" },
     });
-    const link = () => wrapper.find('[data-testid="wpe-loading-force-render"]');
-    expect(link().exists()).toBe(false);
-    const hint = () => wrapper.find('[data-testid="wpe-loading-force-render-hint"]');
-    expect(hint().exists()).toBe(false);
-    await wrapper.setProps({ forceRenderPrompt: "action" });
-    expect(link().text()).toBe("gallery.wpeForceRenderAction");
-    expect(link().element.tagName).toBe("BUTTON");
-    expect(link().attributes()).toHaveProperty("data-wallpaper-clickable");
-    expect(link().classes()).toEqual(expect.arrayContaining(["pointer-events-auto", "underline"]));
-    await link().trigger("click");
-    expect(wrapper.emitted("forceRender")).toHaveLength(1);
-    expect(hint().exists()).toBe(false);
-    // 桌面：只有文字，没有链接
-    await wrapper.setProps({ forceRenderPrompt: "settings" });
-    expect(link().exists()).toBe(false);
-    expect(hint().text()).toBe("gallery.wpeForceRenderSettingsHint");
-    expect(hint().attributes()).not.toHaveProperty("data-wallpaper-clickable");
-    // 加载中（center）不给
-    await wrapper.setProps({ placement: "center" });
-    expect(hint().exists()).toBe(false);
-    await wrapper.setProps({ forceRenderPrompt: "action" });
-    expect(link().exists()).toBe(false);
+    const detail = () => wrapper.find('[data-testid="wpe-loading-detail"]');
+    expect(detail().text()).toBe("gallery.wpeSceneEngineMissing");
+    expect(detail().classes()).toContain("break-words");
+    await wrapper.setProps({ failure: ["material:missing:materials/a.json"] });
+    expect(detail().text()).toBe("material:missing:materials/a.json");
+    expect(detail().classes()).toContain("break-all");
   });
 
-  it("bottom：失败后留在缩略图底部，不模糊、没有进度条", () => {
+  it.each([
+    ["forceRender", "gallery.wpeForceRenderAction", "gallery.wpeForceRenderSettingsHint"],
+    ["openSettings", "gallery.wpeOpenSettingsAction", "gallery.wpeEngineDirSettingsHint"],
+  ] as const)(
+    "补救 %s：点得到时是可转交点击的链接，点不到时是指路的文字；只在 caption",
+    async (remedy, action, hintText) => {
+      const wrapper = mount(WpeLoadingOverlay, {
+        props: { scene: true, value: 1, stage: "gpu", failure: ["tex:animation"], variant: "caption" },
+      });
+      const link = () => wrapper.find('[data-testid="wpe-loading-remedy"]');
+      const hint = () => wrapper.find('[data-testid="wpe-loading-remedy-hint"]');
+      expect(link().exists()).toBe(false);
+      expect(hint().exists()).toBe(false);
+      await wrapper.setProps({ remedy, remedyClickable: true });
+      expect(link().text()).toBe(action);
+      expect(link().element.tagName).toBe("BUTTON");
+      expect(link().attributes()).toHaveProperty("data-wallpaper-clickable");
+      expect(link().classes()).toEqual(expect.arrayContaining(["pointer-events-auto", "underline"]));
+      await link().trigger("click");
+      expect(wrapper.emitted("remedy")).toHaveLength(1);
+      expect(hint().exists()).toBe(false);
+      // 桌面：只有文字，没有链接
+      await wrapper.setProps({ remedyClickable: false });
+      expect(link().exists()).toBe(false);
+      expect(hint().text()).toBe(hintText);
+      expect(hint().attributes()).not.toHaveProperty("data-wallpaper-clickable");
+      // 加载中不给
+      await wrapper.setProps({ variant: "loading" });
+      expect(hint().exists()).toBe(false);
+      await wrapper.setProps({ remedyClickable: true });
+      expect(link().exists()).toBe(false);
+    },
+  );
+
+  it("caption：失败后留在缩略图正中，不模糊、没有进度条", () => {
     const wrapper = mount(WpeLoadingOverlay, {
-      props: { scene: true, value: 1, stage: "gpu", failure: ["effect:x"], placement: "bottom" },
+      props: { scene: true, value: 1, stage: "gpu", failure: ["effect:x"], variant: "caption" },
     });
     expect((wrapper.element as HTMLElement).style.backdropFilter).toBe("");
     expect(wrapper.findComponent({ name: "Progress" }).exists()).toBe(false);
@@ -135,7 +153,7 @@ describe("WpeLoadingOverlay", () => {
     vi.useFakeTimers();
     try {
       const wrapper = mount(WpeLoadingOverlay, {
-        props: { scene: true, value: 1, stage: "gpu", failure: ["effect:x"], placement: "bottom" },
+        props: { scene: true, value: 1, stage: "gpu", failure: ["effect:x"], variant: "caption" },
         attachTo: document.body,
       });
       const root = wrapper.element as HTMLElement;
@@ -143,17 +161,19 @@ describe("WpeLoadingOverlay", () => {
       expect(root.classList.contains("grid")).toBe(false);
       expect(pill.classList).toContain("absolute");
       expect(pill.classList).toContain("left-1/2");
-      expect(pill.classList).toContain("bottom-[4%]");
-      expect(pill.style.transform).toBe("translateX(-50%)");
+      expect(pill.classList).toContain("top-1/2");
+      expect(pill.style.transform).toBe("translate(-50%, -50%)");
       // 343×193 的小场景放大到 1066 宽显示（实测 dino_run）：排版宽度 480 > 343
       Object.defineProperty(root, "offsetWidth", { configurable: true, value: 343 });
       Object.defineProperty(root, "offsetHeight", { configurable: true, value: 193 });
       root.getBoundingClientRect = () => ({ width: 1066, height: 600 }) as DOMRect;
       vi.advanceTimersByTime(250);
       await flushPromises();
-      expect(pill.style.width).toBe("480px");
-      expect(pill.style.transform).toMatch(/^translateX\(-50%\) scale\(0\.32/);
-      expect(pill.style.transformOrigin).toBe("bottom center");
+      expect(pill.style.maxWidth).toBe("480px");
+      expect(pill.style.width).toBe("");
+      expect(pill.classList).toContain("w-max");
+      expect(pill.style.transform).toMatch(/^translate\(-50%, -50%\) scale\(0\.32/);
+      expect(pill.style.transformOrigin).toBe("center");
       wrapper.unmount();
     } finally {
       vi.useRealTimers();

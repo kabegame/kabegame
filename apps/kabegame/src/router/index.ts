@@ -36,6 +36,8 @@ const routes: RouteRecordRaw[] = [
     path: "/settings",
     name: "Settings",
     component: () => import("@/views/Settings.vue"),
+    // 打开后定位到的设置项，和桌面弹窗走同一个参数
+    props: (route) => ({ focus: typeof route.query.focus === "string" ? route.query.focus : undefined }),
     meta: { title: "route.settings" },
   },
   {

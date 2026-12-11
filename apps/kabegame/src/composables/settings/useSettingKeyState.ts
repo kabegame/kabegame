@@ -1,9 +1,9 @@
 import { computed, watch } from "vue";
-import { AppSettingKey, AppSettings, useSettingsStore, type SettingsSaveOptions } from "../stores/settings";
-import { useLoadingDelay } from "./useLoadingDelay";
-import { IS_WEB } from "../env";
-import { trackEvent } from "../track/umami";
-import { guardDesktopOnly } from "../utils/desktopOnlyGuard";
+import { AppSettingKey, AppSettings, useSettingsStore, type SettingsSaveOptions } from "@/stores/settings";
+import { useLoadingDelay } from "@/composables/useLoadingDelay";
+import { IS_WEB } from "@/env";
+import { trackEvent } from "@/track/umami";
+import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 
 function currentUrl() {
   return typeof location === "undefined" ? "" : location.pathname + location.search;

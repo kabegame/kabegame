@@ -10,7 +10,7 @@ const settings = vi.hoisted(() => ({ enabled: false, port: 7490, lanAccess: fals
 const setPort = vi.hoisted(() => vi.fn(async () => true));
 const setLanAccess = vi.hoisted(() => vi.fn(async () => true));
 
-vi.mock("@/composables/useSettingKeyState", () => ({
+vi.mock("@/composables/settings/useSettingKeyState", () => ({
   useSettingKeyState: (key: string) => {
     if (key === "webServerEnabled") {
       return {

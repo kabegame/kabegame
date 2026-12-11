@@ -1,0 +1,156 @@
+name: Build macOS
+
+# macOS 的构建，出 dmg 与 kabegame-cli，挂成名为 kabegame-<tag>-<平台> 的 artifact。只由 build.yml 调用，
+# 入口、缓存规则与怎么单独跑一个平台都写在它的文件头。
+#
+# CEF 不在 CI 里编（几个小时、约 90 GB）：`build:chromium --prebuilt` 按 third/cef 打好补丁的源码算出 cef@<提交>，
+# 从 kabegame/kabegame-cef-builds 的 Releases 取对应的预编译包。改了 third-patches/cef 之后要先在本机编好 CEF、
+# 发到那个仓库，这里才找得到包。
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Version tag these artifacts belong to (e.g. v4.7.2 or v4.7.2-ci-test.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (aarch64)
+    # 预编译 CEF 只有 aarch64-apple-darwin，必须是 Apple Silicon 的 runner
+    runs-on: macos-15
+    timeout-minutes: 300
+    env:
+      CARGO_TERM_COLOR: always
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      # build:chromium --prebuilt 读 Releases 时带上，免得匿名 API 限流
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # 只拉 macOS 构建用得到的子模块，浅克隆、不递归：third/rusty_v8 只给 Android 自编 v8，不拉；
+      # third/cef 只用来算预编译包的 cef@<提交>。packages/photoswipe-vue 的 URL 是 SSH，换成 HTTPS。
+      - name: Checkout submodules
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          set -- \
+            src-crawler-plugins \
+            packages/photoswipe-vue packages/kabegame-plugin-sdk packages/kabegame-types \
+            third/tauri third/deno third/cef third/cef-rs \
+            third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg \
+            third/freetype third/harfbuzz third/msdfgen third/pipewire-rs
+          # 有的服务器不让按提交号浅拉，失败就整个拉
+          git submodule update --init --depth 1 --jobs 8 -- "$@" \
+            || git submodule update --init --jobs 8 -- "$@"
+          git submodule status -- "$@"
+          df -h /
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+
+      - name: Install JavaScript dependencies
+        run: |
+          deno install --frozen
+          # 插件仓库是单独的 workspace 根，要单独装
+          (cd src-crawler-plugins && deno install --frozen)
+
+      # 子模块拉下来是纯净的上游，third-patches 才是我们的改动。rusty_v8 不在这里（只给 Android）。
+      - name: Apply third-party patches
+        run: |
+          for repo in tauri deno cef cef-rs rsmpeg rusty_ffmpeg freetype harfbuzz pipewire-rs; do
+            deno task patch "$repo"
+          done
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          # build:wpesl2wgsl 编 wasm 用
+          targets: wasm32-unknown-unknown
+
+      # 放在打补丁之后：rust-cache 要读 cargo metadata，[patch.crates-io] 指向的子模块得是打过补丁的
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          # 只有 main 存，见 build.yml 的文件头
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # ninja：cef-dll-sys 用 Ninja 编 libcef_dll wrapper；pkgconf：FFmpeg configure 与 rusty_ffmpeg；
+      # zstd：解预编译 CEF；llvm + lld：build:wpefont 要带 wasm32 目标的 clang（Apple clang 没有），
+      # 脚本自己去 Homebrew 的前缀找。别把 llvm 加进 PATH：FFmpeg 与 cmake 必须用 Xcode 的 cc。
+      - name: Install build tools
+        run: brew install ninja pkgconf zstd llvm lld
+
+      - name: Install prebuilt CEF
+        run: deno task build:chromium --prebuilt
+
+      # .pc 里写的是绝对路径，runner 上仓库路径固定，缓存两个 install 目录就能直接用
+      - name: FFmpeg cache key
+        id: ffmpeg
+        run: |
+          sources=$(git rev-parse HEAD:third/FFmpeg HEAD:third/x264 | shasum | cut -c1-16)
+          echo "key=ffmpeg-${{ runner.os }}-${{ runner.arch }}-$sources-${{ hashFiles('scripts/build-ffmpeg.ts', 'scripts/paths.ts') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bin/macos/arm64/FFmpeg-build/install
+            bin/macos/arm64/x264-build/install
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      - name: Build FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: deno task build:ffmpeg
+
+      - name: Save FFmpeg cache
+        if: github.ref == 'refs/heads/main' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            bin/macos/arm64/FFmpeg-build/install
+            bin/macos/arm64/x264-build/install
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      # 场景宿主的 vite build 也会跑这两个，但那里失败只告警、照样打包（场景退回预览图），
+      # 发版时先单独跑一遍，失败就停
+      - name: Build scene wasm
+        run: |
+          deno task build:wpesl2wgsl
+          deno task build:wpefont
+
+      # 打包插件（.kgpg）用的是 target/release/kabegame-cli，必须先编 release 版
+      - name: Build kabegame-cli
+        run: deno task b -c kabegame-cli --release
+
+      # tauri 见到 CI=true 会给 bundle_dmg 加 --skip-jenkins，跳过让 Finder 摆窗口的 AppleScript，
+      # dmg 就没有背景图与图标布局。GitHub 的 macOS runner 有图形会话，跑得了这段 AppleScript
+      # （cc-switch 在 macos-15 上直接调 create-dmg 出带背景的 dmg），所以关掉这个跳过。
+      # AppleScript 失败时 bundle_dmg 会 exit 64、整个构建失败，到时候去掉这一行就退回没背景的 dmg。
+      - name: Build Kabegame
+        env:
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+        run: deno task b -c kabegame --release
+
+      - name: List release files
+        run: |
+          ls -la .kabegame/release
+          df -h /
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kabegame-${{ inputs.tag }}-macos-aarch64
+          path: .kabegame/release/*
+          if-no-files-found: error
+          retention-days: 14

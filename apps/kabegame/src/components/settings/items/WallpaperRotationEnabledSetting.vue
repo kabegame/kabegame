@@ -25,7 +25,7 @@ import { storeToRefs } from "pinia";
 import { Zap } from "@lucide/vue";
 import Switch from "@/components/ui/Switch.vue";
 import Tooltip from "@/components/ui/Tooltip.vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useUiStore } from "@/stores/ui";
 import { IS_ANDROID } from "@/env";
 import { useBatteryOptimizationStore } from "@/stores/batteryOptimization";

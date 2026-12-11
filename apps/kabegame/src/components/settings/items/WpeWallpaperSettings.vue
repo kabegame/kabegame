@@ -14,7 +14,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import WpeSettingsFields from "@/components/wallpaper/WpeSettingsFields.vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useWpeFollowAvailable } from "@/composables/useWpeFollowAvailable";
 import {
   WPE_SETTING_DEFAULTS,

@@ -113,22 +113,6 @@ function main(): void {
     run("deno", ["task", "b", "-c", "kabegame-cli", "--release"]);
   }
 
-  // pathql 生成客户端 index.ts 不入库，vite 侧 @kabegame/pathql-client 别名指向该文件，
-  // 缺失则前端构建必败——在最前面给出明确指引（不自动生成：CLI 的数据目录/插件集合与
-  // 生成语境耦合，交由开发者显式执行）。
-  const pathqlClient = path.join(
-    ROOT,
-    "packages",
-    "kabegame-pathql-client",
-    "index.ts",
-  );
-  if (!fs.existsSync(pathqlClient) || !fs.statSync(pathqlClient).isFile()) {
-    die(
-      "packages/kabegame-pathql-client/index.ts 不存在。\n" +
-        "先运行: deno task pathql:generate",
-    );
-  }
-
   console.log("==> [宿主] 构建 web 前端 dist-kabegame-web/ + 插件 .kabegame/release/plugins/");
   run("deno", [
     "task",

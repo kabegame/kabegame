@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
+import { Subject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ImageContent from "./ImageContent.vue";
 import type { ImageInfo } from "@/types/image";
@@ -17,6 +18,14 @@ vi.mock("@/utils/fileUrl", () => ({
   thumbnailToUrl: (path: string) => `thumb:///${path}`,
   fileNameFromUrlOrPath: (path: string) => path.split("/").pop() ?? "",
 }));
+
+/** 打开设置的全局入口 */
+const entry = vi.hoisted(() => ({ openSettings: vi.fn() }));
+vi.mock("@/composables/settings/useSettingsEntry", () => ({ openSettings: entry.openSettings }));
+
+/** 后端事件（只有 `setting-change` 用得到）：测试里手动发，`observed` 看有没有人订 */
+const events = vi.hoisted(() => ({ stream: null as unknown as Subject<unknown> }));
+vi.mock("@/services/kbEvents/eventSource", () => ({ kbEvent$: () => events.stream }));
 
 /** 壁纸组件桩：记录挂载次数与 props，live / fail / error 由测试手动发 */
 let mounts = 0;
@@ -46,11 +55,12 @@ const OverlayStub = defineComponent({
     value: Number,
     stage: String,
     failure: Array,
-    placement: String,
+    variant: String,
     count: Object,
-    forceRenderPrompt: String,
+    remedy: String,
+    remedyClickable: Boolean,
   },
-  emits: ["forceRender"],
+  emits: ["remedy"],
   setup: () => () => h("div", { class: "overlay-stub" }),
 });
 
@@ -92,6 +102,8 @@ async function advance(ms: number) {
 beforeEach(() => {
   vi.useFakeTimers();
   mounts = 0;
+  entry.openSettings.mockClear();
+  events.stream = new Subject();
 });
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
@@ -240,7 +252,7 @@ describe("ImageContent 的壁纸形态：缩略层打底，实时画面当原图
     expect(overlay().exists()).toBe(false);
   });
 
-  it("fail：覆盖层带上原因走满、停一下收起，原因换到缩略图底部留着；之后能渲染了收起；网页壁纸是不定进度", async () => {
+  it("fail：覆盖层带上原因走满、停一下收起，原因换成正中的说明留着；之后能渲染了收起；网页壁纸是不定进度", async () => {
     const scene = mountContent(wallpaper("7", "x-wpe/scene", "C:/workshop/7/preview.jpg"));
     await emitLive(scene, "fail", ["object:particle"]);
     const overlays = () => scene.findAllComponents(OverlayStub);
@@ -248,9 +260,9 @@ describe("ImageContent 的壁纸形态：缩略层打底，实时画面当原图
     expect(overlays()[0].props()).toMatchObject({ value: 1, failure: ["object:particle"] });
     await advance(250);
     expect(overlays()).toHaveLength(1);
-    expect(overlays()[0].props()).toMatchObject({ placement: "bottom", failure: ["object:particle"] });
+    expect(overlays()[0].props()).toMatchObject({ variant: "caption", failure: ["object:particle"] });
     expect(thumb(scene).exists()).toBe(true);
-    // 改属性后能渲染了：底部的原因收起
+    // 改属性后能渲染了：正中的原因收起
     await emitLive(scene, "live");
     expect(overlays()).toHaveLength(0);
 
@@ -258,41 +270,92 @@ describe("ImageContent 的壁纸形态：缩略层打底，实时画面当原图
     expect(web.findComponent(OverlayStub).props("scene")).toBe(false);
   });
 
-  it("强制渲染提示：预览给「我就要看」、桌面给指向壁纸设置的文字；超时 / 宿主不可用、开着强制、网页、应用背景都不给", async () => {
-    const bottom = (wrapper: ReturnType<typeof mount>) =>
-      wrapper.findAllComponents(OverlayStub).find((item) => item.props("placement") === "bottom");
-    async function failed(type: string, reasons: string[], props: Record<string, unknown> = {}) {
-      const wrapper = mountContent(wallpaper("7", type, "C:/workshop/7/preview.jpg"), {
-        offerForceRender: true,
-        ...props,
-      });
-      await emitLive(wrapper, "fail", reasons);
-      await advance(250);
-      return wrapper;
-    }
-    const scene = await failed("x-wpe/scene", ["combo:SPRITESHEET", "tex:animation"]);
-    expect(bottom(scene)?.props("forceRenderPrompt")).toBe("action");
-    bottom(scene)!.vm.$emit("forceRender");
-    expect(scene.emitted("wallpaperForceRender")).toHaveLength(1);
+  const caption = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAllComponents(OverlayStub).find((item) => item.props("variant") === "caption");
+  async function failed(type: string, reasons: string[], props: Record<string, unknown> = {}) {
+    const wrapper = mountContent(wallpaper("7", type, "C:/workshop/7/preview.jpg"), {
+      offerFailureRemedy: true,
+      ...props,
+    });
+    await emitLive(wrapper, "fail", reasons);
+    await advance(250);
+    return wrapper;
+  }
+  const remedy = (wrapper: ReturnType<typeof mount>) => {
+    const item = caption(wrapper)!;
+    return item.props("remedy") ? [item.props("remedy"), item.props("remedyClickable")] : null;
+  };
 
-    expect(bottom(await failed("x-wpe/scene", ["render:timeout"]))?.props("forceRenderPrompt")).toBeNull();
-    expect(bottom(await failed("x-wpe/scene", ["host:unavailable"]))?.props("forceRenderPrompt")).toBeNull();
+  it("强制渲染的补救：预览给链接「我就要看」、桌面给指路的文字；超时 / 宿主不可用、开着强制、网页、应用背景都不给", async () => {
+    const scene = await failed("x-wpe/scene", ["combo:SPRITESHEET", "tex:animation"]);
+    expect(remedy(scene)).toEqual(["forceRender", true]);
+    caption(scene)!.vm.$emit("remedy");
+    expect(scene.emitted("wallpaperForceRender")).toHaveLength(1);
+    expect(entry.openSettings).not.toHaveBeenCalled();
+
+    expect(remedy(await failed("x-wpe/scene", ["render:timeout"]))).toBeNull();
+    expect(remedy(await failed("x-wpe/scene", ["host:unavailable"]))).toBeNull();
     const forced = await failed("x-wpe/scene", ["render:program:0"], {
       playback: { volume: 1, sceneSettings: { forceRender: true } },
     });
-    expect(bottom(forced)?.props("forceRenderPrompt")).toBeNull();
-    expect(bottom(await failed("x-wpe/web", ["web:blocked"]))?.props("forceRenderPrompt")).toBeNull();
-    // 不给 offerForceRender：桌面（壁纸变体）给文字，应用背景（默认变体）不给
-    const desktop = await failed("x-wpe/scene", ["tex:animation"], { offerForceRender: false, variant: "wallpaper" });
-    expect(bottom(desktop)?.props("forceRenderPrompt")).toBe("settings");
-    const background = await failed("x-wpe/scene", ["tex:animation"], { offerForceRender: false });
-    expect(bottom(background)?.props("forceRenderPrompt")).toBeNull();
+    expect(remedy(forced)).toBeNull();
+    expect(remedy(await failed("x-wpe/web", ["web:blocked"]))).toBeNull();
+    // 不给 offerFailureRemedy：桌面（壁纸变体）给文字，应用背景（默认变体）不给
+    const desktop = await failed("x-wpe/scene", ["tex:animation"], { offerFailureRemedy: false, variant: "wallpaper" });
+    expect(remedy(desktop)).toEqual(["forceRender", false]);
+    expect(remedy(await failed("x-wpe/scene", ["tex:animation"], { offerFailureRemedy: false }))).toBeNull();
+  });
+
+  it("找不到 WPE 安装目录的补救：预览给链接「打开设置」并定位到那一项、桌面给指路的文字；开着强制也给；应用背景不给", async () => {
+    const scene = await failed("x-wpe/scene", ["assets:missing"], {
+      playback: { volume: 1, sceneSettings: { forceRender: true } },
+    });
+    expect(remedy(scene)).toEqual(["openSettings", true]);
+    caption(scene)!.vm.$emit("remedy");
+    expect(entry.openSettings).toHaveBeenCalledWith({ focus: "wpeEngineDir" });
+    expect(scene.emitted("wallpaperForceRender")).toBeUndefined();
+
+    const desktop = await failed("x-wpe/scene", ["assets:missing"], {
+      offerFailureRemedy: false,
+      variant: "wallpaper",
+    });
+    expect(remedy(desktop)).toEqual(["openSettings", false]);
+    expect(remedy(await failed("x-wpe/scene", ["assets:missing"], { offerFailureRemedy: false }))).toBeNull();
+  });
+
+  it("找不到 WPE 安装目录时盯着目录设置：变了就重挂、从头加载；别的设置、别的失败原因不管；恢复后不再盯", async () => {
+    const settingChange = async (changes: Record<string, unknown>) => {
+      events.stream.next({ name: "setting-change", seq: 0, payload: { changes } });
+      await flushPromises();
+    };
+    const other = await failed("x-wpe/scene", ["tex:animation"]);
+    await settingChange({ wpeEngineDir: "C:/wpe" });
+    expect(mounts).toBe(1);
+    expect(caption(other)).toBeDefined();
+    other.unmount();
+
+    const scene = await failed("x-wpe/scene", ["assets:missing"]);
+    expect(mounts).toBe(2);
+    await settingChange({ wallpaperVolume: 1 });
+    expect(mounts).toBe(2);
+    await settingChange({ wpeEngineDir: "C:/wpe" });
+    expect(mounts).toBe(3);
+    // 回到加载初态
+    expect(caption(scene)).toBeUndefined();
+    expect(scene.findComponent(OverlayStub).props()).toMatchObject({ stage: "page", value: 0, failure: null });
+
+    await emitLive(scene, "live");
+    await advance(300);
+    expect(shown(scene)).toBe(true);
+    await settingChange({ wpeEngineDir: null });
+    expect(mounts).toBe(3);
+    expect(events.stream.observed).toBe(false);
   });
 
   it("强制渲染开关是场景实时画面的刷新键：切换时重挂、回到加载初态、进度从 0 重走；缩略层不动；网页壁纸不重挂", async () => {
     const playback = (forceRender: boolean) => ({ volume: 1, sceneSettings: { forceRender } }) as WallpaperPlayback;
     const scene = mountContent(wallpaper("7", "x-wpe/scene", "C:/workshop/7/preview.jpg"), {
-      offerForceRender: true,
+      offerFailureRemedy: true,
       playback: playback(false),
     });
     await thumbEvent(scene, "load");
@@ -300,15 +363,15 @@ describe("ImageContent 的壁纸形态：缩略层打底，实时画面当原图
     await emitLive(scene, "fail", ["tex:animation"]);
     await advance(250);
     const overlays = () => scene.findAllComponents(OverlayStub);
-    expect(overlays().map((item) => item.props("placement"))).toEqual(["bottom"]);
+    expect(overlays().map((item) => item.props("variant"))).toEqual(["caption"]);
 
     await scene.setProps({ playback: playback(true) });
     await flushPromises();
     expect(mounts).toBe(2);
     expect(live(scene).props("sceneSettings")).toEqual({ forceRender: true });
-    // 底部原因收起，进度覆盖层回到初态
+    // 正中的原因收起，进度覆盖层回到初态
     expect(overlays()).toHaveLength(1);
-    expect(overlays()[0].props("placement")).toBeUndefined();
+    expect(overlays()[0].props("variant")).toBeUndefined();
     expect(overlays()[0].props()).toMatchObject({ stage: "page", value: 0, failure: null });
     expect(thumb(scene).exists()).toBe(true);
     // 新宿主照常走完：满 300 ms 才揭开；缩略层已发过 ready，不再发

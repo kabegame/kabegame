@@ -45,8 +45,6 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import {
   BUILD_PLATFORM,
   CHROMIUM_DIR,
@@ -62,6 +60,13 @@ import {
   isDroppedMacOSLproj,
   MACOS_CEF_FALLBACK_LPROJ,
 } from "./cef-locales.ts";
+import {
+  downloadPrebuiltAsset,
+  listPrebuiltReleases,
+  PREBUILT_REPO,
+  type Release,
+  type ReleaseAsset,
+} from "./prebuilt-releases.ts";
 
 interface ParsedArgs {
   clean: boolean;
@@ -1561,22 +1566,6 @@ async function runBuild(ctx: BuildContext): Promise<void> {
   exportCefRuntime(ctx, output);
 }
 
-/** 预编译包所在的仓库：包挂在它的 Releases 上（打包见那个仓库的 pack.ts）。 */
-const CEF_PREBUILT_REPO = "kabegame/kabegame-cef-builds";
-
-interface ReleaseAsset {
-  name: string;
-  size: number;
-  browser_download_url: string;
-  /** GitHub 给附件算的摘要，形如 `sha256:<hex>`；老附件可能没有。 */
-  digest?: string | null;
-}
-
-interface Release {
-  tag_name: string;
-  assets: ReleaseAsset[];
-}
-
 /** 宿主的 Rust 目标三元组，即预编译包名里的 `<target>`（pack.ts 取 `Deno.build.target`，值相同）。 */
 function hostTargetTriple(): string {
   const arch = process.arch === "arm64"
@@ -1594,34 +1583,6 @@ function hostTargetTriple(): string {
     default:
       return die(`预编译 CEF 不支持这个平台：${process.platform}`);
   }
-}
-
-/** 列出全部 Release（含预发布），新的在前。有 token 就带上，免得匿名 60 次 / 小时的限流。 */
-async function listPrebuiltReleases(): Promise<Release[]> {
-  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-  const releases: Release[] = [];
-  for (let page = 1;; page++) {
-    const url =
-      `https://api.github.com/repos/${CEF_PREBUILT_REPO}/releases?per_page=100&page=${page}`;
-    const res = await fetch(url, { headers });
-    if (!res.ok) {
-      die(`读取 ${CEF_PREBUILT_REPO} 的 Releases 失败：HTTP ${res.status} ${await res.text()}`);
-    }
-    const batch = (await res.json()) as Release[];
-    releases.push(...batch);
-    if (batch.length < 100) return releases;
-  }
-}
-
-async function sha256File(filePath: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of fs.createReadStream(filePath)) hash.update(chunk as Buffer);
-  return hash.digest("hex");
 }
 
 /**
@@ -1737,7 +1698,7 @@ async function installPrebuiltCef(ctx: BuildContext): Promise<void> {
   }
   log(`可用的包格式：${formats.map((format) => format.ext).join("、")}`);
 
-  const releases = await listPrebuiltReleases();
+  const releases = await listPrebuiltReleases().catch((e: Error) => die(e.message));
   const found = findPrebuiltAsset(releases, stem, formats);
   if (!found) {
     const published = releases
@@ -1745,7 +1706,7 @@ async function installPrebuiltCef(ctx: BuildContext): Promise<void> {
       .filter((name) => name.includes(`-${triple}-cef@`));
     die(
       [
-        `${CEF_PREBUILT_REPO} 没有 cef@${short} 的 ${triple} 预编译包` +
+        `${PREBUILT_REPO} 没有 cef@${short} 的 ${triple} 预编译包` +
         `（找的是 ${formats.map((format) => format.ext).join(" / ")}）。`,
         published.length
           ? `这个平台已发的包：\n${published.map((name) => `  ${name}`).join("\n")}`
@@ -1763,24 +1724,9 @@ async function installPrebuiltCef(ctx: BuildContext): Promise<void> {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(unpackDir, { recursive: true });
   try {
-    const res = await fetch(asset.browser_download_url);
-    if (!res.ok || !res.body) {
-      die(`下载失败：HTTP ${res.status} ${asset.browser_download_url}`);
-    }
-    await pipeline(
-      Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]),
-      fs.createWriteStream(archive),
-    );
-
-    if (asset.digest?.startsWith("sha256:")) {
-      const actual = `sha256:${await sha256File(archive)}`;
-      if (actual !== asset.digest) {
-        die(`${asset.name} 的摘要不符：期望 ${asset.digest}，实际 ${actual}`);
-      }
-      log("sha256 校验通过");
-    } else {
-      log("这个附件没有摘要，跳过校验");
-    }
+    const verified = await downloadPrebuiltAsset(asset, archive)
+      .catch((e: Error) => die(e.message));
+    log(verified ? "sha256 校验通过" : "这个附件没有摘要，跳过校验");
 
     format.extract(archive, unpackDir, asset.name);
     const unpacked = path.join(unpackDir, "cef-build");

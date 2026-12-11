@@ -6,14 +6,29 @@
 
 ### Changed
 
+- 网页 / 场景壁纸显示不了时，红字原因改到缩略图正中显示（原来在底部）。
+- 场景壁纸找不到 Wallpaper Engine 目录时不再尝试加载，直接停在预览图上并提示「找不到 Wallpaper Engine 目录」，不再给没有用的「我就要看」；预览里点「打开设置」会打开设置、滚到并高亮「Wallpaper Engine 目录」，指定目录后预览与桌面自动重新加载。
+- 「Wallpaper Engine 目录」不再跟着「打开壁纸」一起置灰：关着桌面壁纸时，预览场景也用得到它。
+- Android 安装包换成正式的签名证书（原来是调试证书），装着旧版的可以直接覆盖升级，不用卸载。
+
 ### Fixed
 
 ## 开发侧
 
 ### Added
 
+- kabegame-dev MCP 加 `settings_get` / `settings_set`：快捷读写应用设置（后端设置、前端本地偏好、壁纸目标），写完给出改回去要传的值。
+- dev 命令框架 `listenDevCmd`（`apps/kabegame/src/api/devCmd.ts`）：前端像 `listen` 一样登记命令，开发工具经 CDP 按名字调、等返回，只有 dev 构建才挂。kabegame-dev 原来往主窗口塞的临时 JS（调应用命令、页面状态、预览、屏外宿主）都改走它，工具与 REST 的接口不变。命令的类型在新的共享包 `packages/kabegame-dev-mcp-bridge`，前端与工具两边对不上就编译不过。
+- 发布流水线加 Android job：在 `ubuntu-22.04` 上出 `Kabegame_<版本>_android-preview.apk`（arm64），用仓库 secret 里的发版 key 签名并核对证书指纹，随桌面三平台一起挂到 Release、写进下载说明表格。
+- 安卓发版包用密钥轮换签名（`scripts/android-signing.ts`）：Gradle 仍用旧 key 签，复制到 `.kabegame/release/` 时用 apksigner 带上轮换凭证 `signing-lineage.bin` 重签，Android 13 起认新 key、12 及以下认旧 key。全仓库忽略 `*.jks` / `*.keystore` / `*.p12`。
+- `deno task build:v8 --prebuilt` / `--pack`：Android 的 rusty_v8 静态库照 CEF 的做法发预编译包到 `kabegame-cef-builds`，按 v8 版本、子模块提交与补丁内容的指纹取包，CI 与只做 App 的开发者不用再编 V8。下载与校验的代码从 `build-chromium.ts` 抽到 `scripts/prebuilt-releases.ts`，两者共用。
+
 ### Changed
 
+- 前端去掉生成的 PathQL 客户端 `@kabegame/pathql-client`：真正用到的只有路径段转义的 `encodeSeg` / `decodeSeg`，改写成普通文件 `apps/kabegame/src/utils/pathqlSegment.ts`。`deno task pathql:generate` 与流水线里的那一步随之删除，新 checkout 不用再先编 `kabegame-cli` 生成代码；CLI 的 `pathql generate` 保留。
+- Android 流水线不再编宿主的 FFmpeg 与 `kabegame-cli`：内置插件包改从 `kabegame/crawler-plugins` 的 Release 下载，版本取 `src-crawler-plugins` 记录的提交对应的 tag，没发版就报错停下。也不再检出 `src-crawler-plugins` 子模块。
+- `build.yml` 按平台拆成 `build-macos.yml` / `build-linux.yml` / `build-windows.yml` / `build-android.yml`，彼此不依赖，`build.yml` 只负责挑平台。测试标签可以只跑一个平台：`v<版本>-ci-test-<平台>.<序号>`（如 `v4.7.2-ci-test-android.1`），不带平台还是全跑；写错的标签由新的 `select` job 报错。
+- 测试标签只读 main 的构建缓存、自己不再存（FFmpeg、Qt、MSYS2、Gradle，加上原来就有的 Rust）：别的标签读不到它存的，却会占掉仓库 10 GB 的缓存配额。
 - 发布流水线的 publish job 三步（建 Release、changelog 归档、合并 `main`）改成幂等，中途哪一步挂掉都可以直接 re-run 补完，不用人工收尾。
 - `aur-publish.yml` 去掉 `release: published` 触发器，只留 `workflow_call`（由 `release.yml` 在 publish 之后显式调用）与 `workflow_dispatch`，接力顺序写死。
 - 发布流水线的触发器从「打 tag」改成「推到 `main`」，tag 由流水线自己打；新增 `gate` job 判断这次推送算不算发布（判据是 `Cargo.toml` 版本对应的 tag 还不存在），「把版本分支合进 main」那一步随之删除。这样构建跑在默认分支上，缓存才有人读得到——GitHub 的缓存按 ref 隔离，tag 触发的 run 写出的缓存没有任何后续 run 能读到。
@@ -24,3 +39,4 @@
 ### Fixed
 
 - 发布流水线最后一步合并 `main` 被仓库 ruleset 拒掉（`GH013: Cannot update this protected ref`）：push 的身份是 `GITHUB_TOKEN`，不在 `main-protect` 的 bypass 名单里。publish job 改用专用 GitHub App `kabegame-release-bot` 的安装 token（已加进 bypass 名单），建 Release 与两次 `git push` 同一个身份。
+- Android 构建在没装 LLVM 的机器（如 CI）上编 OpenSSL 失败（`aarch64-linux-android-ranlib: not found`）：`mode-plugin.ts` 设 `RANLIB_aarch64_linux_android` 指向 NDK 的 `llvm-ranlib`。

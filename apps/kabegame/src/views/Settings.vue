@@ -334,15 +334,17 @@
 
                 <!-- 以下回到全局设置：桌面的「壁纸设置」，所有壁纸共用、字段全部显示；预览用每张壁纸自己的预览设置（预览右栏） -->
                 <WpeWallpaperSettings :fields="wpeWallpaperSettingFields" />
-
-                <SettingRow
-                  v-if="!IS_ANDROID && !IS_WEB"
-                  :label="$t('settings.wpeEngineDir')"
-                  :description="$t('settings.wpeEngineDirDesc')"
-                >
-                  <WpeEngineDirSetting />
-                </SettingRow>
               </div>
+
+              <!-- 不跟着「打开壁纸」置灰：预览里的场景同样从这里读资源，关着桌面壁纸也要能指定 -->
+              <SettingRow
+                v-if="!IS_ANDROID && !IS_WEB"
+                anchor="wpeEngineDir"
+                :label="$t('settings.wpeEngineDir')"
+                :description="$t('settings.wpeEngineDirDesc')"
+              >
+                <WpeEngineDirSetting />
+              </SettingRow>
             </SettingsSection>
 
             <SettingsSection
@@ -435,6 +437,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onActivated, computed, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { ChevronRight, Download, Image as ImageIcon, Palette, Puzzle, SlidersHorizontal, Wrench } from "@lucide/vue";
 import { useI18n } from "@kabegame/i18n";
 import { useElementSize, useLocalStorage } from "@vueuse/core";
@@ -447,7 +450,8 @@ import {
   useWallpaperDisplayMode,
   useWallpaperTarget,
 } from "@/composables/useWallpaperTarget";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingFocus } from "@/composables/settings/useSettingFocus";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useWallpaperCapabilities } from "@/composables/useWallpaperCapabilities";
 import { useWallpaperScreens } from "@/composables/useWallpaperScreens";
 import { useSettingsStore } from "@/stores/settings";
@@ -489,9 +493,12 @@ import Button from "@/components/ui/Button.vue";
 const props = withDefaults(
   defineProps<{
     embedded?: boolean;
+    /** 打开后定位到的设置项：弹窗由 `SettingsDialog` 传，路由页取地址里的 `focus`（见 `router/index.ts`） */
+    focus?: string;
   }>(),
   {
     embedded: false,
+    focus: undefined,
   },
 );
 const { embedded } = props;
@@ -623,6 +630,22 @@ const activeTab = computed({
       return;
     }
     storedSettingsTab.value = v;
+  },
+});
+
+// 定位到某个设置项；路由页定位完就把参数从地址里去掉，返回或刷新时不再定位一遍
+const route = useRoute();
+const router = useRouter();
+useSettingFocus({
+  focus: () => props.focus,
+  root: rootRef,
+  reveal: (tab) => {
+    activeTab.value = tab;
+  },
+  done: () => {
+    if (embedded) return;
+    const { focus: _focus, ...query } = route.query;
+    void router.replace({ query });
   },
 });
 
