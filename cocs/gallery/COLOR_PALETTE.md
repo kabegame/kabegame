@@ -658,4 +658,3 @@ R4 + A3 相比，88.2% 的图色盘完全相同；用上鲜艳色名额的图从
 | 前端 | `apps/kabegame/src/services/kbEvents/imageViewRelevance.ts` | 字段依赖表的 `palette` |
 | 前端 | `apps/kabegame/src/components/OrganizeDialog.vue`、`stores/organize.ts`、`services/organize.ts`、`components/busy/BusyOrganizeCard.vue` | 整理开关 `recomputePalette`、计数 `palettesUpdated` 的显示 |
 | 组件库 | `apps/kabegame/src/components/ui/FilterDropdown.vue` | 选项的 `expandable` 与 `option-panel` 插槽 |
-| 生成 | `packages/kabegame-pathql-client/index.ts` | `pql.color_buckets`；生成物、不入库，改 DSL 后跑 `deno task pathql:generate` |

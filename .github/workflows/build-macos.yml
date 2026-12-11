@@ -133,13 +133,6 @@ jobs:
       - name: Build kabegame-cli
         run: deno task b -c kabegame-cli --release
 
-      # 前端 import 的 @kabegame/pathql-client 只有 package.json 入库，index.ts 是生成物，只来自编在 cli 里的
-      # 内嵌 DSL（不初始化 PluginManager，插件贡献的 provider 不进客户端，与装了哪些插件无关）。
-      # --skip-build 直接用上一步的 release 版 cli，不再多编一个 debug 版；release 版是 prod 数据档，
-      # 会在 runner 的用户数据目录建一个空库（provider 运行时的执行器要 Storage），随 runner 丢弃。
-      - name: Generate PathQL client
-        run: deno task pathql:generate --skip-build
-
       # tauri 见到 CI=true 会给 bundle_dmg 加 --skip-jenkins，跳过让 Finder 摆窗口的 AppleScript，
       # dmg 就没有背景图与图标布局。GitHub 的 macOS runner 有图形会话，跑得了这段 AppleScript
       # （cc-switch 在 macos-15 上直接调 create-dmg 出带背景的 dmg），所以关掉这个跳过。

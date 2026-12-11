@@ -267,7 +267,7 @@ kabegame-cli task concurrency <task-id> <正整数|global>
 生成 TypeScript PathQL 客户端。输出目录不存在时会自动创建；传 `--out -` 可将生成物写到标准输出。
 
 ```bash
-kabegame-cli pathql generate --target typescript --out packages/kabegame-pathql-client/client.ts
+kabegame-cli pathql generate --target typescript --out pathql-client.ts
 ```
 
 | 参数       | 必填 | 说明                                      |
@@ -275,7 +275,7 @@ kabegame-cli pathql generate --target typescript --out packages/kabegame-pathql-
 | `--target` | 否   | 生成目标，当前仅支持 `typescript`（默认）。 |
 | `--out`    | 是   | 输出文件路径；`-` 表示标准输出。          |
 
-生成物不入库；修改 provider DSL 后需手动重新生成。在 kabegame 仓库内推荐用 `deno task pathql:generate`——先增量构建 debug CLI 再生成，避免旧二进制（DSL 编译期内嵌）静默产出旧客户端。
+provider DSL 在编译期内嵌进 CLI，生成物只反映这个 CLI 自带的 DSL，升级 CLI 后需重新生成。
 
 ### pathql query
 

@@ -25,6 +25,8 @@
 
 ### Changed
 
+- 前端去掉生成的 PathQL 客户端 `@kabegame/pathql-client`：真正用到的只有路径段转义的 `encodeSeg` / `decodeSeg`，改写成普通文件 `apps/kabegame/src/utils/pathqlSegment.ts`。`deno task pathql:generate` 与流水线里的那一步随之删除，新 checkout 不用再先编 `kabegame-cli` 生成代码；CLI 的 `pathql generate` 保留。
+- Android 流水线不再编宿主的 FFmpeg 与 `kabegame-cli`：内置插件包改从 `kabegame/crawler-plugins` 的 Release 下载，版本取 `src-crawler-plugins` 记录的提交对应的 tag，没发版就报错停下。也不再检出 `src-crawler-plugins` 子模块。
 - `build.yml` 按平台拆成 `build-macos.yml` / `build-linux.yml` / `build-windows.yml` / `build-android.yml`，彼此不依赖，`build.yml` 只负责挑平台。测试标签可以只跑一个平台：`v<版本>-ci-test-<平台>.<序号>`（如 `v4.7.2-ci-test-android.1`），不带平台还是全跑；写错的标签由新的 `select` job 报错。
 - 测试标签只读 main 的构建缓存、自己不再存（FFmpeg、Qt、MSYS2、Gradle，加上原来就有的 Rust）：别的标签读不到它存的，却会占掉仓库 10 GB 的缓存配额。
 - 发布流水线的 publish job 三步（建 Release、changelog 归档、合并 `main`）改成幂等，中途哪一步挂掉都可以直接 re-run 补完，不用人工收尾。
@@ -37,3 +39,4 @@
 ### Fixed
 
 - 发布流水线最后一步合并 `main` 被仓库 ruleset 拒掉（`GH013: Cannot update this protected ref`）：push 的身份是 `GITHUB_TOKEN`，不在 `main-protect` 的 bypass 名单里。publish job 改用专用 GitHub App `kabegame-release-bot` 的安装 token（已加进 bypass 名单），建 Release 与两次 `git push` 同一个身份。
+- Android 构建在没装 LLVM 的机器（如 CI）上编 OpenSSL 失败（`aarch64-linux-android-ranlib: not found`）：`mode-plugin.ts` 设 `RANLIB_aarch64_linux_android` 指向 NDK 的 `llvm-ranlib`。

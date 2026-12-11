@@ -178,8 +178,6 @@ deno task format                 # Prettier 格式化前端源码（apps/ 与 pa
                                  # 规则见 .cursor/rules/code-formatting.mdc；packages 范围与排除项
                                  # 见 packages/AGENTS.md
 deno task format:check           # 同上但只检查不写入（prettier --check），退出码非 0 即有文件不合规
-deno task pathql:generate        # 生成 PathQL 客户端 packages/kabegame-pathql-client/index.ts
-                                 # 生成方式与入库边界见 packages/AGENTS.md
 deno task patch deno             # 将 third/deno 重置到干净基线，然后应用完整补丁序列
 deno task patch deno -r          # 将 third/deno 重置到干净基线
 deno task patch --all --check    # 试运行所有由补丁管理器管理的 third-patches/* 序列

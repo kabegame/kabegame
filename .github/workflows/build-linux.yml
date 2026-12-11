@@ -169,9 +169,6 @@ jobs:
       - name: Build kabegame-cli
         run: deno task b -c kabegame-cli --release
 
-      - name: Generate PathQL client
-        run: deno task pathql:generate --skip-build
-
       # 出 deb 与 rpm（rpm 的打包器是纯 Rust 的，不需要 rpmbuild），以发布资产名复制到 .kabegame/release/
       - name: Build Kabegame
         run: deno task b -c kabegame --release

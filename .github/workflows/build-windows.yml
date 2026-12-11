@@ -198,9 +198,6 @@ jobs:
         shell: pwsh
         run: deno task b -c kabegame-cli --release
 
-      - name: Generate PathQL client
-        run: deno task pathql:generate --skip-build
-
       # 出 NSIS 安装包（helper 由 tauri.conf.json 的 bins 随主编译产出、NSIS 装到安装根），
       # 以发布资产名复制到 .kabegame/release/
       - name: Build Kabegame

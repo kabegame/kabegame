@@ -10,9 +10,6 @@ packages/kabegame-plugin-sdk
 packages/kabegame-types
 packages/photoswipe-vue
 
-# ---- 生成物：由代码生成，改了也会被下次生成覆盖 ----
-packages/kabegame-pathql-client/index.ts
-
 # ---- Markdown：本次不纳入格式化范围 ----
 # scripts 直接把 apps/ packages/ 两个目录交给 prettier，Prettier 认识的每种语言都会
 # 被处理，所以「只格式化代码、不动文档」要靠这两行表达。将来想连文档一起格式化，

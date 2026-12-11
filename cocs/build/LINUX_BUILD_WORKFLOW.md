@@ -163,8 +163,8 @@ CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04�
 - **检查**：打包后解开 deb，主程序、helper 与 `libcef.so` 的 `GLIBC_` 上限不得超过 2.35、不得引用 `__isoc23_*`（同「验证」），
   插件的 `metadata.json` 要在包里。
 - **单独跑**：四个平台各一个 `build-<平台>.yml`，推 `v<版本>-ci-test-linux.<序号>` 标签只跑 Linux（见 `release-ci-test.yml` 的文件头）。
-  `build-android.yml` 也跑在 `ubuntu-22.04` 上，自己编宿主的 FFmpeg 与 debug 版 cli，FFmpeg 缓存与这里同键、但只读不存：
-  它装的 apt 包少，而 FFmpeg 的 configure 按装了什么库自动开功能，编出来的不能拿给 Linux 的安装包用。
+  `build-android.yml` 也跑在 `ubuntu-22.04` 上，但不编宿主的 FFmpeg 与 cli：内置插件包（`.kgpg`）从插件仓库
+  `kabegame/crawler-plugins` 的 Release 下载，取 `src-crawler-plugins` 记录的提交对应的 tag，那个提交没发版就报错停下。
 - 不用腾磁盘：runner 的系统盘 146 GB、开始时可用 87 GB（2026-12-08），删预装工具链那一步只会白白多花几分钟。
 
 ## rpm 包

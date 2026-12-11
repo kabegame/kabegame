@@ -200,6 +200,9 @@ Linux 一次构建同时出两个包，内容相同、只是包装不同：
 `storeFile` 相对 `app/`、`keyAlias`、`password`），没有它时退回 `~/.android/debug.keystore`；CI 从仓库 secret 还原它（见 `.github/workflows/build-android.yml`）。
 发版的 APK 用新旧两把 key 签：Android 13 起认新 key（`keystore.properties` 的 `newStoreFile` / `newKeyAlias` / `newPassword`），12 及以下认旧 key，装过旧版的都能直接覆盖升级。
 没配新 key 时照样能出包，只是不能拿去发版，原因见 `scripts/android-signing.ts`。
+CI 的 Android job 不打插件包，从 [插件仓库](https://github.com/kabegame/crawler-plugins/releases) 的 Release 下载 `src-crawler-plugins` 记录的那个提交对应的版本。
+所以更新了 `src-crawler-plugins` 之后，要先在插件仓库发版，再发主程序或推测试标签，否则 Android job 会报错停下。
+
 构建web用 `deno task build:web`，这会启动一个docker容器构建，固定的 aliyun centos 分发系统镜像构建。
 
 想在 GitHub Actions 上试打包，推一个测试标签即可，安装包挂在那次运行的 artifact 里，不会发布：

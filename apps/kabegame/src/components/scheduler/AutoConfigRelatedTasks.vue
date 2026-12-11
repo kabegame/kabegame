@@ -35,7 +35,7 @@ import TaskSummaryRow from "@/components/task/TaskSummaryRow.vue";
 import TaskParamsDialog from "@/components/task/TaskParamsDialog.vue";
 import type { CrawlTask } from "@/stores/crawler";
 import { usePagedTaskList } from "@/composables/usePagedTaskList";
-import { encodeSeg } from "@kabegame/pathql-client";
+import { encodeSeg } from "@/utils/pathqlSegment";
 import { vLoading } from "@/components/ui/loading";
 
 const props = defineProps<{ configId: string }>();

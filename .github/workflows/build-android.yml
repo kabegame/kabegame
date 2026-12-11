@@ -4,11 +4,14 @@ name: Build Android
 # 入口、缓存规则与怎么单独跑一个平台都写在它的文件头。
 #
 # 调用方要 `secrets: inherit`，APK 用新旧两把 key 签（为什么要两把见 scripts/android-signing.ts）：
-#   旧 ANDROID_KEYSTORE_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEYSTORE_PASSWORD
-#   新 ANDROID_RELEASE_KEYSTORE_BASE64 / ANDROID_RELEASE_KEY_ALIAS / ANDROID_RELEASE_KEYSTORE_PASSWORD
+#   旧 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD
+#   新 ANDROID_RELEASE_KEYSTORE_BASE64 / ANDROID_RELEASE_KEYSTORE_PASSWORD
 #
 # rusty_v8 的静态库不在 CI 里编：`build:v8 --prebuilt` 从 kabegame/kabegame-cef-builds 的 Releases 取。升级 v8 或改了
 # third-patches/rusty_v8 之后，要先在本机 `deno task build:v8 && deno task build:v8 --pack` 再上传，这里才找得到包。
+#
+# 内置插件包（.kgpg）也不在这里打，从 kabegame/crawler-plugins 的 Releases 取，版本是 src-crawler-plugins 子模块
+# 记录的那个提交。所以那个提交要先在插件仓库发版，没发就在下载那一步失败。
 on:
   workflow_call:
     inputs:
@@ -23,12 +26,13 @@ permissions:
 jobs:
   android:
     name: Android (arm64)
-    # 编宿主的 kabegame-cli 与 FFmpeg 时脚本只认 Ubuntu 22.04（scripts/paths.ts 的 requireUbuntu2204）
+    # 与 build-linux.yml 同一个镜像，apt 包名一致。不是非它不可：APK 里的原生库由 NDK 编，与宿主的 glibc 无关，
+    # 构建脚本出 Android 时也不查系统版本
     runs-on: ubuntu-22.04
     timeout-minutes: 300
     env:
       CARGO_TERM_COLOR: always
-      # build:v8 --prebuilt 读 Releases 时带上，免得匿名 API 限流
+      # 取插件包（gh）与 build:v8 --prebuilt 读 Releases 时用，后者不带也行、只是匿名 API 会限流
       GH_TOKEN: ${{ github.token }}
       # 与开发机同一个 NDK。FFmpeg 缓存键带着它，换版本会重编
       ANDROID_NDK_VERSION: "29.0.14206865"
@@ -38,13 +42,13 @@ jobs:
         uses: actions/checkout@v5
 
       # 不拉 third/rusty_v8（用预编译包，算指纹只读仓库记录的提交）、third/cef（不链 CEF）、
-      # freetype / harfbuzz / msdfgen（场景宿主不进 Android）。third/cef-rs 与 third/pipewire-rs
-      # 不编，但 Cargo.toml 的 [patch.crates-io] 无条件指向它们，路径不在连 cargo metadata 都读不了
+      # freetype / harfbuzz / msdfgen（场景宿主不进 Android）、src-crawler-plugins（用它 Release 里的插件包）。
+      # third/cef-rs 与 third/pipewire-rs 不编，但 Cargo.toml 的 [patch.crates-io] 无条件指向它们，
+      # 路径不在连 cargo metadata 都读不了
       - name: Checkout submodules
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           set -- \
-            src-crawler-plugins \
             packages/photoswipe-vue packages/kabegame-plugin-sdk packages/kabegame-types \
             third/tauri third/deno third/cef-rs \
             third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg third/pipewire-rs
@@ -53,14 +57,36 @@ jobs:
           git submodule status -- "$@"
           df -h /
 
-      # 编宿主的 FFmpeg（nasm）与 kabegame-cli（cmake、libssl-dev；rusty_ffmpeg 的 bindgen 要 libclang）。
-      # 不用桌面那一串 GTK / PipeWire：cli 不链它们
+      # 内置插件包：取 src-crawler-plugins 记录的提交对应的 tag，下载同名 Release 里的 .kgpg。没有 tag 或 Release 就停下，
+      # 不退回最新版：那样 APK 里的插件会和同版本的桌面包不一致，而且没人会发现。
+      # 附注 tag 在 ls-remote 里占两行，带 ^{} 的那行才是它指向的提交
+      - name: Download plugin packages
+        run: |
+          set -euo pipefail
+          repo=kabegame/crawler-plugins
+          dir=src-tauri/kabegame/resources/plugins
+          commit=$(git rev-parse HEAD:src-crawler-plugins)
+          tag=$(git ls-remote --tags "https://github.com/$repo.git" | awk -v commit="$commit" \
+            '$1 == commit && !found++ { sub(/^refs\/tags\//, "", $2); sub(/\^.*/, "", $2); print $2 }')
+          if [ -z "$tag" ]; then
+            echo "::error::src-crawler-plugins is at $commit, which no tag of $repo points to: release the plugin repo first"
+            exit 1
+          fi
+          echo "plugins: $tag ($commit)"
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          gh release download "$tag" --repo "$repo" --pattern '*.kgpg' --dir "$dir" \
+            || { echo "::error::cannot download plugin packages from release $tag of $repo: is it published?"; exit 1; }
+          ls "$dir"
+          echo "total: $(ls "$dir" | wc -l)"
+
+      # 给安卓的 FFmpeg / x264（make）、rusty_ffmpeg 的 bindgen（libclang）与 fork 的 cargo-tauri（libssl-dev）用
       - name: Install build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config cmake git curl file zstd nasm \
-            clang libclang-dev zlib1g-dev libssl-dev
+            build-essential pkg-config git curl file zstd \
+            clang libclang-dev libssl-dev
 
       # AGP 8.11 要 JDK 17，runner 默认的是 11
       - name: Setup Java
@@ -91,9 +117,7 @@ jobs:
           deno-version: v2.9.x
 
       - name: Install JavaScript dependencies
-        run: |
-          deno install --frozen
-          (cd src-crawler-plugins && deno install --frozen)
+        run: deno install --frozen
 
       - name: Apply third-party patches
         run: |
@@ -130,7 +154,6 @@ jobs:
           sources=$(git rev-parse HEAD:third/FFmpeg HEAD:third/x264 | shasum | cut -c1-16)
           scripts=${{ hashFiles('scripts/build-ffmpeg.ts', 'scripts/paths.ts') }}
           echo "key=ffmpeg-android-arm64-$sources-ndk$ANDROID_NDK_VERSION-$scripts" >> "$GITHUB_OUTPUT"
-          echo "host-key=ffmpeg-${{ runner.os }}-${{ runner.arch }}-$sources-$scripts" >> "$GITHUB_OUTPUT"
 
       - name: Restore FFmpeg cache
         id: ffmpeg-cache
@@ -154,29 +177,6 @@ jobs:
             bin/android/arm64/x264-build/install
           key: ${{ steps.ffmpeg.outputs.key }}
 
-      # 宿主（x86_64）的 FFmpeg，只给下一步的 kabegame-cli 链接。与 build-linux.yml 同一个缓存键，但只读不存：
-      # FFmpeg 的 configure 会按装了哪些库自动开功能，这里装的 apt 包少，编出来的不能拿去给 Linux 的安装包用
-      - name: Restore host FFmpeg cache
-        id: host-ffmpeg-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            bin/linux/x86_64/FFmpeg-build/install
-            bin/linux/x86_64/x264-build/install
-          key: ${{ steps.ffmpeg.outputs.host-key }}
-
-      - name: Build host FFmpeg
-        if: steps.host-ffmpeg-cache.outputs.cache-hit != 'true'
-        run: deno task build:ffmpeg
-
-      # 打插件包（.kgpg）与生成 PathQL 客户端要一个能在 runner 上跑的 kabegame-cli。它不进 APK，
-      # 编 debug 版就够，省掉 release 的 LTO
-      - name: Build kabegame-cli
-        run: deno task b -c kabegame-cli
-
-      - name: Generate PathQL client
-        run: deno task pathql:generate --skip-build
-
       # app/build.gradle.kts 的 release 签名读工程根的 keystore.properties（storeFile 相对 app/）；
       # 文件不在时它退回 ~/.android/debug.keystore，runner 上没有那个文件，签出来的也不是发版的 key，
       # 所以 secret 缺了直接失败。Gradle 只认旧 key，new* 三项由 scripts/android-signing.ts 用来重签。
@@ -184,15 +184,16 @@ jobs:
       - name: Set up release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          # 别名不用保密，也不能存成 secret：GitHub 会把日志里与 secret 值相同的文字都打成 ***，
+          # 别名叫 kabegame，存了之后满屏都是 ***-cli
+          KEY_ALIAS: androiddebugkey
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_ALIAS: kabegame
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          for name in KEYSTORE_BASE64 KEY_ALIAS KEYSTORE_PASSWORD \
-            RELEASE_KEYSTORE_BASE64 RELEASE_KEY_ALIAS RELEASE_KEYSTORE_PASSWORD; do
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD; do
             if [ -z "${!name}" ]; then
               echo "::error::secret ANDROID_$name is not set (callers need secrets: inherit)"
               exit 1
@@ -214,8 +215,8 @@ jobs:
       # release-plugin 把它改名成 Kabegame_<版本>_android-preview.apk 放进 .kabegame/release/
       - name: Build Kabegame
         env:
-          # 打插件包默认用 target/release 的 cli，这里编的是 debug 版
-          KABEGAME_CLI: ${{ github.workspace }}/target/debug/kabegame-cli
+          # 插件包前面已经下载到 resources/plugins：不打包，也不清空那个目录
+          KABEGAME_SKIP_PLUGIN_PACKAGE: "1"
         run: deno task b -c kabegame --mode android --release -- --apk
 
       - name: Remove signing files
