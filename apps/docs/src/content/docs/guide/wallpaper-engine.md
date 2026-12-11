@@ -40,7 +40,6 @@ Kabegame 能导入 Wallpaper Engine 的壁纸目录，支持视频、网页、�
 - 订阅很多时注意磁盘空间，每条的大小写在列表里。
 - 密码只用于这次登录，不会保存。Kabegame 保存的是登录凭证，有效期内再打开对话框会显示「以 <账号> 继续」，不用重新登录。要收回授权，在 Steam 的「已授权的设备」里删掉 Kabegame。
 - 下载过程在任务抽屉里看进度和日志，可以随时取消，已经下完的壁纸会保留。
-- 用了其它创意工坊效果的场景壁纸，目前还缺这些效果，画面可能不完整。
 
 ### 其它导入方式
 
@@ -91,7 +90,7 @@ Kabegame 能导入 Wallpaper Engine 的壁纸目录，支持视频、网页、�
 | 在 macOS、Linux 上，或者不想在这台电脑上装 Wallpaper Engine | 在 Kabegame 里从 Steam 下载（推荐），或自己把资源放到本机，见下文 |
 
 :::note
-场景壁纸目前只能渲染一小部分。用到尚未支持的特性时（例如文字、粒子、声音）显示作者的预览图，这是正常现象。
+如果场景壁纸只显示预览图，先按[排障](#场景壁纸还是显示预览图)检查一遍。还是不行，就从 Kabegame 窗口右上角打开 GitHub，截图[提 issue](https://github.com/kabegame/kabegame/issues/new/choose) 给我们。
 :::
 
 ---
@@ -201,11 +200,13 @@ depotdownloader -app 431960 -os windows -username <你的账号> -dir ~/wpe/wall
 
 ## 平台差异
 
+三个桌面平台上，网页与场景壁纸都能拿到音频和媒体数据（频谱、正在播放的歌名等），设成桌面壁纸后也能响应鼠标。
+
 | 平台 | 导入与预览 | 设为桌面壁纸 | 其它 |
 |---|---|---|---|
-| Windows | 支持 | 支持（窗口模式） | 网页壁纸有音频与媒体数据，可响应桌面鼠标 |
-| macOS | 支持 | 支持（窗口模式） | 网页与场景壁纸有音频数据（macOS 14.2 起，第一次会请求「录制系统音频」权限），没有媒体数据；桌面上不能交互 |
-| Linux | 支持 | 不支持，只能预览和用作应用内背景 | 网页壁纸没有音频与媒体数据；系统不支持 WebGPU 时场景显示预览图 |
+| Windows | 支持 | 支持（窗口模式） | — |
+| macOS | 支持 | 支持（窗口模式） | 音频数据需要 macOS 14.2 或更高，第一次会请求「录制系统音频」权限 |
+| Linux | 支持 | KDE Plasma 6、GNOME 42–51 用插件模式；Hyprland、Sway 等支持 `wlr-layer-shell` 的 Wayland 桌面用原生模式；其它桌面不支持，只能预览和用作应用内背景 | 音频数据需要 PipeWire；系统不支持 WebGPU 时场景显示预览图 |
 | Android / Web 版 | 不能导入 | 不支持 | 已有的 Wallpaper Engine 壁纸只显示预览图 |
 
 ---
@@ -216,10 +217,11 @@ depotdownloader -app 431960 -os windows -username <你的账号> -dir ~/wpe/wall
 
 依次看：
 
-1. 这张壁纸是否用了尚未支持的特性。场景目前只能渲染一小部分，这种情况不是配置问题。
-2. 设置里的「Wallpaper Engine 目录」有没有值、目录是否还在。
-3. Linux 上系统是否支持 WebGPU。
-4. 查看日志，方法见[故障排查](/guide/troubleshooting/)的「查看日志」。日志里出现 `assets:missing` 表示没找到目录。
+1. 设置里的「Wallpaper Engine 目录」有没有值、目录是否还在。
+2. Linux 上系统是否支持 WebGPU。
+3. 查看日志，方法见[故障排查](/guide/troubleshooting/)的「查看日志」。日志里出现 `assets:missing` 表示没找到目录。
+
+都没问题的话，从 Kabegame 窗口右上角打开 GitHub，截图[提 issue](https://github.com/kabegame/kabegame/issues/new/choose) 给我们。
 
 ### 属性名显示成 `ui_` 开头的键名
 

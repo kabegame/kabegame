@@ -134,7 +134,7 @@
   "wpeSectionSources": "Sources",
   "wpeRescan": "Rescan",
   "wpeNoSources": "No Wallpaper Engine wallpapers found. Use \"Add folder\" to pick the Workshop content folder or the Wallpaper Engine projects folder.",
-  "wpeScanHint": "Finds Wallpaper Engine wallpapers on this PC and references them in place without copying. Video, web and scene wallpapers are supported for now (only a few scene wallpapers can be rendered for now; the rest show their preview image).",
+  "wpeScanHint": "Finds Wallpaper Engine wallpapers on this PC and references them in place without copying. Video, web and scene wallpapers are supported. If a scene wallpaper only shows a thumbnail, open GitHub from the top-right corner of the window and send us an issue with a screenshot.",
   "wpeUnsupported": "Not a Wallpaper Engine wallpaper folder",
   "wpeNoSelection": "Select at least one source or add a folder",
   "wpeNothingNew": "All importable wallpapers on this PC are already imported; you can add another folder",

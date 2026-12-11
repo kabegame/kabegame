@@ -215,3 +215,13 @@ CI 多两个 secret（`ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYST
 | [x] | WS1 编译与单测 | 本机 | `check-kabegame` skill；应用的 vitest；`kabegame-core --lib settings` | 全过 | 2026-12-12 Claude：vue-tsc 与 cargo 0 错误；136 个文件 1368 条、core 58 条通过 |
 | [x] | WS2 没有残留引用 | 本机 | 在 `apps`、`packages`、`src-tauri`、`src-crawler-plugins`、`scripts`、`cocs` 里搜 `window_state` / `windowState` | 一处都没有 | 2026-12-12 Claude：符合 |
 | [x] | WS3 旧设置文件 | 桌面 | 用带 `"windowState": null` 的 `settings.json` 启动，改一项设置 | 正常启动，其它设置不变；保存后文件里没有 `windowState` | 2026-12-12 Claude：Linux dev 上符合，其余键与值都没变 |
+
+## 本地导入里 WPE 来源的说明文字
+
+2026-12-12。`gallery.wpeScanHint` 还写着场景壁纸「暂时只能渲染一小部分」，早已不符，改成「支持视频、网页与场景壁纸。如果场景壁纸显示缩略图，
+请从窗口右上角打开 GitHub，截图提 issue 给我们」。只改五种语言的文案，键名不变。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | WH1 中文文案 | 桌面 | 打开「从本地导入」，切到「Wallpaper Engine 壁纸」 | 顶部说明是新文案，排版正常，不和「重新扫描」按钮挤在一起 | 2026-12-12 Claude：Linux dev 上符合，两行 |
+| [x] | WH2 其它语言 | 桌面 | 界面语言依次切成英、日、韩、繁中，看同一处 | 都是新文案，长一点的换行正常 | 2026-12-12 Claude：Linux dev 上只切页面的语言、没改设置，四种都符合（英、日四行，韩三行，繁中两行） |
