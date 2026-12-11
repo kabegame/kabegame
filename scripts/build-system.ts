@@ -5,8 +5,9 @@
  */
 
 import { AsyncSeriesHook, SyncHook } from "tapable";
-import { spawn } from "child_process";
+import { spawn, spawnSync } from "child_process";
 import chalk from "chalk";
+import os from "os";
 import path from "path";
 import { existsSync } from "fs";
 import { fileURLToPath } from "url";
@@ -16,7 +17,7 @@ import { TracePlugin } from "./plugins/trace-plugin.ts";
 import { Cmd, CmdPlugin } from "./plugins/cmd-plugin.ts";
 import { OSPlugin } from "./plugins/os-plugin.ts";
 import { SyncWaterfallHook } from "tapable";
-import { run, ARTIFACT_DIR } from "./utils.ts";
+import { run, ARTIFACT_DIR, platformExeExt } from "./utils.ts";
 import { BasePlugin } from "./plugins/base-plugin.ts";
 import { Skip, SkipPlugin } from "./plugins/skip-plugin.ts";
 import { ReleasePlugin } from "./plugins/release-plugin.ts";
@@ -117,7 +118,7 @@ export class BuildSystem {
 
     this.context = {
       //@ts-ignore
-      cmd: null, // "build" / "dev" / "start" / "check" / "test"
+      cmd: null, // "build" / "dev" / "start" / "check" / "test" / "cli"
     };
   }
 
@@ -327,24 +328,6 @@ export class BuildSystem {
 
     this.commonUse(Cmd.BUILD);
     this.commonBefore();
-    if (this.context.component!.isCli) {
-      this.hooks.beforeBuild.call(Component.CLI);
-      const { features, args: compileArgs } = this.hooks.prepareCompileArgs.call(Component.CLI);
-      const mergedArgs = [...(compileArgs || []), ...(this.options.args || [])];
-      const args = this.buildCargoArgs(
-        ["build", "-p", Component.cargoComp(Component.CLI)],
-        features,
-        mergedArgs.length > 0 ? mergedArgs : undefined,
-      );
-      if (!this.context.skip?.isCargo) {
-        run("cargo", args, {
-          cwd: SRC_TAURI_DIR,
-        });
-      }
-      // 让 ReleasePlugin 有机会把 kabegame-cli 产物按系统/平台改名复制到 release/
-      // (release 构建才注册该 hook;非 release 时此调用为 no-op)。
-      await this.hooks.afterBuild.promise(Component.CLI);
-    }
     if (this.context.component!.isMain) {
       this.hooks.beforeBuild.call(Component.MAIN);
       const { features, args: compileArgs } = this.hooks.prepareCompileArgs.call(Component.MAIN);
@@ -487,5 +470,63 @@ export class BuildSystem {
       );
       run("cargo", args);
     }
+  }
+
+  /**
+   * cli 命令：编出和 dev 同一份 debug 主程序，再以 `--cli` 运行它，`args` 原样交给它。
+   * 只准备环境变量，不打包插件、不编 CEF helper、不构建前端。
+   *
+   * 编译与运行分两步而不用 `cargo run`：cargo 要在仓库里跑，命令要在用户所在的目录里跑；
+   * Ctrl+C 与退出码也因此直达主程序。
+   */
+  async cli(args: string[]): Promise<void> {
+    // 标准输出只留给命令本身（`deno task cli pathql query … | jq`），构建系统的日志都走标准错误。
+    console.log = console.error;
+
+    //@ts-ignore
+    this.options = Object.freeze({ component: Component.MAIN });
+
+    this.commonUse(Cmd.CLI);
+    this.commonBefore();
+
+    const { features, args: compileArgs } = this.hooks.prepareCompileArgs.call();
+    const buildArgs = this.buildCargoArgs(
+      ["build", "-p", Component.MAIN, "--bin", "kabegame", "--quiet"],
+      features,
+      compileArgs,
+    );
+    console.log(chalk.cyan(`[cli] cargo ${buildArgs.join(" ")}`));
+    // 没有要重编的，cargo 也会把工作区里的编译警告全部重放一遍，所以先接住，编译失败才显示。
+    const build = spawnSync("cargo", buildArgs, {
+      cwd: SRC_TAURI_DIR,
+      stdio: ["inherit", "inherit", "pipe"],
+      maxBuffer: Infinity,
+      env: process.env,
+    });
+    if (build.error) throw build.error;
+    if (build.status !== 0) {
+      process.stderr.write(build.stderr);
+      process.exit(build.status ?? 1);
+    }
+
+    // Ctrl+C 由主程序处理（取消任务、等它收尾）：终端会把信号发给前台的每个进程，这里忽略掉，
+    // 等主程序退出后再退，否则提示符会提前回来。
+    process.on("SIGINT", () => {});
+    const child = spawn(
+      path.join(ARTIFACT_DIR, "debug", `kabegame${platformExeExt()}`),
+      ["--cli", ...args],
+      {
+        // `deno task` 把工作目录换成仓库根，用户所在的目录记在 INIT_CWD 里。
+        cwd: process.env.INIT_CWD || process.cwd(),
+        stdio: "inherit",
+        env: process.env,
+      },
+    );
+    const code = await new Promise<number>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("exit", (code, signal) =>
+        resolve(code ?? 128 + (signal ? os.constants.signals[signal] : 0)));
+    });
+    process.exit(code);
   }
 }

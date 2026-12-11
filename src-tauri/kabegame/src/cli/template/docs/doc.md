@@ -1,6 +1,6 @@
 # {{ project-name }} 插件说明
 
-这是一个由 `kabegame-cli plugin new` 生成的模板插件。
+这是一个由 `kabegame --cli plugin new` 生成的模板插件。
 
 ## 快速开始
 

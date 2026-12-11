@@ -274,8 +274,7 @@ export class ModePlugin extends BasePlugin {
         // (见 .cursor/rules/cef-path-set.mdc)。
         // 默认按 bin/{platform}/{arch}/cef-build 解析，也可由 CEF_PATH 覆盖。
         // 只有主 app 组件链接 CEF(cef-dll-sys 在 tauri-runtime-kbcef 依赖链里);
-        // kabegame-cli 是 headless,不检查也不注入 CEF_PATH(web-release 容器等
-        // 无 CEF runtime 的环境要能单独构建 cli)。
+        // 单跑 kabegame-core 的测试不链接,不检查也不注入 CEF_PATH。
         if (
           (OSPlugin.isLinux || OSPlugin.isWindows || OSPlugin.isMacOS) &&
           !this.mode!.isWeb &&
@@ -403,9 +402,8 @@ export class ModePlugin extends BasePlugin {
           ? nullOrCompOrFeatures.args
           : undefined;
 
-        // Mode → cargo feature 翻译。仅作用于 main 组件；cli 始终以 standard 等价
-        // 编译，不感知 mode（mode-plugin.ts 顶部 parseParams 已强制 android/web
-        // 只允许 main 组件）。
+        // Mode → cargo feature 翻译。仅作用于 main 组件（mode-plugin.ts 顶部 parseParams
+        // 已强制 android/web 只允许 main 组件）。
         //   - standard：--features standard（默认特性也是 standard，显式传递便于 dev/check/build 行为一致）
         //   - android：--no-default-features --features android（不带 VD，含 android-only 插件）
         //   - web：--no-default-features --features web（不带 Tauri 栈）

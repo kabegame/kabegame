@@ -84,6 +84,10 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-arg-bin=kabegame=-Wl,-rpath,$ORIGIN/../lib/kabegame");
         println!("cargo:rustc-link-arg-bin=kabegame=-Wl,--enable-new-dtags");
+        // debug 主程序要能不经 cargo 直接运行（`deno task cli`、技能脚本），libcef.so 就在它旁边。
+        if std::env::var("PROFILE").as_deref() == Ok("debug") {
+            println!("cargo:rustc-link-arg-bin=kabegame=-Wl,-rpath,$ORIGIN");
+        }
         if std::env::var("CARGO_FEATURE_STANDARD").is_ok() {
             println!("cargo:rustc-link-arg-bin=kabegame-cef-helper=-Wl,-rpath,$ORIGIN");
             println!("cargo:rustc-link-arg-bin=kabegame-cef-helper=-Wl,--enable-new-dtags");

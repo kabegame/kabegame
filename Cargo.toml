@@ -4,7 +4,6 @@ members = [
   "src-tauri/kabegame-i18n",
   "src-tauri/pathql-rs",
   "src-tauri/kabegame",
-  "src-tauri/kabegame-cli",
   "src-tauri/tauri-runtime-kbcef",
   "src-tauri/tauri-plugin-cursor",
   "src-tauri/tauri-plugin-picker",

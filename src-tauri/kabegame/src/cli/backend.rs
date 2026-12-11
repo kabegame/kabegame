@@ -103,14 +103,14 @@ pub async fn choose_backend(via: Via, needs: LocalNeeds) -> Result<Backend, Stri
     let backend = select_backend(via, needs).await?;
     // 任务日志按应用设置的界面语言渲染（只有提交任务的命令会打日志）。
     if needs.tasks {
-        crate::task_log::set_language(backend.language().await);
+        super::task_log::set_language(backend.language().await);
     }
     Ok(backend)
 }
 
 async fn select_backend(via: Via, needs: LocalNeeds) -> Result<Backend, String> {
     if via == Via::Local {
-        crate::init_local_runtime(needs).await?;
+        super::runtime::init_local_runtime(needs).await?;
         return Ok(Backend::Local);
     }
 
@@ -125,7 +125,7 @@ async fn select_backend(via: Via, needs: LocalNeeds) -> Result<Backend, String> 
         Err(AppProbeError::NotRunning(error)) if via == Via::App => Err(error),
         Err(AppProbeError::Incompatible(error)) if via == Via::App => Err(error),
         Err(AppProbeError::NotRunning(_)) => {
-            crate::init_local_runtime(needs).await?;
+            super::runtime::init_local_runtime(needs).await?;
             Ok(Backend::Local)
         }
         Err(AppProbeError::Incompatible(error)) => {
@@ -133,7 +133,7 @@ async fn select_backend(via: Via, needs: LocalNeeds) -> Result<Backend, String> 
                 "{}",
                 console::style(format!("未使用主程序：{error}；已回退本地模式")).dim()
             );
-            crate::init_local_runtime(needs).await?;
+            super::runtime::init_local_runtime(needs).await?;
             Ok(Backend::Local)
         }
     }

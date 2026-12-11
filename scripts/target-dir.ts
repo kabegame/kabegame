@@ -3,7 +3,7 @@
  * `scripts/paths.ts` 在模块加载时就把 `TARGET_DIR` 冻结下来了）。
  *
  * - `build` → `target/`（默认，不设环境变量）
- * - 其余命令（`dev` / `start` / `check` / `test`）→ `target-dev/`
+ * - 其余命令（`dev` / `start` / `check` / `test` / `cli`）→ `target-dev/`
  * - 显式设了 `CARGO_TARGET_DIR` 时一律以它为准，这里不插手
  *
  * 为什么要分开：cargo 把 build script 读到的环境变量**值**记进 fingerprint，值一变就

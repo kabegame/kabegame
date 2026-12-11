@@ -14,6 +14,9 @@ mod commands;
 
 /// 构建变体上报（web/android/standard）。web 与桌面路径共用，故不随 web/not-web 门控。
 mod build_mode;
+/// 命令行（`kabegame --cli …`），只有桌面版编进来。
+#[cfg(feature = "cli")]
+mod cli;
 mod debug_ingest;
 pub mod logging_setup;
 mod plugin_file_server;
@@ -118,7 +121,7 @@ fn init(
 
 #[cfg(feature = "web")]
 fn init() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    crate::core_init::init_app_paths_for_web()?;
+    crate::core_init::init_headless_paths()?;
     init_pre()?;
     crate::core_init::init_heavy_globals()?;
     init_post()?;
@@ -413,6 +416,19 @@ fn spawn_local_folder_sync() {
 
 #[cfg(not(all(not(feature = "web"), not(target_os = "android"))))]
 fn spawn_local_folder_sync() {}
+
+// ---- 命令行入口 ----
+
+/// 命令行模式（第一个参数是 `--cli`）的入口，返回进程退出码。
+pub fn cli_main() -> i32 {
+    #[cfg(feature = "cli")]
+    return cli::main();
+    #[cfg(not(feature = "cli"))]
+    {
+        eprintln!("此构建不包含命令行");
+        2
+    }
+}
 
 // ---- web entry point ----
 #[cfg(feature = "web")]
@@ -942,9 +958,9 @@ pub(crate) fn configure_app(
             // --- Window ---
             #[cfg(not(target_os = "android"))]
             toggle_fullscreen,
-            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            #[cfg(not(target_os = "android"))]
             wallpaper_window_ready,
-            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            #[cfg(not(target_os = "android"))]
             wallpaper_pong,
             #[cfg(target_os = "linux")]
             push_window_pointer,

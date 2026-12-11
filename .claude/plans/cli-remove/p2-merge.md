@@ -1,18 +1,27 @@
 # P2 — 命令行并入主程序
 
+> 已完成（2026-12-12）。结果见 `versions/latest/regression.md`「命令行并入主程序」；没验的是不带 `--cli` 的几种启动方式、Web 版、macOS / Windows、出包。只动 Rust、`scripts/` 与变更记录；Windows 终端归 P3，流水线归 P4，文档与技能归 P5。
+
 ### 总体设计思路
 
-入口只有一处：`main()` 看到第一个参数是 `--cli`，就调用 `kabegame::cli_main()` 并以它的返回值退出，后面的代码都不执行。命令行的代码整体搬进主 crate 的 `cli` 模块，顺便把两千多行的 `main.rs` 按子命令拆开；除了合并路径初始化，逻辑不改。仓库内开发用新的 `deno task cli`，编的是和 `deno task dev` 同一份 debug 主程序，平时不会多编一遍。
+入口只有一处：`main()` 看到第一个参数是 `--cli`，就调用 `kabegame::cli_main()`，以它的返回值退出，后面的代码都不执行。判断放在单实例转发与 CEF 之前，所以命令行模式不弹窗、不唤起已经开着的主窗口、不起 CEF 子进程。
+
+命令行的代码从 `src-tauri/kabegame-cli/` 整体搬进主 crate 的 `cli` 模块，顺便把两千多行的 `main.rs` 按子命令拆开。**这是搬家，不是改写**：子命令、参数、输出文字、退出码、IPC 协议版本一律不变，唯一改动的逻辑是合并重复的路径初始化。模块由新的 cargo feature `cli` 控制，只有桌面的 `standard` 打开它；Web 版和 Android 编不进来，Web 版收到 `--cli` 时报错返回 2，不会把服务器拉起来。
+
+仓库内开发用新的 `deno task cli`。它先用 cargo 编出和 `deno task dev` 同一份 debug 主程序（产物都在 `target-dev/`），再直接运行那个程序。分两步而不是 `cargo run`，是因为命令要在用户所在的目录里跑，而 cargo 要在仓库里跑；顺带 Ctrl+C 和退出码也直达主程序，不隔着 cargo。
+
+搬完后删掉 `kabegame-cli` 这个 crate 和构建脚本里的同名组件。流水线里「Build kabegame-cli」那几步会跟着失效，到 P4 才改，所以 P4 做完之前不要打测试标签。
 
 ### 点 1 — 入口
 
 - **修改**
-  - `src-tauri/kabegame/src/main.rs`：加 `--cli` 判断。
-  - `src-tauri/kabegame/src/lib.rs`：加 `cli_main()`；没有 `cli` feature 的构建报错返回 2。
+  - `src-tauri/kabegame/src/main.rs`：加 `--cli` 判断。放在 `export_desktop_proxy_env()` 之后，命令行和主程序都要用桌面的代理设置，所以 CLI 自己那一次调用删掉。
+  - `src-tauri/kabegame/src/lib.rs`：加 `mod cli` 与 `cli_main()`。
 
 ```rust
 // src-tauri/kabegame/src/main.rs
 fn main() {
+    // Linux 桌面的代理设置写进环境变量；要在起任何线程、建任何 HTTP 客户端之前。
     kabegame_core::crawler::proxy::export_desktop_proxy_env();
 
     // 新增：命令行模式。早于单实例转发与 CEF，不弹窗、不唤起已在运行的主窗口。
@@ -20,62 +29,148 @@ fn main() {
         std::process::exit(kabegame::cli_main());
     }
 
-    #[cfg(all(feature = "standard", not(target_os = "android")))]
+    // …以下不变
+}
+
+// src-tauri/kabegame/src/lib.rs
+#[cfg(feature = "cli")]
+mod cli;
+
+/// 命令行模式（第一个参数是 `--cli`）的入口，返回进程退出码。
+pub fn cli_main() -> i32 {
+    #[cfg(feature = "cli")]
+    return cli::main();
+    #[cfg(not(feature = "cli"))]
     {
-        kabegame::startup::try_forward_to_existing_instance_and_exit();
-        tauri_runtime_kbcef::dispatch_cef_subprocess();
+        eprintln!("此构建不包含命令行");
+        2
     }
-    kabegame::run();
+}
+```
+
+`cli::main()` 自己建 tokio 多线程运行时再 `block_on`（原来是 `#[tokio::main]`），返回前让运行时正常析构：
+
+```rust
+// src-tauri/kabegame/src/cli/mod.rs
+pub fn main() -> i32 {
+    // core 的日志打到 stderr；命令行面向用户的输出仍走 stdout。不用 logging_setup：命令行不写日志文件。
+    kabegame_core::logging::init(/* 与原来相同 */);
+    let cli = Cli::parse_from(/* "kabegame" + 去掉程序名与 --cli 的其余参数 */);
+    // 建运行时，执行子命令；Err 打到 stderr 后返回 1
 }
 
 // src-tauri/kabegame/src/cli/args.rs
 #[derive(Parser, Debug)]
-#[command(name = "kabegame", bin_name = "kabegame --cli", version)]   // 帮助里的用法写成 kabegame --cli …
-struct Cli { /* 子命令与参数不变 */ }
+#[command(name = "kabegame", bin_name = "kabegame --cli")]   // 帮助里的用法写成 kabegame --cli …
+#[command(version)]
+#[command(about = "Kabegame 命令行工具", long_about = None)]
+struct Cli { /* 不变 */ }
 ```
+
+> 参数用 `args_os()` 取，路径里有非 UTF-8 字符时不能崩。不带子命令时 clap 打印帮助、退出码 2；`--cli --version` 打印 `kabegame <版本>`。
 
 ### 点 2 — 搬代码
 
 - **新增**（`src-tauri/kabegame/src/cli/`）
 
-| 新文件 | 来自 `kabegame-cli` |
-|---|---|
-| `mod.rs` | `main()` 的日志初始化、解析参数、分发子命令 |
-| `args.rs` | clap 定义 |
-| `runtime.rs` | `init_local_runtime` 与事件、任务运行时 |
-| `scaffold.rs`、`template/` | `plugin new` 与模板渲染 |
-| `pack.rs` | `plugin pack` |
-| `plugin.rs` | `plugin import`、`plugin run` |
-| `data.rs` | `data import-image` 与画册路径解析 |
-| `pathql.rs` | `pathql generate`、`pathql query` |
-| `task.rs` | `task concurrency` 与任务进度显示 |
-| `backend.rs`、`log_tail.rs`、`task_log.rs` | 同名文件 |
+| 新文件 | 来自 `kabegame-cli/src/` | 内容 |
+|---|---|---|
+| `mod.rs` | `main.rs` 的 `main()` | 初始化日志、解析参数、分发子命令 |
+| `args.rs` | `main.rs` 36–260 行 | clap 定义；参数解析的单元测试 |
+| `scaffold.rs` | 31 行、262–470 行、515–632 行 | `plugin new` 与模板渲染；模板相关的单元测试 |
+| `template/` | `../template/` | 整个目录用 `git mv` 搬，`include_dir!` 的路径改成 `$CARGO_MANIFEST_DIR/src/cli/template` |
+| `runtime.rs` | 634–742 行 | 本地模式的各项初始化 |
+| `data.rs` | 743–797 行、862–908 行 | `data import-image` 与画册路径解析 |
+| `pathql.rs` | 798–861 行 | `pathql generate`、`pathql query` |
+| `plugin.rs` | 909–1042 行 | `plugin import`、`plugin run` |
+| `task.rs` | 1043–1231 行 | `task concurrency`、`render_task` 与日志行格式 |
+| `pack.rs` | 1232–1670 行 | `plugin pack`；打包的单元测试 |
+| `backend.rs`、`log_tail.rs`、`task_log.rs` | 同名文件 | 只改 `crate::` 路径与 `include_str!` 的相对路径 |
+
+> 行号是 2026-12-12 的。单元测试跟着被测的代码走，一条都不能丢；搬之前先数一遍 `#[test]`，搬完再数一遍。
+> 三个同名文件用 `git mv`，历史才接得上。
 
 - **修改**
-  - `src-tauri/kabegame/Cargo.toml`：新 feature `cli`（`clap`、`console`、`indicatif`、`chrono`，以及 `pathql-rs/client-codegen`），`standard` 打开它。
-  - `core_init.rs`：CLI 的 `init_paths` 与 `init_app_paths_for_web` 是同一段代码的两份拷贝，合成一个。dev 构建定位不到仓库根时报错；Web 版原来会悄悄落到系统数据目录，顺带改掉。
-  - `build.rs`：Linux 的 debug 主程序加 rpath `$ORIGIN`。现在直接运行 `target-dev/debug/kabegame` 会找不到旁边的 `libcef.so`，只能经 cargo 启动，技能脚本要直接运行它。
-  - 生成文件头 `AUTO-GENERATED by kabegame-cli pathql generate` 改成 `kabegame --cli pathql generate`，`pathql-rs` 的快照测试跟着改。
+  - `src-tauri/kabegame/Cargo.toml`：新 feature `cli`，`standard` 里加上它。依赖放在「非 Android」那一段，全部 `optional`；版本沿用 `kabegame-cli/Cargo.toml` 的。
+
+```toml
+# 命令行（`kabegame --cli`）：只有桌面版有，Web 与 Android 不编。
+cli = ["dep:chrono", "dep:clap", "dep:console", "dep:indicatif", "dep:zip", "pathql-rs/client-codegen"]
+
+standard = [
+    "cli",      # 新增
+    "wpe",
+    # …
+]
+```
+
+  - `src-tauri/kabegame/src/core_init.rs`：CLI 的 `init_paths` 与 `init_app_paths_for_web` 是同一段代码的两份拷贝，合成 `init_headless_paths`（`#[cfg(any(feature = "web", feature = "cli"))]`）。dev 数据模式定位不到仓库根时返回错误；Web 版原来会悄悄落到系统数据目录，顺带改掉。
+  - `src-tauri/kabegame/build.rs`：Linux 的 **debug** 主程序加 rpath `$ORIGIN`（看环境变量 `PROFILE`）。现在直接运行 `target-dev/debug/kabegame` 会找不到旁边的 `libcef.so`，只能经 cargo 启动；`deno task cli` 和技能脚本都要直接运行它。release 的 rpath 不变。
+  - `src-tauri/pathql-rs/src/client_codegen/typescript.rs`：生成文件头改成 `` AUTO-GENERATED by `kabegame --cli pathql generate` ``，`tests/client_codegen_snapshot.rs` 跟着改。
+  - `src-tauri/kabegame-core/src/logging/filter.rs`：去掉 `kabegame_cli` 一项（搬进来后模块路径以 `kabegame::` 开头，已有的 `kabegame` 一项管得到）。
+  - `src-tauri/kabegame-core/src/ipc/server/connection_handler.rs` 190 行附近提到 `kabegame-cli` 的注释。
 - **删除**
-  - `src-tauri/kabegame-cli/` 整个目录与根 `Cargo.toml` 里的成员。
-  - `kabegame-core` 日志过滤表里的 `kabegame_cli`，`.taurignore` 里的 `../kabegame-cli/`。
+  - `src-tauri/kabegame-cli/` 整个目录、根 `Cargo.toml` 的成员、`Cargo.lock` 里的条目（让 cargo 自己更新，不要顺带升级别的依赖）。它的 `build.rs` 不用搬：静态链接 vcruntime 由 tauri-build 做，rpath 主程序自己有。
+  - `src-tauri/kabegame/.taurignore` 里的 `../kabegame-cli/`。
 
 ### 点 3 — 构建脚本
 
 - **新增**
-  - `deno task cli <子命令…>`：`cargo run` debug 主程序并在前面补上 `--cli`。只准备环境变量，不打包插件、不编 CEF helper、不构建前端。工作目录用 `INIT_CWD`，`plugin new` 和相对路径以用户所在目录为准。参数原样透传，commander 不得截走 `--help` 和 `--via`。
-- **修改**
-  - `run.ts`、`build-system.ts`、`component-plugin.ts`、`cmd-plugin.ts`：去掉 `kabegame-cli` 组件；`deno task b` 不带 `-c` 就是构建主程序。
-- **删除**
-  - `release-plugin.ts` 里复制和改名 CLI 的部分。
+  - 根 `package.json` 的 `"cli": "deno run -A scripts/run.ts cli"`。
+  - `scripts/plugins/cmd-plugin.ts`：命令 `cli` 与 `isCli`。
+  - `scripts/build-system.ts` 的 `cli(args)`：
 
-> Windows 上 dev 应用开着时 exe 被占用。源码没变时 `deno task cli` 不重新链接，可以照常用；改过 Rust 源码就要先关掉 dev 应用，以前 CLI 是另一个文件，没有这个限制。
+```ts
+/**
+ * cli 命令：编出和 dev 同一份 debug 主程序，再以 `--cli` 运行它。
+ * 只准备环境变量，不打包插件、不编 CEF helper、不构建前端。
+ */
+async cli(args: string[]): Promise<void> {
+  // commonUse(Cmd.CLI) + commonBefore()，组件固定是 kabegame
+  // cargo build -p kabegame --bin kabegame --features standard --quiet，在仓库里跑
+  // <ARTIFACT_DIR>/debug/kabegame --cli ...args，在 process.env.INIT_CWD 里跑，退出码原样返回
+}
+```
+
+- **修改**
+  - `scripts/run.ts`：`cli` 在 `program.parse()` **之前**分流，`process.argv.slice(3)` 原样交出去。经过 commander 的话 `--help`、`--via`、`--` 都会被它截走。命令列表里仍登记一条，`--help` 才看得到。文件头与各命令的说明去掉 `kabegame-cli`。
+  - `scripts/build-system.ts`、`scripts/plugins/component-plugin.ts`：去掉 `kabegame-cli` 组件（`Component.CLI`、`isCli`、`build()` 里的分支、`components` / `testComponents`）。`deno task b` 不带 `-c` 就是构建主程序。
+  - `scripts/plugins/mode-plugin.ts`：两处提到 `kabegame-cli` 的注释。
+- **删除**
+  - `scripts/plugins/release-plugin.ts`：复制、改名 CLI 的代码（`cliArch`、`cliReleaseAssetFileName`、`osLabel`（没有别处用的话），以及 `afterBuild` 里那一支）。`prepareCompileArgs` 里给裸 cargo 补 `--release` 的那段 Web 版还在用，留着，只改注释。
+
+> 三个容易漏的地方：
+> - **标准输出要干净**：构建系统的日志（`[ModePlugin] CEF_PATH=…`、`RUN …`）都打在标准输出上，`deno task cli pathql query … | jq` 会坏掉。`cli` 命令里要把它们全部改走标准错误。
+> - **Ctrl+C**：用异步 `spawn`，自己忽略 SIGINT，等主程序取消完任务退出后再退。用 `spawnSync` 的话脚本先死，提示符提前回来。
+> - **不能多编一遍**：`deno task dev` 编完之后马上跑 `deno task cli`，不该重新编译；反过来也一样。两边的环境变量与 feature 要一致，用 `CARGO_LOG=cargo::core::compiler::fingerprint=info` 查是谁掀翻的（见 `scripts/AGENTS.md`「产物目录隔离」）。
+
+### 点 4 — 变更记录
+
+- **修改**
+  - `versions/latest/changelog.md`：用户侧 Changed 加一条「命令行并入主程序：`kabegame-cli …` 换成 `kabegame --cli …`，发布页不再单独提供 `kabegame-cli`」；开发侧 Changed 加一条 `deno task cli` 与 `kabegame-cli` 组件的删除。
+  - `versions/latest/regression.md`：新加一节「命令行并入主程序」，把下面的验收抄成 case，验过的打勾并写清怎么验的，没验的写「未测」。
 
 ### 验收
 
-- `deno task check -c kabegame` 通过；原 CLI 的单元测试搬过来后全过。
-- `deno task cli` 逐个跑：`plugin new` / `pack` / `import` / `run`（含 `--print-config`、`--dry-run`、`--freeze-template`）、`data import-image`、`pathql query` / `generate`、`task concurrency`、`log tail`。前后各跑一遍主程序开着和关着的情况，`--via` 三个值都试。
-- 主程序开着时跑命令行，主窗口不会被唤到前台；主程序关着时跑，没有窗口、没有 `kabegame-cef-helper` 进程。
-- Linux 上去掉 `DISPLAY` 与 `WAYLAND_DISPLAY` 后 `kabegame --cli pathql query …` 正常。
-- `plugin run` 中按 Ctrl+C，任务在库里是 `canceled`。
+**怎么不碰真实数据**：dev 构建的数据目录按可执行文件的位置找（从它往上找到同时有 `package.json` 和 `src-tauri/` 的目录）。在临时目录里搭一个假的仓库根，把 `target-dev/debug/kabegame` 复制或硬链接进去跑（硬链接要在同一个文件系统上），数据就落在 `<假根>/.kabegame/debug/`。`libcef.so` 靠 `LD_LIBRARY_PATH` 或硬链接到旁边。凡是会写库、写插件目录的命令都这样跑，不要写进仓库的 `.kabegame/debug/`。
+
+编译与测试：
+
+- 桌面：`.claude/skills/check-kabegame/driver.sh --skip vue`；Web 与 Android 各 `deno task check -c kabegame --mode <web|android> --skip vue` 一遍（`lib.rs`、`core_init.rs` 有平台条件编译）。
+- `.claude/skills/test-kabegame/driver.sh kabegame --lib cli::`，条数与搬之前的 `kabegame-cli` 相同；`pathql-rs` 的快照测试；`kabegame-core` 的日志过滤测试。
+- `deno task b --help`、`deno task check -c kabegame-cli` 的报错信息正常。
+
+命令：
+
+- `deno task cli` 逐个跑：`plugin new` / `pack` / `import` / `run`（含 `--print-config`、`--dry-run`、`--freeze-template`）、`data import-image`、`pathql query` / `generate`、`task concurrency`、`log tail`；`--via` 三个值都试。本机 `target/release/kabegame-cli` 还在的话，同样的命令各跑一遍，输出应当一致。
+- 在仓库外的目录里用相对路径：`plugin new demo` 建在当前目录，`plugin pack --plugin-dir demo --output demo.kgpg` 找得到。
+- `deno task cli --help`、`deno task cli plugin run --help` 显示的是命令行的帮助，用法写成 `kabegame --cli …`；不带子命令退出码 2，命令失败退出码 1。
+- `deno task cli pathql query … 2>/dev/null` 的标准输出是合法 JSON。
+- `plugin run` 中按 Ctrl+C，任务在库里是 `canceled`，提示符在程序退出之后才回来。
+
+不弹窗：
+
+- 主程序关着时跑：没有窗口，没有新的 `kabegame-cef-helper` 进程。
+- 主程序开着时跑：主窗口不被唤到前台；`--via app` 的命令由它执行。
+- 去掉 `DISPLAY` 与 `WAYLAND_DISPLAY` 后 `pathql query` 正常。
 - 不带 `--cli` 启动、`--minimized` 自启动、双击 `.kgpg`，行为与以前相同。

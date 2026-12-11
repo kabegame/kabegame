@@ -4706,6 +4706,9 @@ dependencies = [
  "base64 0.22.1",
  "block2",
  "cef",
+ "chrono",
+ "clap",
+ "console",
  "core-foundation 0.10.1",
  "core-graphics",
  "deno_fs",
@@ -4717,6 +4720,7 @@ dependencies = [
  "gtk",
  "image",
  "include_dir",
+ "indicatif",
  "kabegame-core",
  "kabegame-i18n",
  "libc",
@@ -4771,24 +4775,6 @@ dependencies = [
  "winver",
  "x11-dl",
  "zbus",
-]
-
-[[package]]
-name = "kabegame-cli"
-version = "4.7.1"
-dependencies = [
- "chrono",
- "clap",
- "console",
- "dirs 5.0.1",
- "include_dir",
- "indicatif",
- "kabegame-core",
- "pathql-rs",
- "regex",
- "serde_json",
- "tokio",
- "tracing",
  "zip",
 ]
 

@@ -127,58 +127,61 @@ pub fn init_heavy_globals() -> Result<(), String> {
     Ok(())
 }
 
-/// Initialize AppPaths for web mode without Tauri.
-/// All paths computed using dirs crate and std::env — zero Tauri dependency.
-#[cfg(feature = "web")]
-pub fn init_app_paths_for_web() -> Result<(), String> {
+/// 不经 Tauri 初始化 `AppPaths`（Web 版与命令行共用），路径全部由 `dirs` 与可执行文件的位置推出。
+///
+/// 数据目录由编译期的 `kabegame_data` cfg 决定（构建系统的 `--data dev|prod`）：
+/// dev = 仓库内 `.kabegame/debug/{data,cache,tmp}`，prod = 系统用户数据目录。
+/// dev 找不到仓库根时报错，不退到系统用户数据目录，那里是已安装版的真实数据。
+#[cfg(any(feature = "web", feature = "cli"))]
+pub fn init_headless_paths() -> Result<(), String> {
     use kabegame_core::app_paths::{is_dev, repo_root_dir, AppPaths};
 
     let dev_debug_dir = if is_dev() {
-        repo_root_dir().map(|repo_root| repo_root.join(".kabegame").join("debug"))
+        let root = repo_root_dir().ok_or_else(|| {
+            "dev 数据模式需要在 Kabegame 仓库内运行（要能定位到包含 package.json 与 src-tauri/ 的目录）"
+                .to_string()
+        })?;
+        Some(root.join(".kabegame").join("debug"))
     } else {
         None
     };
-
-    let data_dir = if let Some(dev_debug_dir) = &dev_debug_dir {
-        dev_debug_dir.join("data")
-    } else {
-        dirs::data_local_dir()
-            .or_else(|| dirs::data_dir())
-            .expect("cannot determine data dir")
-            .join("Kabegame")
-    };
-
-    let cache_dir = if let Some(dev_debug_dir) = &dev_debug_dir {
-        dev_debug_dir.join("cache")
-    } else {
-        dirs::cache_dir()
-            .expect("cannot determine cache dir")
-            .join("Kabegame")
-    };
-
+    let data_dir = dev_debug_dir
+        .as_ref()
+        .map(|dir| dir.join("data"))
+        .unwrap_or_else(|| {
+            dirs::data_local_dir()
+                .or_else(dirs::data_dir)
+                .expect("cannot determine data dir")
+                .join("Kabegame")
+        });
+    let cache_dir = dev_debug_dir
+        .as_ref()
+        .map(|dir| dir.join("cache"))
+        .unwrap_or_else(|| {
+            dirs::cache_dir()
+                .expect("cannot determine cache dir")
+                .join("Kabegame")
+        });
     let exe_dir = std::env::current_exe()
         .ok()
-        .and_then(|e| e.parent().map(|p| p.to_path_buf()));
-
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
     let resource_dir = exe_dir
         .as_deref()
-        .map(|d| d.join("resources"))
+        .map(|dir| dir.join("resources"))
         .unwrap_or_else(|| std::env::temp_dir().join("Kabegame").join("resources"));
 
     let compatibles_dir_path = data_dir.join("compatibles");
-    let app_paths = AppPaths {
+    AppPaths::init(AppPaths {
         data_dir,
         cache_dir,
         temp_dir: dev_debug_dir
             .as_ref()
-            .map(|dev_debug_dir| dev_debug_dir.join("tmp"))
+            .map(|dir| dir.join("tmp"))
             .unwrap_or_else(|| std::env::temp_dir().join("Kabegame")),
         resource_dir,
         exe_dir,
         external_data_dir: None,
         pictures_dir: dirs::picture_dir(),
         compatibles_dir_path,
-    };
-
-    AppPaths::init(app_paths).map_err(|e| format!("AppPaths init failed: {e}"))
+    })
 }

@@ -24,7 +24,7 @@
   - `scripts/AGENTS.md`：构建、测试、产物目录隔离几节。
   - `BUILD.md`：「开发之前先打包 release 版的 cli」删掉。
   - `cocs/cli/CLI_IPC.md`：开头的进程模型与「涉及文件」。
-  - `cocs/README.md` 与 `cocs/` 下其余提到 `kabegame-cli` 的文档（`LINUX_BUILD_WORKFLOW.md`、`PLATFORM_SHARED_LIBS.md`、`PLUGIN_ASSETS.md`、`APP_LOGGING.md`、`ALBUM_SUB_TREE.md`、`VIDEO_INGEST.md`、`GALLERY_PAGINATION_AND_IMAGE_LOAD.md`、`WPE_IMPORT.md`）。
+  - `cocs/README.md` 与 `cocs/` 下其余提到 `kabegame-cli` 的文档（`LINUX_BUILD_WORKFLOW.md`、`PLATFORM_SHARED_LIBS.md`、`PLUGIN_ASSETS.md`、`APP_LOGGING.md`（另有 `init_app_paths_for_web`，已改名 `init_headless_paths`）、`ALBUM_SUB_TREE.md`、`VIDEO_INGEST.md`、`GALLERY_PAGINATION_AND_IMAGE_LOAD.md`、`WPE_IMPORT.md`）。
   - `apps/docs/…/dev-contrib/architecture.md`、`building.md`。
 
 ### 点 3 — 技能与插件仓库
@@ -37,9 +37,8 @@
 
 ### 点 4 — 变更与回归
 
-- **新增**
-  - `versions/latest/changelog.md`，用户侧 Changed：命令行并入主程序，发布页不再单独提供 `kabegame-cli`，原来的 `kabegame-cli …` 换成 `kabegame --cli …`。开发侧：构建主程序前不用再编 cli、`deno task cli`。
-  - `versions/latest/regression.md`：把 P1–P4 的验收项抄成 case，能在当前机器验的直接勾上。
+- **修改**
+  - `versions/latest/changelog.md` 与 `versions/latest/regression.md`：P2 已经写了主要的条目，这里补 P3、P4 的，能在当前机器验的直接勾上。
 
 ### 验收
 

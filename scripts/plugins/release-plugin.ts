@@ -6,7 +6,7 @@ import { BasePlugin } from "./base-plugin.ts";
 import { BuildSystem } from "../build-system.ts";
 import { Component } from "./component-plugin.ts";
 import { OSPlugin } from "./os-plugin.ts";
-import { ensureDir, platformExeExt, readCargoTomlVersion, run } from "../utils.ts";
+import { ensureDir, readCargoTomlVersion, run } from "../utils.ts";
 import { ANDROID_PROJECT_DIR, ARTIFACT_DIR, RELEASE_DIR, ROOT } from "../utils.ts";
 import { signApkWithRotatedKey } from "../android-signing.ts";
 
@@ -69,32 +69,6 @@ function releaseAssetFileName(params: {
   } else {
     return `Kabegame_${version}_android-preview${ext}`;
   }
-}
-
-function osLabel(): string {
-  if (OSPlugin.isWindows) return "windows";
-  if (OSPlugin.isLinux) return "linux";
-  if (OSPlugin.isMacOS) return "macos";
-  return "unknown";
-}
-
-// kabegame-cli 是桌面原生 headless 二进制,直接取各平台惯用的 arch 记法,
-// 与 GUI 安装包命名(archForWindows/Deb/MacOS)保持一致。
-function cliArch(): string {
-  if (OSPlugin.isWindows) return archForWindows();
-  if (OSPlugin.isLinux) return archForDeb();
-  if (OSPlugin.isMacOS) return archForMacOS();
-  return process.arch;
-}
-
-// 形如 kabegame-cli-standard_1.2.3_windows_x64.exe / ..._linux_amd64 / ..._macos_aarch64
-function cliReleaseAssetFileName(params: {
-  mode: string;
-  version: string;
-  ext: string;
-}): string {
-  const { mode, version, ext } = params;
-  return `kabegame-cli-${mode}_${version}_${osLabel()}_${cliArch()}${ext}`;
 }
 
 // 安装包所在的目录。Linux 一次构建出 deb 与 rpm 两种，各在自己的目录里；只返回存在的。
@@ -168,9 +142,8 @@ export class ReleasePlugin extends BasePlugin {
       this.setEnv("CARGO_PROFILE_RELEASE_LTO", "thin");
     });
 
-    // `deno task b` 不再对直接 cargo build 的组件(kabegame-cli)
-    // 硬编 --release —— 默认 debug,只有传了 --release 时才在这里补上 cargo 的
-    // --release 标志。main 组件桌面/android 走 `tauri build`,本身即恒定 release,
+    // web 模式的主组件走裸 cargo build,默认 debug,只有传了 --release 时才在这里
+    // 补上 cargo 的 --release 标志。桌面/android 走 `tauri build`,本身即恒定 release,
     // 不需要(也不认识)这个 cargo 标志。
     bs.hooks.prepareCompileArgs.tap(
       this.name,
@@ -191,30 +164,6 @@ export class ReleasePlugin extends BasePlugin {
       const mode = bs.context.mode!.mode;
       const version = readCargoTomlVersion();
       const releaseDir = RELEASE_DIR;
-
-      // kabegame-cli:裸 cargo 产物,按系统/平台改名复制到 release/。
-      // 只有桌面构建才有原生 CLI(android/web 不产出)。
-      if (comp === Component.CLI) {
-        if (bs.context.mode?.isAndroid || bs.context.mode?.isWeb) return;
-        const ext = platformExeExt();
-        const cliSrc = path.join(ARTIFACT_DIR, "release", `kabegame-cli${ext}`);
-        if (!fs.existsSync(cliSrc)) {
-          throw new Error(
-            `找不到 kabegame-cli 构建产物：${path.relative(ROOT, cliSrc)}`,
-          );
-        }
-        ensureDir(releaseDir);
-        const dstName = cliReleaseAssetFileName({ mode, version, ext });
-        const dstPath = path.join(releaseDir, dstName);
-        fs.copyFileSync(cliSrc, dstPath);
-        this.log(
-          `copied ${path.relative(ROOT, cliSrc)} -> ${path.relative(
-            ROOT,
-            dstPath,
-          )}`,
-        );
-        return;
-      }
 
       if (comp !== Component.MAIN) return;
 

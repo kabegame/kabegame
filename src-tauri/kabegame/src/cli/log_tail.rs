@@ -3,7 +3,7 @@
 //! 先经 IPC 订阅 `log` 事件，再拉环形缓冲里的历史，按 seq 去重后依次输出——先订阅
 //! 是为了不漏掉拉历史期间产生的日志。见 `cocs/debug/APP_LOGGING.md`。
 
-use crate::backend::{choose_backend, LocalNeeds, Via};
+use super::backend::{choose_backend, LocalNeeds, Via};
 use clap::{Args, ValueEnum};
 use kabegame_core::ipc::events::AppEvent;
 use kabegame_core::logging::{LogRecord, RECENT_CAPACITY};
@@ -111,7 +111,7 @@ pub async fn log_tail(args: LogTailArgs, via: Via) -> Result<(), String> {
     if via == Via::Local {
         return Err("日志只能从运行中的主程序读取，不支持 --via local".to_string());
     }
-    crate::init_paths()?;
+    crate::core_init::init_headless_paths()?;
     let backend = choose_backend(Via::App, LocalNeeds::DATA)
         .await
         .map_err(|e| format!("日志只能从运行中的主程序读取：{e}"))?;

@@ -225,3 +225,32 @@ CI 多两个 secret（`ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYST
 | --- | --- | --- | --- | --- | --- |
 | [x] | WH1 中文文案 | 桌面 | 打开「从本地导入」，切到「Wallpaper Engine 壁纸」 | 顶部说明是新文案，排版正常，不和「重新扫描」按钮挤在一起 | 2026-12-12 Claude：Linux dev 上符合，两行 |
 | [x] | WH2 其它语言 | 桌面 | 界面语言依次切成英、日、韩、繁中，看同一处 | 都是新文案，长一点的换行正常 | 2026-12-12 Claude：Linux dev 上只切页面的语言、没改设置，四种都符合（英、日四行，韩三行，繁中两行） |
+
+## 命令行并入主程序
+
+2026-12-12。去掉 `kabegame-cli` 这个单独的程序，命令行由主程序提供：第一个参数是 `--cli` 时，`kabegame` 在单实例转发与 CEF 初始化之前
+就转去当命令行用。代码搬进 `src-tauri/kabegame/src/cli/`，子命令、参数、输出、退出码与 IPC 协议都不变。仓库内开发用 `deno task cli`。
+计划见 `.claude/plans/cli-remove/`；流水线、Windows 终端、文档是后面几期。
+
+下面的「沙盒」是把 dev 主程序硬链接进一个假的仓库根里跑，数据、图片、临时目录都落在里面，不碰真实数据。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | CM1 编译 | 本机 | 桌面 `check-kabegame` skill 加 `--skip vue`；Web 与 Android 各 check 一遍 | 全过 | 2026-12-12 Claude：三种都是 0 错误。Android 那遍跳过了渲染 `tauri.conf.json`（会让正开着的 dev 应用换成安卓配置重启），改用 `TAURI_CONFIG` 传安卓的配置 |
+| [x] | CM2 单测 | 本机 | `test-kabegame` skill：`kabegame --lib cli::`、`kabegame-core --lib logging::`；`pathql-rs` 的 `client_codegen_snapshot` | 全过，命令行的条数与搬之前相同 | 2026-12-12 Claude：27 条（搬之前也是 27）、10 条、2 条，都通过 |
+| [x] | CM3 构建脚本的提示 | 本机 | `deno task b --help`、`deno task check -c kabegame-cli` | 组件只有 `kabegame`；后者说没有这个组件 | 2026-12-12 Claude：符合 |
+| [x] | CM4 与旧 CLI 一致 | 沙盒 | 与 4.7.1 的 `kabegame-cli` 同样的命令各跑一遍：全部子命令的 `--help`、`plugin new`（两种后端）/ `pack` / `import`、`plugin run` 的 `--print-config` 与 `--dry-run`、同一份库上的 9 条 `pathql query`、`pathql generate` | 输出与退出码相同，只差程序名 | 2026-12-12 Claude：符合；`plugin pack` 的产物逐字节相同，`pathql query` 的 JSON 逐字节相同 |
+| [x] | CM5 任务类命令 | 沙盒 | `plugin run` 真跑（本机起一个图片服务器）、`--freeze-template`、`--max-downloads`；`data import-image` 带与不带 `--album` | 图片入库；模板冻结进 metadata；`--album` 的图进了那个画册 | 2026-12-12 Claude：符合 |
+| [x] | CM6 `--via` | 沙盒 / dev 应用 | `plugin run --print-config` 三个值各一遍；主程序关着时 `--via app`；数据目录与主程序不同时 | `auto` / `app` 由主程序执行，`local` 在本进程；连不上时 `--via app` 报错退出码 1，`auto` 退回本地 | 2026-12-12 Claude：符合；`log tail`、`task concurrency` 对 `--via local` 照旧拒绝 |
+| [x] | CM7 主程序开着 | dev 应用 | `plugin run --dry-run`、`task concurrency`、`log tail`；strace 看连了哪些 socket | 由主程序执行；不碰 X11 / Wayland，主窗口不被唤到前台 | 2026-12-12 Claude：符合，整个进程只连了主程序的 IPC socket |
+| [x] | CM8 主程序关着、没有显示环境 | 沙盒 | 去掉 `DISPLAY`、`WAYLAND_DISPLAY` 跑全部命令 | 正常；没有窗口，没有多出 `kabegame-cef-helper` | 2026-12-12 Claude：符合 |
+| [x] | CM9 在哪个目录跑 | 本机 | 在仓库外的目录用 `deno task --cwd <仓库> cli` 跑 `plugin new demo`、`plugin pack --plugin-dir … --output demo.kgpg` | 相对路径按所在的目录算 | 2026-12-12 Claude：符合；`--config <仓库>/deno.json` 与直接 `deno run -A <仓库>/scripts/run.ts cli` 也一样 |
+| [x] | CM10 帮助与退出码 | 本机 | `deno task cli --help`、`plugin run --help`、不带子命令、参数写错、命令失败、`--version` | 用法写成 `kabegame --cli …`；不带子命令与参数写错 2，命令失败 1 | 2026-12-12 Claude：符合；路径参数里有非 UTF-8 字符时正常报错，不崩 |
+| [x] | CM11 标准输出干净 | 本机 | `deno task cli pathql query … 2>/dev/null` 交给 JSON 解析器 | 能解析 | 2026-12-12 Claude：符合，构建系统的日志都在标准错误 |
+| [x] | CM12 Ctrl+C | 沙盒 / dev 应用 | 伪终端里 `plugin run` 跑到一半按 Ctrl+C，本地与经主程序各一遍；另一遍先把主程序进程 SIGSTOP 住再按 | 任务在库里是 `canceled`、退出码 1；提示符在程序退出之后才回来 | 2026-12-12 Claude：符合，SIGSTOP 住的 3 秒里提示符没有回来 |
+| [x] | CM13 不多编一遍 | 本机 | `deno task dev` 编完后跑 `deno task cli`；反过来用同样的环境变量重放 dev 的两条 cargo 命令 | 主 crate 都不重编 | 2026-12-12 Claude：符合，`deno task cli --version` 一次 0.4 秒 |
+| [x] | CM14 找不到仓库根 | 本机 | dev 主程序放到仓库外跑 `--cli pathql query` | 报错退出码 1，不去读系统用户数据目录 | 2026-12-12 Claude：符合 |
+| [ ] | CM15 不带 `--cli` 启动 | 桌面 | 正常启动、`--minimized` 自启动、双击 `.kgpg`、已经开着时再启动 | 与以前相同 | 未测；dev 应用改完后能正常启动 |
+| [ ] | CM16 Web 版带 `--cli` | Web | 启动 Web 版时第一个参数给 `--cli` | 报「此构建不包含命令行」，退出码 2，服务器没起来 | 未测，只过了编译 |
+| [ ] | CM17 macOS / Windows | 真机 | `deno task cli` 跑 `--version`、`plugin run`、Ctrl+C | 与 Linux 相同 | 未测；Windows 发布版的终端要等下一期 |
+| [ ] | CM18 出包 | Ubuntu 22.04 虚拟机 / CI | `deno task b --release` | 只出安装包，没有 `kabegame-cli-*`；装好后 `kabegame --cli --version` 打印版本 | 未测 |

@@ -26,11 +26,10 @@ import Handlebars from "handlebars";
 // 组件对象
 export class Component {
   static readonly MAIN = "kabegame";
-  static readonly CLI = "kabegame-cli";
   // kabegame-core 只作为 test 命令的目标 crate 存在（无 app/前端形态，不可 dev/build/start）
   static readonly CORE = "kabegame-core";
-  static readonly components = [this.MAIN, this.CLI];
-  static readonly testComponents = [this.MAIN, this.CLI, this.CORE];
+  static readonly components = [this.MAIN];
+  static readonly testComponents = [this.MAIN, this.CORE];
 
   constructor(private readonly _comp: string) {}
 
@@ -39,19 +38,11 @@ export class Component {
   }
 
   get isMain(): boolean {
-    return this.comp === Component.MAIN || this.isAll;
-  }
-
-  get isCli(): boolean {
-    return this.comp === Component.CLI || this.isAll;
+    return this.comp === Component.MAIN;
   }
 
   get isCore(): boolean {
     return this.comp === Component.CORE;
-  }
-
-  get isAll(): boolean {
-    return !this.comp;
   }
 
   static cargoComp(comp: string): string {
@@ -66,9 +57,6 @@ export class Component {
     switch (cmp) {
       case this.MAIN: {
         return path.join(SRC_TAURI_DIR, "kabegame");
-      }
-      case this.CLI: {
-        return path.join(SRC_TAURI_DIR, "kabegame-cli");
       }
       case this.CORE: {
         return path.join(SRC_TAURI_DIR, "kabegame-core");
@@ -101,7 +89,7 @@ export class Component {
    *
    * 只有 kabegame 有前端:应用内的 Vue/查询测试在 `apps/kabegame` 下
    * (原 `@kabegame/core` 包已并入该目录),场景宿主的编译 / 渲染测试在 `apps/wpe-scene` 下。
-   * kabegame-core 现在是纯 Rust crate,kabegame-cli 无前端测试,两者该步自动跳过。
+   * kabegame-core 现在是纯 Rust crate,该步自动跳过。
    */
   static feTestDirs(comp: string): string[] {
     switch (comp) {
@@ -134,27 +122,17 @@ export class ComponentPlugin extends BasePlugin {
 
   apply(bs: BuildSystem): void {
     bs.hooks.parseParams.tap(this.name, () => {
-      let component = bs.options.component || "";
+      const component = bs.options.component || Component.MAIN;
       // kabegame-core 是纯库 crate，只有 test 命令接受它
       const allowed = bs.context.cmd!.isTest
         ? Component.testComponents
         : Component.components;
-      if (component && !allowed.includes(component)) {
+      if (!allowed.includes(component)) {
         throw new Error(
           `不存在的组件名称 ${component}，允许的列表：${allowed}`,
         );
       }
-      if (!component && !bs.context.cmd!.isBuild) {
-        throw new Error(
-          `非构建模式必须用 -c 指定一个组件：${Component.components}`,
-        );
-      }
       const comp = new Component(component);
-      if (bs.context.cmd!.isDev && comp.isCli) {
-        throw new Error(
-          `当前 dev 不支持 ${comp.comp}！请用 deno task b 构建后用 deno task start 测试运行`,
-        );
-      }
       this.component = comp;
       bs.context.component = comp;
     });
@@ -166,7 +144,7 @@ export class ComponentPlugin extends BasePlugin {
       // android-studio-script localhost 分支），debug ingest 不再依赖局域网 IP/10.0.2.2。
       this.setEnv("KABEGAME_DEV_SERVER_HOST", "127.0.0.1");
       this.setEnv("KABEGAME_DEV_SERVER_PORT", "1420");
-      if (bs.context.cmd!.isDev && this.component && !this.component.isCli) {
+      if (bs.context.cmd!.isDev && this.component) {
         this.setEnv(
           "TAURI_CLI_WATCHER_IGNORE_FILENAME",
           path.join(this.component.appDir, ".taurignore"),
