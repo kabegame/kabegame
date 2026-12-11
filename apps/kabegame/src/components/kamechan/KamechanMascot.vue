@@ -93,7 +93,7 @@ import { kamechanWaveImageUrl } from "@/assets/illustrations";
 import KameBubble from "./KameBubble.vue";
 import KameToolboxBubble from "./KameToolboxBubble.vue";
 import KamechanHistoryDialog from "./KamechanHistoryDialog.vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState.ts";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState.ts";
 import KamechanBusyBadge from "./KamechanBusyBadge.vue";
 import { useBusyTasks } from "@/composables/useBusyTasks";
 

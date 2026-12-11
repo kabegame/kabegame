@@ -26,7 +26,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useSettingKeyState } from "../../../composables/useSettingKeyState";
+import { useSettingKeyState } from "../../../composables/settings/useSettingKeyState";
 import { type AppSettingKey } from "../../../stores/settings";
 import { useUiStore } from "../../../stores/ui";
 import KbStepper from "../../common/form/KbStepper.vue";

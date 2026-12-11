@@ -1,7 +1,7 @@
 import { defineStore, storeToRefs } from "pinia";
 import { computed, type WritableComputedRef } from "vue";
 import { useLocalStorage } from "@vueuse/core";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import type { AppSettingKey } from "@/stores/settings";
 
 const HIDE_PREFIX = "hide/";

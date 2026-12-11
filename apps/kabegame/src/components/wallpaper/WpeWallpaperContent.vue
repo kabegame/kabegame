@@ -11,7 +11,8 @@
  * - `fail(reasons)`：实时画面显示不了，调用方当「原图加载失败」显示退回画面。网页：没有入口、导航没启动（多半没带 CEF 补丁 05）、
  *   导航被改写成 about:blank#blocked；场景：宿主报 `fallback`（不支持、编译失败、渲染器建不起来、设备反复丢失，都和编译 / 渲染
  *   有关；运行时脚本出错宿主只禁用那个回调，不会走到这里）、宿主不可用，以及 {@link SCENE_RESULT_TIMEOUT_MS} 内既没有新的加载进度也没有结果
- *   （`render:timeout`）。退回的场景宿主仍挂着（属性变化可能让它重新可渲染），只有超时才卸载宿主。
+ *   （`render:timeout`）。退回的场景宿主仍挂着（属性变化可能让它重新可渲染），只有超时才卸载宿主。目标没有 `sceneAssets`（找不到
+ *   WPE 安装目录）时不挂宿主，直接报 `SCENE_ASSETS_MISSING`。
  * - `error(message)`：目标取不到（行已删、IPC 失败），致命，调用方显示丢失态。
  * - `contextmenu(point)`：壁纸里点了右键（`wpeContextMenu.ts`），坐标已换算到本页面视口。
  * - `progress(progress)`：场景首次加载的进度（`wpeSceneProgress.ts`），出结果之前原样转发；网页壁纸没有。
@@ -39,7 +40,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { invoke } from "@/api/rpc";
 import { logger } from "@/utils/logger";
 import { WPE_FOLLOW_SCENE_SETTINGS, type WpeSceneSettings } from "@/utils/wpeSettings";
-import { isSceneTarget, isWebTarget } from "./targetKind";
+import { isSceneEngineMissing, isSceneTarget, isWebTarget, SCENE_ASSETS_MISSING } from "./targetKind";
 import type { Mode, WallpaperTarget } from "./types";
 import { isWpeVolumeRequest, webHostVolume, wpeVolumeMessage } from "./wpeWebVolume";
 import { wpeContextMenuPoint, type ViewportPoint } from "./wpeContextMenu";
@@ -61,7 +62,7 @@ const props = withDefaults(
   defineProps<{
     /** 图片 id；不给 `target` 时按它取目标 */
     imageId: string;
-    /** 桌面壁纸窗口给后端算好的目标；不给时按 `imageId` 取 */
+    /** 桌面壁纸窗口给后端算好的目标；不给、或给的缺 WPE 安装目录时按 `imageId` 取 */
     target?: WallpaperTarget | null;
     /** 场景的铺放（交给宿主，留白用 `schemecolor`）；网页壁纸铺满、不吃样式 */
     styleMode?: Mode;
@@ -140,9 +141,10 @@ async function resolveTarget() {
   resolved.value = null;
   result = "loading";
   lastReasons = [];
-  if (props.target) {
+  if (props.target && !isSceneEngineMissing(props.target)) {
     resolved.value = props.target;
   } else {
+    // 没给目标就按 id 取。给的目标缺 WPE 安装目录时也重新取一次：它是调用方早先取的，用户可能刚在设置里指定了目录
     try {
       const next = await invoke<WallpaperTarget | null>("get_wallpaper_target_for_image", { imageId: props.imageId });
       if (disposed || id !== generation) return;
@@ -158,9 +160,12 @@ async function resolveTarget() {
       return;
     }
   }
+  const target = resolved.value;
   if (kind.value === "web") void startWeb(id);
+  // 找不到 WPE 安装目录：任何场景都编不出来，不挂宿主（不加载宿主页面、不取 GPU 设备），直接判失败
+  else if (target && isSceneEngineMissing(target)) setFailed([SCENE_ASSETS_MISSING]);
   else if (kind.value === "scene") startScene();
-  else setFailed([`type:${resolved.value?.type ?? "?"}`]);
+  else setFailed([`type:${target?.type ?? "?"}`]);
 }
 
 // ---- 网页壁纸 ----

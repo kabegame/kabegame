@@ -3,7 +3,7 @@ import { invoke } from "@/api/rpc";
 import { kameMessage } from "@/utils/kameMessage";
 import type { ImageInfo } from "@/types/image";
 import { HIDDEN_ALBUM_ID, addImagesToAlbum, createAlbum, searchAlbums } from "@/services/albums";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { setWallpaperRotationPath } from "@/composables/useWallpaperTarget";
 import { pickWallpaperTarget, pickedScreenName } from "@/composables/useWallpaperTargetPicker";
 import { useSettingsStore } from "@/stores/settings";

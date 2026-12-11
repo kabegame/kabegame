@@ -44,10 +44,31 @@ setSettingsQueryAdapter({
 });
 ```
 
+## 从别处打开设置并定位
+
+设置有两种形态：桌面是弹窗（`SettingsDialog`，开关是 `App.vue` 的本地 ref），Android 与紧凑的 Web 是路由页 `/settings`。两种都靠
+`Settings.vue` 的同一个参数 `focus`（锚点名）定位：弹窗直接传，路由页由 `router/index.ts` 把 `/settings?focus=<锚点>` 映射过来，
+定位完从地址里去掉。
+
+- **打开**：任何组件调 `openSettings({ focus })`（`composables/settings/useSettingsEntry.ts`，模块级请求，`App.vue` 是唯一的宿主）。它不引路由与
+  store，所以壁纸窗口也用得到的组件（`ImageContent`）可以放心引。
+- **加一个锚点**：在 `composables/settings/settingAnchors.ts` 登记「锚点 → 分区」，给那一行 `SettingRow` 加 `anchor`。分区要写在表里，
+  不能从页面结构推：紧凑布局停在一级列表时，各分区的内容还没渲染。
+- **定位**（`composables/settings/useSettingFocus.ts`）：切到分区 → 隔两帧（显示器布局图量到宽度后才撑开高度，会把下面的行往下推）→ 等弹窗的
+  弹出动画播完（带 0.96 起的缩放，期间量到的位置是缩过的，滚动会停早）→ 滚到面板中间（系统开了减少动态效果时直接跳过去）→
+  同时整行高亮 3 秒、最后 1.2 秒淡出（从顶滚到底要 1 秒左右）。高亮用 Web Animations，不加类：各分区是 `v-show`，
+  靠 CSS 动画的话切走再切回会重播。
+- 桌面弹窗会顺带把「上次的分区」记成定位到的那个，同用户自己点过去。
+
+目前的锚点只有 `wpeEngineDir`（场景壁纸找不到 WPE 安装目录时的「打开设置」）。这一行不跟着「打开壁纸」置灰：预览里的场景同样要它。
+
 ## 涉及文件
 
 - `apps/kabegame/src/stores/settings.ts`
 - `apps/kabegame/src/stores/settingsDescriptors.ts`
 - `apps/kabegame/src/stores/localSettingsMigrations.ts`
-- `apps/kabegame/src/composables/useSettingKeyState.ts`
+- `apps/kabegame/src/composables/settings/useSettingKeyState.ts`
 - `apps/kabegame/src/stores/pathRoute.ts`
+- `apps/kabegame/src/composables/settings/useSettingsEntry.ts`
+- `apps/kabegame/src/composables/settings/useSettingFocus.ts`
+- `apps/kabegame/src/composables/settings/settingAnchors.ts`

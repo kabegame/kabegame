@@ -285,7 +285,7 @@
                       :video-playing="!wallpaperPaused"
                       :playback="previewWallpaperPlayback"
                       interactive
-                      offer-force-render
+                      offer-failure-remedy
                       @ready="handlePreviewReady"
                       @wallpaper-live="previewRendering = $event"
                       @wallpaper-contextmenu="openPreviewContextMenuAt"
@@ -1866,6 +1866,8 @@ watch(
 defineExpose({
   close: closePreview,
   previewVisible,
+  /** 弹窗此刻画的是哪张；只给了裸 id 时要等取回 */
+  shownImage: previewImage,
 });
 </script>
 

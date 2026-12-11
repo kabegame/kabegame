@@ -432,9 +432,40 @@ describe("WpeWallpaperContent 场景壁纸", () => {
     stub.scenes[0].emit("alive");
     expect(delegatesPing()).toBe(true);
   });
+
+  it("目标没有 sceneAssets（找不到 WPE 安装目录）：不挂宿主、不计时，直接报 fail", async () => {
+    const timeouts = vi.spyOn(window, "setTimeout");
+    rpc.invoke.mockResolvedValueOnce({ ...scene("s"), sceneAssets: [] });
+    const wrapper = mountContent({ imageId: "s", target: { ...scene("s"), sceneAssets: [] } });
+    await settle();
+    expect(wrapper.emitted("fail")).toEqual([[["assets:missing"]]]);
+    expect(stub.scenes).toHaveLength(0);
+    expect(timeouts.mock.calls.some(([, ms]) => ms === 30_000)).toBe(false);
+    timeouts.mockRestore();
+    // 按 imageId 取到的目标同样（图库预览）
+    rpc.invoke.mockResolvedValueOnce({ ...scene("p"), sceneAssets: undefined });
+    const fetched = mountContent({ imageId: "p" });
+    await settle();
+    expect(fetched.emitted("fail")).toEqual([[["assets:missing"]]]);
+    expect(stub.scenes).toHaveLength(0);
+  });
 });
 
 describe("WpeWallpaperContent 取目标", () => {
+  it("给的目标直接用；缺 WPE 安装目录时不信它、按 imageId 重新取（桌面的目标是早先取的）", async () => {
+    mountContent({ imageId: "s", target: scene("s") });
+    await settle();
+    expect(rpc.invoke).not.toHaveBeenCalled();
+    expect(stub.scenes).toHaveLength(1);
+
+    rpc.invoke.mockResolvedValueOnce(scene("d"));
+    const stale = mountContent({ imageId: "d", target: { ...scene("d"), sceneAssets: [] } });
+    await settle();
+    expect(rpc.invoke).toHaveBeenCalledWith("get_wallpaper_target_for_image", { imageId: "d" });
+    expect(stale.emitted("fail")).toBeUndefined();
+    expect(stub.scenes.map((s) => s.id)).toEqual(["s", "d"]);
+  });
+
   it("不给 target 时按 imageId 取", async () => {
     rpc.invoke.mockResolvedValue(scene("s"));
     mountContent({ imageId: "s" });

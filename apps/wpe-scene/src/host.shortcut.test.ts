@@ -90,7 +90,7 @@ class FakeRenderer {
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (command: string, args: unknown) => {
     invokes.push({ command, args });
-    if (command === "wpe_scene_target") return { path: "P:/test", sceneAssets: [] };
+    if (command === "wpe_scene_target") return { path: "P:/test", sceneAssets: ["P:/we/assets"] };
     if (command === "wpe_scene_shortcut_icon") return iconBytes;
     return "disabled";
   }),

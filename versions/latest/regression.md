@@ -63,3 +63,44 @@ cache token，所以「用 PR 合并关闭触发」拿不到可写的缓存。`r
 | [ ] | RC9 版本号误改的护栏 | GitHub Actions | 改了 `Cargo.toml` 版本但 `versions/latest/changelog.md` 标题没跟上，合进 main | gate 报错退出，不静悄悄跳过 | 未测 |
 | [ ] | RC10 tag 不触发别的流水线 | GitHub Actions | 发布时流水线打出 `v4.7.2` | `release-ci-test.yml` 不被触发（它只认 `v*.*.*-ci-test.*`），`release.yml` 也不再听 tag | 未测 |
 | [x] | RC11 主仓 push 不再自动打 tag | 本机 | 看 `.husky/` 与 `scripts/git/` | 主仓没有 `pre-push` 钩子，`scripts/git/ensure-tag.mjs` 已删；`.husky/post-merge`（third-patches 重同步）保留 | 2026-12-10 Claude：已删。原钩子跑的是插件子仓那份脚本、从主仓根读 `package.json` 的 `version`（不存在），一直是 no-op + 警告；但根 `package.json` 一旦加上 `version` 就会抢在合并前打 tag，让 gate 永远判成「不是发布」。插件子仓 `src-crawler-plugins/.husky/pre-push` 未动 |
+
+## 场景壁纸找不到 WPE 安装目录时提前退回
+
+2026-12-11。场景壁纸的目标没有 `sceneAssets`（后端没找到 WPE 安装目录，或设置里的目录失效）时，以前照常挂宿主进编译，
+编到第一个读不到的着色器才退回，原因里混着 `shader:<名>:missing`，还给出没用的「我就要看」。现在应用页 `WpeWallpaperContent`
+拿到目标就判、不挂宿主；宿主 `reload()` 取到目标先判、不进编译。原因沿用编译期已有的 `assets:missing`，覆盖层把它显示成
+「找不到 Wallpaper Engine 目录」，强制渲染的提示换成「打开设置」（预览是链接、桌面是指路文字），打开后定位到那一项；改了目录后
+预览与桌面自动重新加载。「Wallpaper Engine 目录」一行顺带移出跟「打开壁纸」置灰的范围，否则关着壁纸时打开设置也改不了。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | WA1 宿主不进编译 | 单测 | `apps/wpe-scene` 的 `host.test.ts`「找不到 WPE 安装目录」 | `wpe_scene_target` 回空 `sceneAssets` 时报 `fallback(["assets:missing"])`，编译一次都没调；之后回非空时重新取目标、照常 ready | 2026-12-11 Claude：通过；其余宿主单测的目标 mock 改成非空 `sceneAssets` 后全部通过（216） |
+| [x] | WA2 应用页不挂宿主 | 单测 | `WpeWallpaperContent.test.ts` | 给的目标与按 id 取到的目标没有 `sceneAssets`：直接 `fail(["assets:missing"])`，没挂 `WpeSceneView`，没起 30 s 计时 | 2026-12-11 Claude：通过 |
+| [x] | WA3 文案与补救 | 单测 | `WpeLoadingOverlay.test.ts`、`ImageContent.wallpaper.test.ts` | 原因显示成 `gallery.wpeSceneEngineMissing`；`assets:missing` 给「打开设置」而不是「我就要看」，预览是链接、桌面是文字、应用背景没有 | 2026-12-11 Claude：通过 |
+| [x] | WA4 预览真机 | macOS / Windows dev | 清空设置「Wallpaper Engine 目录」并让自动查找找不到（挪走 Steam 库或拉取的本体），打开一张场景的预览 | 很快停在清晰的预览图上，正中红字「找不到 Wallpaper Engine 目录」，下面是「打开设置」，没有「我就要看」，日志没有编译相关的输出 | 2026-12-11 Claude macOS dev：符合（把识别标志 `assets/shaders/common.h` 临时改名来模拟，场景 9010，预览里没有 iframe） |
+| [x] | WA5 桌面真机 | Windows / macOS dev，窗口模式 | 同上条件下把场景设为壁纸 | 桌面停在预览图，正中是原因与「可以在壁纸设置 -> Wallpaper Engine 目录里指定」，壁纸窗口没有场景宿主 iframe | 2026-12-11 Claude macOS dev 窗口模式：符合（iframe 0 个）。Windows 未测 |
+| [x] | WA6 指定目录后自动恢复（真机） | dev | WA4、WA5 的状态下在设置里指定目录，不关预览、不换壁纸 | 预览与桌面都回到加载进度、然后正常渲染 | 2026-12-11 Claude macOS dev：预览在设置里点「恢复默认」后自动查找到目录，约 1.5 s 重新渲染出来；桌面指定目录后同样恢复 |
+| [x] | WA7 有目录不受影响 | dev | 正常有 WPE 目录时打开几张场景 | 加载进度、编译与首帧同以前 | 2026-12-11 Claude macOS dev：9002 / 9004 / 9008 / 9011 四张约 1.2–1.5 s 出画面 |
+| [x] | WA8 失败原因在正中 | 单测 | `WpeLoadingOverlay.test.ts`、`ImageContent.wallpaper.test.ts` | 进度覆盖层收起后留下的原因块（`variant="caption"`，原 `placement="bottom"`）以中心对中、以中心为原点反向缩放，不模糊、没有进度条 | 2026-12-11 Claude：通过（用户定由底部改到正中） |
+| [x] | WA9 失败原因在正中（真机） | dev | 预览一张显示不了的场景（不支持项或找不到目录），再在桌面设成壁纸 | 红字变红走满后，原因块留在缩略图正中；预览放大、缩小时大小不变；「我就要看」仍点得到 | 2026-12-11 Claude macOS dev：在正中，预览放大 1.5 倍后提示块屏幕尺寸不变（201×89），放大后「打开设置」点得到。「我就要看」没有合适的场景，未测 |
+| [x] | WA10 打开设置并定位 | 单测 | `useSettingFocus.test.ts`、`useSettingsEntry.test.ts` | 切到所在分区、滚到中间、高亮一次；等弹窗弹出动画播完才滚；不认识的锚点不理；系统开了减少动态效果时不做平滑滚动；等待期间关掉的不再动 | 2026-12-11 Claude：通过 |
+| [x] | WA11 改目录后自动重试 | 单测 | `ImageContent.wallpaper.test.ts`、`WpeWallpaperContent.test.ts` | 只在 `assets:missing` 期间盯 `wpeEngineDir`，变了就重挂、回到加载初态；恢复后不再盯。给的目标缺 `sceneAssets` 时按 id 重新取 | 2026-12-11 Claude：通过；应用页单测共 1338 个全过 |
+| [x] | WA12 打开设置（真机） | dev | WA4 的预览里点「打开设置」 | 设置弹窗叠在预览上、预览不关；停在「壁纸设置」，滚到「Wallpaper Engine 目录」并高亮约 3 秒；关掉设置回到原来的预览。从侧栏正常打开设置不会定位 | 2026-12-11 Claude macOS dev：符合。第一次测出滚动停早（1482 / 1533，弹窗弹出动画的缩放所致）与高亮偏短，已修；修后滚到底 1533、那一行完整可见，停稳后高亮还保持约 1 s 再淡出。⌘, 正常打开不滚不高亮 |
+| [x] | WA13 关着壁纸也能改目录 | dev | 关掉「打开壁纸」，看设置的壁纸分区 | 「Wallpaper Engine 目录」可以点，其余照旧置灰 | 2026-12-11 Claude macOS dev：符合（另有 18 行置灰） |
+
+## dev 命令框架与 kabegame-dev 读写设置
+
+2026-12-11。kabegame-dev MCP 以前往主窗口塞临时 JS（从 DOM 往上扒 Vue 内部找预览弹窗、拼 iframe 等）。现在这些事由前端用
+`listenDevCmd` 挂成具名命令（只有 dev 构建才挂），vite 一侧只发同一句 `window.__kabegameDevCmd(名字, 参数)`；MCP 工具与 REST 的
+接口不变。另加 `settings_get` / `settings_set`。没迁的两处：`click` / `text` / 按选择器截图（要能指向没有我们前端的页面）、场景宿主
+（已有自己的 dev 探针）。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | DC1 框架 | 单测 | `apps/kabegame` 的 `api/devCmd.test.ts`；`deno test -A --no-check scripts/kabegame-dev/` | 不是 dev 构建什么都不挂；按名字分发、错误原样；没挂与处理出错分得开；换页时旧页面后注销不误摘 | 2026-12-11 Claude：通过；vite 插件 28 组 143 步全过 |
+| [x] | DC2 读写设置 | 单测 | `services/devSettings.test.ts`、`mcp.test.ts` | 读写形状一致；键名 / 类型不对一个都不写；中途被拒停下并给出已写成的；还原次序相反；没等到事件不锁界面 | 2026-12-11 Claude：通过。MCP 一侧 `hashCompare.test.ts` 有一条 Windows 路径用例在 macOS 上失败，不含本次改动同样失败 |
+| [x] | DC3 读写设置（真机） | macOS dev | `settings_get`；`settings_set` 改帧率、音量（给 5）、网格列数、显示器模式 + 目标样式，再照 `restore` 改回；键名错、值被拒、目标不活跃各一次 | 立即生效、音量落成 1、改回后与原来一致；三种错误各报各的原因 | 2026-12-11 Claude：符合，一次 20–40 ms |
+| [x] | DC4 迁移的工具（真机） | macOS dev | `invoke`（含不存在的命令）、`app_state`、`host_open` / `host_close`（屏外与主窗口预览）、`render_scene`、`open_image_preview`（含开着宿主、图片不存在） | 和迁移前一样 | 2026-12-11 Claude：符合；收尾后预览关、路由回 `/gallery`、没有残留宿主 |
+| [x] | DC7 命令类型同步 | 本机 | 依次改坏 `kabegame-dev-mcp-bridge` 里的返回值字段、参数名、命令名，跑 `vue-tsc` 与 `deno check` | 前端与工具两边都报错 | 2026-12-11 Claude：三种都被拦住，改回后两边 0 error |
+| [ ] | DC5 安卓 | Android dev | `status`、`invoke`、`app_state`、`settings_get` | 和桌面一样 | 未测：没有连着的设备 |
+| [ ] | DC6 release 不挂 | release 构建 | 控制台看 `window.__kabegameDevCmd` | `undefined` | 未测，由 `IS_DEV` 门控（DC1 的单测覆盖） |

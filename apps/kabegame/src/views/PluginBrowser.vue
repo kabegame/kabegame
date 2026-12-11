@@ -243,7 +243,7 @@ import {
   type PluginSource,
   type StorePluginResolved,
 } from "@/stores/pluginMarket";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useI18n, usePluginManifestI18n } from "@kabegame/i18n";
 import { invoke } from "@/api/rpc";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";

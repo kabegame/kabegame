@@ -140,6 +140,13 @@ const DEFAULT_FPS = 30;
 const FIRST_VIDEO_FRAME_TIMEOUT_MS = 2000;
 /** dev 覆盖：有不支持项也照常渲染（生产构建摇掉）；用户设置「强制渲染」经父页面的场景设置消息来，两者取或 */
 const FORCE_RENDER_KEY = "kabegame-dev-scene-force-render";
+/**
+ * 找不到 WPE 安装目录（`wpe_scene_target` 的 `sceneAssets` 为空：没找到，或设置里的目录失效）时的退回原因。内置着色器与头文件、
+ * 工具材质、脚本基类都在 `<WPE 安装目录>/assets` 里，没有它任何场景都编不出来，强制渲染也没用，所以不进编译直接退回。
+ * 键沿用编译期的能力键（`compile/bundle.ts` 收尾、`compile/shader.ts` 读不到着色器时报，dev 工具直接编译仍走那里）；
+ * 应用页 `WpeWallpaperContent` 拿到同样为空的目标时不挂宿主、直接报同一个键（`components/wallpaper/targetKind.ts`）。
+ */
+export const SCENE_ASSETS_MISSING = "assets:missing";
 
 function devForceRender(): boolean {
   if (!__SCENE_DEV__) return false;
@@ -2525,8 +2532,21 @@ export class SceneHost {
         this.targetTask = null;
         throw error;
       }));
-      const [target, { postprocess: setting, reflection, shadows, volumetrics, forceRender }, sceneFiles] =
-        await Promise.all([targetTask, this.readSceneSettings(), this.readSceneFiles()]);
+      // 设置与文件表同时开始读（两者都不抛错），但先等目标：找不到 WPE 安装目录就不必等它们
+      const settingsTask = this.readSceneSettings();
+      const filesTask = this.readSceneFiles();
+      const target = await targetTask;
+      if (id !== this.generation) return;
+      if (target.sceneAssets.length === 0) {
+        // 同取目标失败，不缓存：用户在设置里指定目录后，下一次加载重新取
+        this.targetTask = null;
+        this.fallback([SCENE_ASSETS_MISSING]);
+        return;
+      }
+      const [{ postprocess: setting, reflection, shadows, volumetrics, forceRender }, sceneFiles] = await Promise.all([
+        settingsTask,
+        filesTask,
+      ]);
       if (id !== this.generation) return;
       // 脚本（含首次加载的 init）跑之前就位
       this.sceneFiles = sceneFiles ? sceneFileKeys(sceneFiles) : new Set();

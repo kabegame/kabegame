@@ -119,7 +119,7 @@
   <!-- 全局模态单例与页面布局同级，避免继承 app-container 的 flex、定位和裁剪规则 -->
   <PluginImportDialog />
   <!-- 桌面 / web 非紧凑用设置弹窗；Android（含平板宽屏、横屏手机）与紧凑布局用全屏设置页 -->
-  <SettingsDialog v-if="!settingsUsesRoute" v-model:open="settingsOpen" />
+  <SettingsDialog v-if="!settingsUsesRoute" v-model:open="settingsOpen" :focus="settingsFocus" />
   <!-- 桌面端自动更新：更新日志弹窗 + 下载进度弹窗（全局唯一，常驻以便下载中刷新存活） -->
   <template v-if="!uiStore.isCompact && !IS_WEB">
     <UpdateDialog />
@@ -191,7 +191,7 @@ import { useFailedImagesStore } from "./stores/failedImages";
 import { useDownloadStateStore } from "./stores/downloadState";
 import { useRoute, useRouter } from "vue-router";
 import { useModalStackStore } from "@/stores/modalStack";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { applyColorTheme } from "@/theme/colorTheme";
 import { useWallpaperTarget } from "@/composables/useWallpaperTarget";
 import { useWpePreviewPlayback } from "@/composables/useWpePreviewPlayback";
@@ -216,6 +216,7 @@ import SettingChoiceHost from "@/components/common/SettingChoiceHost.vue";
 import WallpaperTargetPickerHost from "@/components/wallpaper/WallpaperTargetPickerHost.vue";
 import SettingsDialog from "./components/settings/SettingsDialog.vue";
 import { useGlobalShortcuts } from "./composables/useGlobalShortcuts";
+import { useSettingsRequests } from "./composables/settings/useSettingsEntry";
 import { useSceneUnsupportedNotice } from "./composables/useSceneUnsupportedNotice";
 import { useAppDevCmds } from "./composables/useAppDevCmds";
 import SidebarActivityBar from "./components/busy/SidebarActivityBar.vue";
@@ -293,12 +294,18 @@ const busyEntryVisible = computed(() => busyCount.value > 0 || hasUnseenBusyFail
 // Android 一律走路由页：横屏手机等矮屏放不下弹窗，平板宽屏的路由页也有左侧分类导航。
 const settingsUsesRoute = computed(() => IS_ANDROID || uiStore.isCompact);
 const settingsActive = computed(() => (settingsUsesRoute.value ? route.path === "/settings" : settingsOpen.value));
-const openSettingsEntry = () => {
-  if (settingsUsesRoute.value) void router.push("/settings");
-  else settingsOpen.value = true;
+const openSettingsEntry = (focus?: string) => {
+  if (settingsUsesRoute.value) {
+    void router.push({ path: "/settings", query: focus ? { focus } : {} });
+    return;
+  }
+  settingsFocus.value = focus;
+  settingsOpen.value = true;
 };
+// 深层组件（如预览里的「打开设置」）经全局入口打开
+useSettingsRequests(({ focus }) => openSettingsEntry(focus));
 // 全局快捷键：⌘,(设置) / ⇧⌘R(刷新页面)，全应用唯一一处注册
-useGlobalShortcuts({ openSettings: openSettingsEntry });
+useGlobalShortcuts({ openSettings: () => openSettingsEntry() });
 // 场景壁纸运行中的不支持项（桌面与预览的都送到主窗口），经看板娘提示
 useSceneUnsupportedNotice();
 // 开发工具调的命令，只有 dev 构建才挂
@@ -333,6 +340,8 @@ watch(
 // 「设置」自身的按下态由侧栏底部的设置按钮表达（settingsActive）。
 // Dialog 自己接返回栈与层级（不再借 useModal）
 const settingsOpen = ref(false);
+/** 这次打开要定位到的设置项；普通打开时为空 */
+const settingsFocus = ref<string>();
 setSettingsQueryAdapter({
   query: computed(() => route.query as Record<string, unknown>),
   async write(param, value, history) {

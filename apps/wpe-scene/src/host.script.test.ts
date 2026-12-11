@@ -195,7 +195,7 @@ class FakeRenderer {
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (command: string) =>
     command === "wpe_scene_target"
-      ? { path: "P:/test", sceneAssets: [] }
+      ? { path: "P:/test", sceneAssets: ["P:/we/assets"] }
       : // 场景文件表：没有（编译另有替身，脚本建层当都不存在）
         command === "wpe_scene_files"
         ? null

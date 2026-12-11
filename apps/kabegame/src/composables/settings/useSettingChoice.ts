@@ -1,5 +1,5 @@
 import { type Component, computed, shallowRef } from "vue";
-import { type AppSettingKey, type AppSettings, useSettingsStore } from "../stores/settings";
+import { type AppSettingKey, type AppSettings, useSettingsStore } from "@/stores/settings";
 
 type OptionItem = {
   id: string;
