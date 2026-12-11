@@ -129,7 +129,6 @@ jobs:
           deno task build:wpesl2wgsl
           deno task build:wpefont
 
-      # 打包插件（.kgpg）用的是 target/release/kabegame-cli，必须先编 release 版
       - name: Build kabegame-cli
         run: deno task b -c kabegame-cli --release
 

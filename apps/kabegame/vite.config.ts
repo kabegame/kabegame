@@ -1,4 +1,4 @@
-import { defineConfig, UserConfig, type Plugin } from "vite";
+import { defineConfig, UserConfig } from "vite";
 import path from "path";
 
 import { merge } from "lodash-es";
@@ -19,27 +19,6 @@ const webDevApiProxyPaths = [
   "/mcp",
   "/__ping",
 ];
-// src/assets/illustrations.ts 按 IS_WEB 二选一，代码里另一份会被折叠掉，但 Vite 加载
-// import 时就已发射资源文件；这里删掉没有任何产物引用的 src/assets 资源，
-// 免得 web 产物带上原图、本地产物带上 WebP。
-function dropUnreferencedSrcAssets(): Plugin {
-  return {
-    name: "kabegame:drop-unreferenced-src-assets",
-    apply: "build",
-    enforce: "post",
-    generateBundle(_options, bundle) {
-      const texts = Object.values(bundle).map((file) =>
-        file.type === "chunk" ? file.code : typeof file.source === "string" ? file.source : "",
-      );
-      for (const [fileName, file] of Object.entries(bundle)) {
-        if (file.type !== "asset" || !file.originalFileNames.some((name) => name.includes("src/assets/"))) continue;
-        const baseName = path.posix.basename(fileName);
-        if (!texts.some((text) => text.includes(baseName))) delete bundle[fileName];
-      }
-    },
-  };
-}
-
 function ensureWebEnv(mode: string) {
   if (mode !== "web") return;
   process.env.KABEGAME_MODE ??= "web";
@@ -109,7 +88,5 @@ export default defineConfig(async ({ mode, command }) => {
     },
     publicDir: "./public",
   });
-  // 不经 merge：lodash 按下标合并数组，会把插件揉进 pubConfig 的第 0 个插件
-  config.plugins = [...(config.plugins ?? []), dropUnreferencedSrcAssets()];
   return config;
 });
