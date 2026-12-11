@@ -20,7 +20,7 @@ Kabegame 是一款跨平台动漫壁纸爬取与管理工具，使用 **Tauri 2*
 ### 单体仓库布局
 - `apps/kabegame/` — Vue 3 前端（Vite、Pinia、UnoCSS、`components/ui/` 下基于 reka-ui 的组件库）
 - `apps/wpe-scene/` — 场景壁纸宿主（纯 TS + Vite，P3 进行中）：构建进应用 `resources/wpe-scene`，主窗口 / 壁纸窗口以 `file:` iframe 加载；见 [场景壁纸文档](cocs/wpe/WPE_SCENE.md) 的 [scene/HOST.md](cocs/wpe/scene/HOST.md)「场景宿主」
-- `apps/kabegame-dev-mcp/` — dev 工具的 stdio MCP（`kabegame-dev`，Deno 直接跑 TS、不构建，`.mcp.json` 拉起）：探活、截图 / 求值 / 调应用命令、场景渲染与画面哈希、测试工程导入移除、读应用日志；只经 `src/client.ts` 调 vite 上 `kabegame-dev` 插件（`scripts/kabegame-dev/`）的 `/__kabegame_dev/*` REST，见 `.claude/skills/kabegame-chromium/SKILL.md`；`src/renderFrames.ts` 是按帧批量渲染场景的独立 CLI（进程内连同一个 MCP 工厂、每帧调 `render_scene`）；`src/buildSceneHost.ts` 重建 dev 场景宿主产物并换进 `target/debug/resources/wpe-scene`（dev 只在启动时构建一次宿主，改了 `apps/wpe-scene` 不用重启 dev）
+- `apps/kabegame-dev-mcp/` — dev 工具的 stdio MCP（`kabegame-dev`，Deno 直接跑 TS、不构建，`.mcp.json` 拉起）：探活、截图 / 求值 / 调应用命令 / 读写设置、场景渲染与画面哈希、测试工程导入移除、读应用日志；只经 `src/client.ts` 调 vite 上 `kabegame-dev` 插件（`scripts/kabegame-dev/`）的 `/__kabegame_dev/*` REST，见 `.claude/skills/kabegame-chromium/SKILL.md`；`src/renderFrames.ts` 是按帧批量渲染场景的独立 CLI（进程内连同一个 MCP 工厂、每帧调 `render_scene`）；`src/buildSceneHost.ts` 重建 dev 场景宿主产物并换进 `target/debug/resources/wpe-scene`（dev 只在启动时构建一次宿主，改了 `apps/wpe-scene` 不用重启 dev）
 - `.claude/mcps/` — 仓库自带的 Python MCP（uv 管依赖，`.mcp.json` 拉起）。现有 `wpe-renderdoc`：常驻共享的 Wallpaper Engine（`ensure_running`、不关不杀）、本会话的测试窗口、抓 RenderDoc 帧（`capture_wallpaper` / `capture_sweep`，机器级抓帧锁、不抢占）与无界面回放分析；见 `.claude/mcps/wpe-renderdoc/README.md`
 - `packages/` — 共享前端包、插件开发子仓库与生成型包；详见 [packages/AGENTS.md](packages/AGENTS.md)
 - `src-tauri/kabegame-core/` — `kabegame-core`：共享 Rust 库（爬虫引擎、插件系统、存储）
@@ -174,6 +174,8 @@ struct Foo {
 **应用日志一律用 `tracing` 宏**（`error!` / `warn!` / `info!` / `debug!` / `trace!`，不加 `[模块]` 前缀，模块路径即 target），不要再写 `println!` / `eprintln!`；前端用 `@/utils/logger`。日志按天写入 `<data_dir>/logs/`，经事件循环的 opt-in `log` 事件推给工具箱「查看日志」、`kabegame-cli log tail` 与 Web super 的 `/logs`；事件管线上的逐事件日志只能用 `trace!`，否则会自激放大。细节见 [cocs/debug/APP_LOGGING.md](cocs/debug/APP_LOGGING.md)。
 
 **后端要直接告诉用户的事走 `user-message` 通道**：`GlobalEmitter::emit_user_message(级别, 前端 i18n 键, 命名参数)`，主窗口的 `services/userMessages.ts` 翻译后用看板娘显示（只在主窗口显示一次）。用在调用方看不见（壁纸窗口、后台线程）或事后才知道的失败上，不要为单个功能另开事件、另写监听；发了提示的，前端调用方出错时只记日志。见 [cocs/ui/USER_MESSAGES.md](cocs/ui/USER_MESSAGES.md)。
+
+**开发工具在主窗口里要办的事挂成 dev 命令**：前端用 `listenDevCmd("名字", handler)`（`apps/kabegame/src/api/devCmd.ts`，与 `listen` 一起从 `@/api` 导出，登记写在各功能监听事件的地方，`IS_DEV` 才挂；命令名、参数与返回值的类型先写进 `packages/kabegame-dev-mcp-bridge`，前端与工具两边共用），工具经 CDP 发同一句 `window.__kabegameDevCmd(名字, 参数)` 等它返回；没有命令可用时才 `eval` 任意 JS。命令清单见 `.claude/skills/kabegame-chromium/SKILL.md`「dev 命令」。
 
 在需要真测的时候用 `.claude/skills/kabegame-chromium` 技能连接正在运行的程序操作界面，只有在需要打开外部网站或调试web版本才允许用 ageng-browser。
 

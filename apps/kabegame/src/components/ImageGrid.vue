@@ -88,6 +88,7 @@ import {
   useAttrs,
   watch,
 } from "vue";
+import { listenDevCmd } from "@/api";
 import { gridTotalKey } from "@/components/imageGrid/gridTotal";
 import { gridViewKey } from "@/components/imageGrid/gridViewPath";
 import type { Subscription } from "rxjs";
@@ -586,6 +587,8 @@ refreshCtx = {
 
 // 字段补丁（image-changed / images-change、收藏与隐藏成员）只打到已在手的行与预览对象上，不发请求。
 let imagePatchSubscription: Subscription | null = null;
+/** 预览的 dev 命令：网格是预览的主人，换页时跟着网格挂上、摘下 */
+let devCmdStops: Array<() => void> = [];
 onMounted(() => {
   imagePatchSubscription = imagePatches$(GRID_REFRESH_WAIT_MS, {
     patchHidden: () => !adapter.viewState().hide,

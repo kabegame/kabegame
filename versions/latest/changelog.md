@@ -12,6 +12,9 @@
 
 ### Added
 
+- kabegame-dev MCP 加 `settings_get` / `settings_set`：快捷读写应用设置（后端设置、前端本地偏好、壁纸目标），写完给出改回去要传的值。
+- dev 命令框架 `listenDevCmd`（`apps/kabegame/src/api/devCmd.ts`）：前端像 `listen` 一样登记命令，开发工具经 CDP 按名字调、等返回，只有 dev 构建才挂。kabegame-dev 原来往主窗口塞的临时 JS（调应用命令、页面状态、预览、屏外宿主）都改走它，工具与 REST 的接口不变。命令的类型在新的共享包 `packages/kabegame-dev-mcp-bridge`，前端与工具两边对不上就编译不过。
+
 ### Changed
 
 - 发布流水线的 publish job 三步（建 Release、changelog 归档、合并 `main`）改成幂等，中途哪一步挂掉都可以直接 re-run 补完，不用人工收尾。

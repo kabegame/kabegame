@@ -217,6 +217,7 @@ import WallpaperTargetPickerHost from "@/components/wallpaper/WallpaperTargetPic
 import SettingsDialog from "./components/settings/SettingsDialog.vue";
 import { useGlobalShortcuts } from "./composables/useGlobalShortcuts";
 import { useSceneUnsupportedNotice } from "./composables/useSceneUnsupportedNotice";
+import { useAppDevCmds } from "./composables/useAppDevCmds";
 import SidebarActivityBar from "./components/busy/SidebarActivityBar.vue";
 import { useBusyTasks } from "./composables/useBusyTasks";
 import { useOrganizeStore, type OrganizeOptions } from "./stores/organize";
@@ -300,6 +301,8 @@ const openSettingsEntry = () => {
 useGlobalShortcuts({ openSettings: openSettingsEntry });
 // 场景壁纸运行中的不支持项（桌面与预览的都送到主窗口），经看板娘提示
 useSceneUnsupportedNotice();
+// 开发工具调的命令，只有 dev 构建才挂
+useAppDevCmds();
 
 // 全局导入弹窗 store
 const organizeStore = useOrganizeStore();

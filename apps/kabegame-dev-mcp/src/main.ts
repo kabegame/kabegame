@@ -25,7 +25,7 @@ export const SERVER_NAME = "kabegame-dev";
 export const SERVER_VERSION = "0.1.0";
 
 const INSTRUCTIONS =
-  "驱动跑着的 kabegame dev 应用（桌面 CEF，或经 adb 的安卓 WebView）：截图、求值、点击、调应用命令、场景宿主与渲染、画面哈希、测试工程导入 / 移除、读应用日志。" +
+  "驱动跑着的 kabegame dev 应用（桌面 CEF，或经 adb 的安卓 WebView）：截图、求值、点击、调应用命令、读写设置、场景宿主与渲染、画面哈希、测试工程导入 / 移除、读应用日志。" +
   "先调 status 看两层探活（vite 在不在；CDP 在不在）。dev 由用户在自己的终端启动（deno task dev -c kabegame，安卓加 --mode android），不要代起。" +
   "调用失败时结果以 [层] 开头说明是哪一层。测试工程只用 projects_remove 移除，绝不调 batch_delete_images。详见 .claude/skills/kabegame-chromium/SKILL.md。";
 

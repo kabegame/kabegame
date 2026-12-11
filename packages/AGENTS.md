@@ -5,6 +5,8 @@
 ## 目录类型与维护边界
 
 - `kabegame-i18n/` 是主仓库直接维护的共享前端包。
+- `kabegame-dev-mcp-bridge/`（`@kabegame/dev-mcp-bridge`）是 dev 命令的类型：应用前端的 `listenDevCmd` 与 kabegame-dev MCP、vite 上的
+  kabegame-dev 插件共用命令名、参数与返回值，改了一边没改另一边就编译不过。只放类型，一律 `import type`。
 - `kabegame-plugin-sdk/`、`kabegame-types/`、`photoswipe-vue/` 是独立 git submodule。修改应在各自
   子仓库中完成并提交，主仓库只更新对应 gitlink；不要用主仓库的批量格式化改写这些目录。
 - `kabegame-pathql-client/` 是生成型 workspace 包：`package.json` 外壳入库，保证

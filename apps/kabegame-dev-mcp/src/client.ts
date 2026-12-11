@@ -51,8 +51,10 @@ import type {
   TargetSpec,
   TargetSummary,
 } from "../../../scripts/kabegame-dev/types.ts";
+import type { DevCmdArgs, DevCmdName, DevCmdResult, SettingValues } from "@kabegame/dev-mcp-bridge";
 
 export type * from "../../../scripts/kabegame-dev/types.ts";
+export type * from "@kabegame/dev-mcp-bridge";
 
 export class KabegameDevError extends Error {
   /** `vite` / `cdp` / `timeout`，或 REST 回的 `layer`。 */
@@ -195,6 +197,16 @@ export function createClient(options: ClientOptions = {}) {
     /** 调应用命令（主窗口里的 `__TAURI_INTERNALS__.invoke`）；命令 reject 时抛 `layer: "app"`。 */
     invoke: async <T = unknown>(command: string, args: Record<string, unknown> = {}) =>
       (await post<{ value: T }>("/invoke", { command, args })).value,
+    /**
+     * 调主窗口前端挂的 dev 命令（名字、参数与返回值见 `@kabegame/dev-mcp-bridge`）。没挂时抛 `layer: "page"`，
+     * 处理时出错抛 `layer: "app"`。
+     */
+    devCmd: async <N extends DevCmdName>(name: N, args: DevCmdArgs<N>, timeoutMs?: number) =>
+      (await post<{ value: DevCmdResult<N> }>("/cmd", { name, args, timeoutMs })).value,
+    /** 读设置：键 → 值；`keys` 按键名子串筛，不给就是全部。 */
+    settingsGet: (keys?: string[]) => client.devCmd("settings.get", { keys }),
+    /** 改设置。切壁纸模式要建窗、等壁纸页面初始化，给足时间。 */
+    settingsSet: (values: SettingValues) => client.devCmd("settings.set", { values }, 90_000),
     consoleStart: (target: TargetSpec) => post<ConsoleStartResponse>("/console", { target }),
     consoleRead: (id: string, since = 0) => get<ConsoleBatch>(`/console/${seg(id)}?since=${since}`),
     consoleStop: (id: string) => del<ConsoleStopResponse>(`/console/${seg(id)}`),

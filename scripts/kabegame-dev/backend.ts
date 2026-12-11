@@ -2,7 +2,9 @@
  * 把会话、任务表和各模块组装成 REST 背后的实现。`plugin.ts` 只负责把它挂到 vite 上；不经 vite 的脚本
  * （例如调试本模块）也能直接用 `createDevRuntime`。
  */
+import type { DevCmdName } from "@kabegame/dev-mcp-bridge";
 import { appState, invoke, openImagePreview, showWindow } from "./app.ts";
+import { devCmd } from "./devCmd.ts";
 import { androidScreencap, resolveEndpoint } from "./endpoint.ts";
 import type { CdpRegistrationLike, Exec } from "./endpoint.ts";
 import { DevError, badRequest, wrongPlatform } from "./errors.ts";
@@ -50,6 +52,8 @@ export function createBackend({ session: s, jobs, probe, exec }: BackendOptions)
     click: (target, selector) => click(s, target, selector),
     text: (target, selector) => text(s, target, selector),
     invoke: (command, args) => invoke(s, command, args),
+    // REST 来的名字没有类型；前端没挂的会报出来
+    devCmd: (name, args, timeoutMs) => devCmd(s, name as DevCmdName, args as never, timeoutMs),
     consoleStart: (target) => startConsole(s, target),
     consoleRead: async (id, since) => readConsole(s, id, since),
     consoleStop: (id) => stopConsole(s, id),
