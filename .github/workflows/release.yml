@@ -163,9 +163,10 @@ jobs:
             echo "  ok: $(basename "$found")"
           done
 
-      # Release body = 产物说明表格 + changelog。加表格是因为用户面对 exe / dmg / deb / rpm / apk /
-      # cli 一堆文件时常不知道该下哪个。表格按 artifacts 里**实际存在**的文件生成，不写死清单，
-      # 这样哪天少出一种包也不会列出不存在的文件。
+      # Release body = 产物说明表格 + changelog。加表格是因为用户面对 exe / dmg / deb / rpm / apk
+      # 一堆文件时常不知道该下哪个。表格按 artifacts 里**实际存在**的文件生成，不写死清单，
+      # 这样哪天少出一种包也不会列出不存在的文件。命令行 kabegame-cli 装在桌面三个平台的安装包里，
+      # 不单独出文件，所以表格里没有它。
       - name: Build the release notes
         run: |
           set -euo pipefail
@@ -188,12 +189,6 @@ jobs:
           row 'Linux-*.deb' 'Debian / Ubuntu（64 位）' '`sudo apt install ./<文件名>`'
           row 'Linux-*.rpm' 'Fedora / openSUSE（64 位）' '`sudo dnf install ./<文件名>`'
           row 'Kabegame_*_android-preview.apk' 'Android 8.0 及以上（64 位 ARM）' '在手机上打开，允许安装未知来源的应用'
-          # CLI 三个平台各一个、说明相同，合成一行
-          cli=$(find artifacts -maxdepth 1 -name 'kabegame-cli-*' | wc -l)
-          if [ "$cli" -gt 0 ]; then
-            printf '| `kabegame-cli-standard_*`（%s 个） | 三个桌面平台 | 无界面的命令行版，给自动化与插件开发用；**平常使用不需要** |\n' \
-              "$cli" >> "$notes"
-          fi
 
           # changelog 的第一行是 `# v<版本> changelog`，与 Release 标题重复，跳掉它
           {

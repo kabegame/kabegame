@@ -473,7 +473,8 @@ export class BuildSystem {
   }
 
   /**
-   * cli 命令：编出和 dev 同一份 debug 主程序，再以 `--cli` 运行它，`args` 原样交给它。
+   * cli 命令：编出和 dev 同一份 debug 主程序与它旁边的 `kabegame-cli`，再运行 `kabegame-cli`，`args` 原样交给它。
+   * 走一遍薄封装（等同于 `kabegame --cli`），封装坏了马上知道。
    * 只准备环境变量，不打包插件、不编 CEF helper、不构建前端。
    *
    * 编译与运行分两步而不用 `cargo run`：cargo 要在仓库里跑，命令要在用户所在的目录里跑；
@@ -491,7 +492,7 @@ export class BuildSystem {
 
     const { features, args: compileArgs } = this.hooks.prepareCompileArgs.call();
     const buildArgs = this.buildCargoArgs(
-      ["build", "-p", Component.MAIN, "--bin", "kabegame", "--quiet"],
+      ["build", "-p", Component.MAIN, "--bin", "kabegame", "--bin", "kabegame-cli", "--quiet"],
       features,
       compileArgs,
     );
@@ -513,8 +514,8 @@ export class BuildSystem {
     // 等主程序退出后再退，否则提示符会提前回来。
     process.on("SIGINT", () => {});
     const child = spawn(
-      path.join(ARTIFACT_DIR, "debug", `kabegame${platformExeExt()}`),
-      ["--cli", ...args],
+      path.join(ARTIFACT_DIR, "debug", `kabegame-cli${platformExeExt()}`),
+      args,
       {
         // `deno task` 把工作目录换成仓库根，用户所在的目录记在 INIT_CWD 里。
         cwd: process.env.INIT_CWD || process.cwd(),

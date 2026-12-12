@@ -1,6 +1,6 @@
 name: Build macOS
 
-# macOS 的构建，出 dmg 与 kabegame-cli，挂成名为 kabegame-<tag>-<平台> 的 artifact。只由 build.yml 调用，
+# macOS 的构建，出 dmg，挂成名为 kabegame-<tag>-<平台> 的 artifact。只由 build.yml 调用，
 # 入口、缓存规则与怎么单独跑一个平台都写在它的文件头。
 #
 # CEF 不在 CI 里编（几个小时、约 90 GB）：`build:chromium --prebuilt` 按 third/cef 打好补丁的源码算出 cef@<提交>，
@@ -129,9 +129,6 @@ jobs:
           deno task build:wpesl2wgsl
           deno task build:wpefont
 
-      - name: Build kabegame-cli
-        run: deno task b -c kabegame-cli --release
-
       # tauri 见到 CI=true 会给 bundle_dmg 加 --skip-jenkins，跳过让 Finder 摆窗口的 AppleScript，
       # dmg 就没有背景图与图标布局。GitHub 的 macOS runner 有图形会话，跑得了这段 AppleScript
       # （cc-switch 在 macos-15 上直接调 create-dmg 出带背景的 dmg），所以关掉这个跳过。
@@ -140,6 +137,41 @@ jobs:
         env:
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         run: deno task b -c kabegame --release
+
+      # kabegame-cli 是主程序旁边的薄封装（exec 成 kabegame --cli），由 tauri.conf.json 的 macOS.files 放进
+      # Kabegame.app/Contents/MacOS，随 tauri build 一起编。以前它是单独的产物，坏了在构建时就暴露；现在藏在 .app 里，
+      # 所以从打进 dmg 的那个 .app 里直接跑一次 --version。产物目录的规则同构建脚本（scripts/paths.ts 的 TARGET_DIR）：
+      # 默认 target/，设了 CARGO_TARGET_DIR 时以它为准、相对值按仓库根算
+      - name: Verify kabegame-cli
+        run: |
+          set -euo pipefail
+          # 版本取根 Cargo.toml 的 [workspace.package]，同 release.yml 的 gate
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::cannot read the [workspace.package] version from Cargo.toml"
+            exit 1
+          fi
+          target=${CARGO_TARGET_DIR:-target}
+          case "$target" in
+            /*) ;;
+            *) target="$GITHUB_WORKSPACE/$target" ;;
+          esac
+          app="$target/release/bundle/macos/Kabegame.app"
+          cli="$app/Contents/MacOS/kabegame-cli"
+          ls -la "$app/Contents/MacOS" || true
+          if [ ! -x "$cli" ]; then
+            echo "::error::$cli is missing or not executable"
+            exit 1
+          fi
+          if ! got=$("$cli" --version); then
+            echo "::error::Contents/MacOS/kabegame-cli --version failed"
+            exit 1
+          fi
+          echo "Contents/MacOS/kabegame-cli --version: $got"
+          if [ "$got" != "kabegame-cli $version" ]; then
+            echo "::error::Contents/MacOS/kabegame-cli --version printed '$got', expected 'kabegame-cli $version'"
+            exit 1
+          fi
 
       - name: List release files
         run: |

@@ -1,6 +1,6 @@
 name: Build Windows
 
-# Windows 的构建，出 NSIS 安装包与 kabegame-cli，挂成名为 kabegame-<tag>-<平台> 的 artifact。只由 build.yml 调用，
+# Windows 的构建，出 NSIS 安装包，挂成名为 kabegame-<tag>-<平台> 的 artifact。只由 build.yml 调用，
 # 入口、缓存规则与怎么单独跑一个平台都写在它的文件头。
 #
 # CEF 不在 CI 里编（几个小时、约 90 GB）：`build:chromium --prebuilt` 按 third/cef 打好补丁的源码算出 cef@<提交>，
@@ -193,33 +193,77 @@ jobs:
         shell: pwsh
         run: deno task build:wpesl2wgsl && deno task build:wpefont
 
-      - name: Build kabegame-cli
-        shell: pwsh
-        run: deno task b -c kabegame-cli --release
-
-      # 出 NSIS 安装包（helper 由 tauri.conf.json 的 bins 随主编译产出、NSIS 装到安装根），
+      # 出 NSIS 安装包（helper 与命令行封装 kabegame-cli 由 tauri.conf.json 的 bins 随主编译产出、NSIS 装到安装根），
       # 以发布资产名复制到 .kabegame/release/
       - name: Build Kabegame
         shell: pwsh
         run: deno task b -c kabegame --release
 
-      # 装进安装包的三样东西各查一个：CEF helper（扁平子进程）、libcef.dll、libav* DLL。
-      # 7-Zip 预装在 runner 上，能列 NSIS 安装包的内容
+      # 装进安装包的几样东西各查一个：主程序、命令行封装 kabegame-cli.exe、CEF helper（扁平子进程）、libcef.dll、
+      # libav* DLL。7-Zip 预装在 runner 上，能列 NSIS 安装包的内容。
+      # 顺带把后面命令行检查要用的安装包、版本与两个临时目录写进 GITHUB_ENV。写成 Windows 路径（cygpath -w）：
+      # 后面几步是 pwsh / powershell / cmd，认不得 Git Bash 的 /d/a/... 写法
       - name: Verify packages
         run: |
           set -euo pipefail
+          # 版本取根 Cargo.toml 的 [workspace.package]，同 release.yml 的 gate
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::cannot read the [workspace.package] version from Cargo.toml"
+            exit 1
+          fi
           cd .kabegame/release
           setup=$(ls Windows-Kabegame-standard_*_x64-setup.exe)
-          cli=$(ls kabegame-cli-standard_*_windows_x64.exe)
-          echo "setup: $setup"; echo "cli: $cli"
+          echo "setup: $setup"
           "/c/Program Files/7-Zip/7z.exe" l "$setup" > "$RUNNER_TEMP/nsis-list.txt"
-          for pattern in kabegame.exe kabegame-cef-helper.exe libcef.dll 'avcodec-' 'avformat-'; do
+          for pattern in kabegame.exe kabegame-cli.exe kabegame-cef-helper.exe libcef.dll 'avcodec-' 'avformat-'; do
             grep -q -- "$pattern" "$RUNNER_TEMP/nsis-list.txt" \
               || { echo "::error::$pattern is missing from $setup"; exit 1; }
             echo "  ok: $pattern"
           done
+          {
+            echo "KB_SETUP=$(cygpath -w "$PWD/$setup")"
+            echo "KB_VERSION=$version"
+            echo "KB_INSTALL_DIR=$(cygpath -w "$RUNNER_TEMP/kabegame-install")"
+            echo "KB_CLI_CHECK_DIR=$(cygpath -w "$RUNNER_TEMP/kabegame-cli-check")"
+          } >> "$GITHUB_ENV"
           ls -la
           df -h .
+
+      # 命令行检查：开发机上没有 Windows，薄封装 kabegame-cli.exe 与主程序接终端（src-tauri/kabegame/src/cli/console.rs）
+      # 只做过类型检查和 wine 里的测试，所以在这里把安装包静默装上，用装好的 kabegame-cli.exe 在 PowerShell 7、
+      # Windows PowerShell 5、cmd 里各跑一遍不用人看的几项，最后静默卸载、看有没有残留。只读不写：只用 --version、
+      # 参数写错、不存在的 .kgpg，都在碰数据目录之前就结束。查的项目与理由写在两个脚本的文件头。
+      # Ctrl+C、进度条、双击有没有黑窗口要人看，不在这里。
+      #
+      # 安装与卸载用 pwsh：Git Bash 会把 /S、/D=… 这样的参数当成 POSIX 路径改写。
+      # 三种终端各一步、互不依赖：只要装上了，前一种失败也接着跑后面的，一次运行就能看全
+      - name: Install for the command-line check
+        id: cli-install
+        shell: pwsh
+        run: ./.github/scripts/windows-cli-check.ps1 -Action install -Setup $env:KB_SETUP -InstallDir $env:KB_INSTALL_DIR
+
+      - name: Verify the command line (PowerShell 7)
+        if: ${{ !cancelled() && steps.cli-install.outcome == 'success' }}
+        shell: pwsh
+        run: ./.github/scripts/windows-cli-check.ps1 -Action check -Shell pwsh -InstallDir $env:KB_INSTALL_DIR -WorkDir "$env:KB_CLI_CHECK_DIR\pwsh" -Version $env:KB_VERSION
+
+      # 同一个脚本，换成系统自带的 Windows PowerShell 5.1：它传参、解码输出、处理 stderr 都和 7 不一样
+      - name: Verify the command line (Windows PowerShell 5)
+        if: ${{ !cancelled() && steps.cli-install.outcome == 'success' }}
+        shell: powershell
+        run: ./.github/scripts/windows-cli-check.ps1 -Action check -Shell powershell -InstallDir $env:KB_INSTALL_DIR -WorkDir "$env:KB_CLI_CHECK_DIR\powershell" -Version $env:KB_VERSION
+
+      # cmd 不会因为某条命令失败就停下，一步的结果只看最后一条命令，所以只调用脚本这一条，由脚本自己 exit /b
+      - name: Verify the command line (cmd)
+        if: ${{ !cancelled() && steps.cli-install.outcome == 'success' }}
+        shell: cmd
+        run: call .github\scripts\windows-cli-check.cmd "%KB_INSTALL_DIR%" "%KB_CLI_CHECK_DIR%\cmd" "%KB_VERSION%"
+
+      - name: Uninstall after the command-line check
+        if: ${{ !cancelled() && steps.cli-install.outcome == 'success' }}
+        shell: pwsh
+        run: ./.github/scripts/windows-cli-check.ps1 -Action uninstall -InstallDir $env:KB_INSTALL_DIR
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

@@ -7,8 +7,8 @@ use kabegame_core::plugin as core_plugin;
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
-// 帮助里的用法写成 `kabegame --cli …`；`--version` 打印的名字取 `name`。
-#[command(name = "kabegame", bin_name = "kabegame --cli")]
+// 帮助与 `--version` 用 `kabegame-cli` 这个名字：平常是经它调用的，`kabegame --cli` 与它等同。
+#[command(name = "kabegame-cli")]
 #[command(version)]
 #[command(about = "Kabegame 命令行工具", long_about = None)]
 pub(super) struct Cli {

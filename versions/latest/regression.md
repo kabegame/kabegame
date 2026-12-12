@@ -230,7 +230,7 @@ CI 多两个 secret（`ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYST
 
 2026-12-12。去掉 `kabegame-cli` 这个单独的程序，命令行由主程序提供：第一个参数是 `--cli` 时，`kabegame` 在单实例转发与 CEF 初始化之前
 就转去当命令行用。代码搬进 `src-tauri/kabegame/src/cli/`，子命令、参数、输出、退出码与 IPC 协议都不变。仓库内开发用 `deno task cli`。
-计划见 `.claude/plans/cli-remove/`；流水线、Windows 终端、文档是后面几期。
+计划见 `.claude/plans/cli-remove/`；`kabegame-cli` 薄封装与 Windows 终端见下一节，流水线、文档是后面几期。
 
 下面的「沙盒」是把 dev 主程序硬链接进一个假的仓库根里跑，数据、图片、临时目录都落在里面，不碰真实数据。
 
@@ -245,12 +245,73 @@ CI 多两个 secret（`ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYST
 | [x] | CM7 主程序开着 | dev 应用 | `plugin run --dry-run`、`task concurrency`、`log tail`；strace 看连了哪些 socket | 由主程序执行；不碰 X11 / Wayland，主窗口不被唤到前台 | 2026-12-12 Claude：符合，整个进程只连了主程序的 IPC socket |
 | [x] | CM8 主程序关着、没有显示环境 | 沙盒 | 去掉 `DISPLAY`、`WAYLAND_DISPLAY` 跑全部命令 | 正常；没有窗口，没有多出 `kabegame-cef-helper` | 2026-12-12 Claude：符合 |
 | [x] | CM9 在哪个目录跑 | 本机 | 在仓库外的目录用 `deno task --cwd <仓库> cli` 跑 `plugin new demo`、`plugin pack --plugin-dir … --output demo.kgpg` | 相对路径按所在的目录算 | 2026-12-12 Claude：符合；`--config <仓库>/deno.json` 与直接 `deno run -A <仓库>/scripts/run.ts cli` 也一样 |
-| [x] | CM10 帮助与退出码 | 本机 | `deno task cli --help`、`plugin run --help`、不带子命令、参数写错、命令失败、`--version` | 用法写成 `kabegame --cli …`；不带子命令与参数写错 2，命令失败 1 | 2026-12-12 Claude：符合；路径参数里有非 UTF-8 字符时正常报错，不崩 |
+| [x] | CM10 帮助与退出码 | 本机 | `deno task cli --help`、`plugin run --help`、不带子命令、参数写错、命令失败、`--version` | 用法写成 `kabegame-cli …`；不带子命令与参数写错 2，命令失败 1 | 2026-12-12 Claude：符合；路径参数里有非 UTF-8 字符时正常报错，不崩。改成薄封装之后重跑一遍，`--version` 打印 `kabegame-cli 4.7.1`，与 4.7.1 的 CLI 相同 |
 | [x] | CM11 标准输出干净 | 本机 | `deno task cli pathql query … 2>/dev/null` 交给 JSON 解析器 | 能解析 | 2026-12-12 Claude：符合，构建系统的日志都在标准错误 |
 | [x] | CM12 Ctrl+C | 沙盒 / dev 应用 | 伪终端里 `plugin run` 跑到一半按 Ctrl+C，本地与经主程序各一遍；另一遍先把主程序进程 SIGSTOP 住再按 | 任务在库里是 `canceled`、退出码 1；提示符在程序退出之后才回来 | 2026-12-12 Claude：符合，SIGSTOP 住的 3 秒里提示符没有回来 |
 | [x] | CM13 不多编一遍 | 本机 | `deno task dev` 编完后跑 `deno task cli`；反过来用同样的环境变量重放 dev 的两条 cargo 命令 | 主 crate 都不重编 | 2026-12-12 Claude：符合，`deno task cli --version` 一次 0.4 秒 |
 | [x] | CM14 找不到仓库根 | 本机 | dev 主程序放到仓库外跑 `--cli pathql query` | 报错退出码 1，不去读系统用户数据目录 | 2026-12-12 Claude：符合 |
 | [ ] | CM15 不带 `--cli` 启动 | 桌面 | 正常启动、`--minimized` 自启动、双击 `.kgpg`、已经开着时再启动 | 与以前相同 | 未测；dev 应用改完后能正常启动 |
 | [ ] | CM16 Web 版带 `--cli` | Web | 启动 Web 版时第一个参数给 `--cli` | 报「此构建不包含命令行」，退出码 2，服务器没起来 | 未测，只过了编译 |
-| [ ] | CM17 macOS / Windows | 真机 | `deno task cli` 跑 `--version`、`plugin run`、Ctrl+C | 与 Linux 相同 | 未测；Windows 发布版的终端要等下一期 |
-| [ ] | CM18 出包 | Ubuntu 22.04 虚拟机 / CI | `deno task b --release` | 只出安装包，没有 `kabegame-cli-*`；装好后 `kabegame --cli --version` 打印版本 | 未测 |
+| [ ] | CM17 macOS / Windows | 真机 | `deno task cli` 跑 `--version`、`plugin run`、Ctrl+C | 与 Linux 相同 | 未测；Windows 发布版的终端见下一节 |
+| [ ] | CM18 出包 | Ubuntu 22.04 虚拟机 / CI | `deno task b --release` | 只出安装包，没有单独的 `kabegame-cli-*`；装好后 `kabegame-cli --version` 打印版本 | 未测 |
+
+## `kabegame-cli` 薄封装
+
+2026-12-12。`kabegame-cli` 这个名字保留，但只是装在主程序旁边的一层薄封装（`src-tauri/kabegame/src/bin/kabegame-cli.rs`），等同于
+`kabegame --cli`：Linux / macOS 上把自己替换成主程序；Windows 上是控制台程序，启动主程序、等它结束、返回它的退出码，终端才会等它。
+Windows 的主程序是图形程序，进入命令行模式时还要接上启动它的终端（`src/cli/console.rs`），才有输出、收得到 Ctrl+C。安装位置：
+Windows 与 `kabegame.exe` 同目录，Linux `/usr/bin/kabegame-cli`，macOS `Kabegame.app/Contents/MacOS/kabegame-cli`。
+计划见 `.claude/plans/cli-remove/p3-windows.md`。
+
+开发机上没有 Windows：Windows 的几条只做了类型检查和 wine 里的测试，真机等流水线跑，每一条都要在 cmd、Windows PowerShell 5、
+PowerShell 7 里各跑一遍。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | KC1 编译与单测 | 本机 | `check-kabegame` skill 加 `--skip vue`；`test-kabegame` skill：`kabegame --lib cli::` | 0 错误；27 条通过 | 2026-12-12 Claude：符合 |
+| [x] | KC2 Windows 类型检查 | 本机 | 临时 crate 引入 `console.rs` 与 `kabegame-cli.rs`，`cargo check --target x86_64-pc-windows-msvc`，debug 与 release 各一遍 | 0 错误、0 警告 | 2026-12-12 Claude：符合；`windows-sys` 与仓库同为 0.52.0 |
+| [x] | KC3 打包配置 | 本机 | 按 Windows、macOS、Linux、Android 各渲染一次 `tauri.conf.json.handlebars` | 三个桌面平台的 `bins` 都有 `kabegame-cli`；macOS 的 `files` 有 `MacOS/kabegame-cli`，deb 与 rpm 的有 `/usr/bin/kabegame-cli`；Android 没有 `bins` | 2026-12-12 Claude：符合 |
+| [x] | KC4 封装（Linux） | 本机 | `deno task cli`（经 `target-dev/debug/kabegame-cli`）跑 `--version`、帮助、不带子命令、命令失败、`pathql query`；经别处的软链调用；把它单独拷到别处调用；去掉显示环境调用 | 版本、帮助、退出码与输出都和直接跑 `kabegame --cli` 相同；软链调用找得到主程序；单独拷走时报出要找的完整路径、退出码 1 | 2026-12-12 Claude：符合；封装只依赖 libc，4.7 MB（debug） |
+| [x] | KC5 主程序接上终端 | wine | 假主程序编成图形程序、引入同一份 `console.rs`，直接从终端跑、`> out.txt` 跑 | 终端里有输出；文件里是完整输出，stderr 还在终端上 | 2026-12-12 Claude：符合；不放回原来的句柄时文件是空的 |
+| [x] | KC6 Windows 上的等待与 Ctrl+C | wine | 当时的 `bin\kabegame.exe` 启动器（与现在 `kabegame-cli.exe` 的命令行那一支相同）：带空格、引号、`&`、`%`、结尾反斜杠、空串、中文的参数；指定退出码；按 Ctrl+C | 参数原样传到，退出码一致；Ctrl+C 之后主程序收尾完提示符才回来 | 2026-12-12 Claude：符合；去掉 Ctrl+C 的处理，提示符会提前回来 |
+| [ ] | KC7 等命令结束 | Windows 安装版 | `<安装目录>\kabegame-cli --version` | 输出完才回到提示符 | 未测 |
+| [ ] | KC8 跑任务 | Windows 安装版 | `plugin run`，跑到一半按 Ctrl+C | 进度条正常刷新，中文不乱码；任务是 `canceled`，提示符正常回来 | 未测 |
+| [ ] | KC9 退出码 | Windows 安装版 | 一条失败的命令、一条参数写错的命令，看 `%ERRORLEVEL%` / `$LASTEXITCODE` | 分别是 1、2 | 未测 |
+| [ ] | KC10 重定向与管道 | Windows 安装版 | `> out.txt`、`\| more`，经 `kabegame-cli` 和直接跑 `kabegame --cli` 各一遍 | 都拿得到完整输出 | 未测 |
+| [ ] | KC11 特殊字符 | Windows 安装版 | 参数里带空格、引号、`&`、`%` | 原样传到 | 未测；Windows PowerShell 5 自己会改掉参数里的双引号，换成 `\"` 写 |
+| [ ] | KC12 安装与卸载 | Windows 安装版 | 全新安装、覆盖安装、卸载；双击主程序 | 安装目录里有 `kabegame-cli.exe`、覆盖装后可用，卸载后没有残留；双击主程序没有黑窗口闪过 | 未测 |
+| [ ] | KC13 Linux / macOS 安装包 | CI / 真机 | 装好 deb、rpm、dmg 后，去掉显示环境跑 `kabegame-cli --version`；macOS 从 `/usr/local/bin` 的软链调用 | 打印版本 | 未测 |
+
+## 流水线检查命令行
+
+2026-12-12。`kabegame-cli` 改成随安装包装在主程序旁边之后，三个桌面平台的流水线不再单独编它（「Build kabegame-cli」删掉），
+artifact 里也不再有 `kabegame-cli-*`。它藏在包里，坏了不会在构建时暴露，所以各平台的检查改查包里的封装：Linux 在解开的 deb 里跑
+`--version`、rpm 查有 `/usr/bin/kabegame-cli`；macOS 从 `target/release/bundle/macos/Kabegame.app` 里跑 `--version`；Windows 查安装包清单，
+再把安装包静默装到临时目录，用装好的 `kabegame-cli.exe` 在 PowerShell 7、Windows PowerShell 5、cmd 里各跑一遍，最后静默卸载
+（`.github/scripts/windows-cli-check.ps1` 与 `.cmd`）。Release 的下载表格去掉命令行那一行；AUR 的 `PKGBUILD` 与 `aur-publish.yml` 认得
+`/usr/bin/kabegame-cli`。计划见 `.claude/plans/cli-remove/p4-release.md`。
+
+本机没有 PowerShell、`rpm`、`bsdtar`、`shellcheck`、`actionlint`，也不下载：`.ps1` 只审读过；Linux、macOS、AUR 那几段用假的包或假的工具在本机模拟，
+cmd 那一份在 wine 的 cmd 里跑（wine 的 cmd 不是真的 cmd，只证明写法与判断逻辑）。真跑要推测试标签，Windows 那几步通过后，上一节的
+KC7、KC9、KC10、KC11（双引号除外）可以照流水线的结果勾上，KC12 只覆盖全新安装与卸载，KC13 只覆盖 deb 与 `.app` 没装的时候。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | CI1 workflow 可解析 | 本机 | PyYAML 解析 `.github/workflows/` 下全部文件，列出 Windows、macOS、Linux job 最后几步的名字、`id`、`shell`、`if` | 都能解析；Windows 的安装、三种终端、卸载依次排在「Verify packages」之后、「Upload artifacts」之前，后四步都是 `!cancelled() && steps.cli-install.outcome == 'success'` | 2026-12-12 Claude：符合 |
+| [x] | CI2 bash 语法 | 本机 | 全部 workflow 里 shell 为 bash 的 `run:`（`${{ }}` 换成占位）逐个 `bash -n`；`PKGBUILD` 也 `bash -n` | 0 错误 | 2026-12-12 Claude：60 段全部通过；shellcheck 与 actionlint 本机没有，未跑 |
+| [x] | CI3 Linux 检查 | 本机 | 抽出 `build-linux.yml`「Verify packages」的脚本，在假仓库里跑：deb 用 `dpkg-deb -b` 现做（`usr/bin/kabegame-cli` 软链到 `target-dev/debug/kabegame-cli`，其余软链到 4.7.1 的 deb 解出来的文件），`rpm` 换成只会 `-qlp` 的假命令；当前 shell 里有 `DISPLAY` 与 `WAYLAND_DISPLAY` | 打印 `usr/bin/kabegame-cli --version: kabegame-cli 4.7.1`，退出 0；deb 里没有封装、rpm 里没有封装、`Cargo.toml` 的版本对不上、封装是新 glibc 编的，各自报对应的 `::error::` 并退出 1 | 2026-12-12 Claude：符合；封装经 `env -u` 去掉显示环境照样打印版本，dev 封装只要 `GLIBC_2.34` |
+| [x] | CI4 macOS 检查 | 本机 | 抽出 `build-macos.yml`「Verify kabegame-cli」的脚本，假的 `Kabegame.app/Contents/MacOS/kabegame-cli` 软链到 dev 封装；分别不设、设相对、设绝对的 `CARGO_TARGET_DIR`，以及没有 `.app` | 找得到的打印版本、退出 0；找不到的报出完整路径、退出 1 | 2026-12-12 Claude：符合；bash 5 上跑的，macOS 的 bash 3.2 没试，脚本里没用 3.2 不支持的写法 |
+| [x] | CI5 cmd 那一份 | wine 10 | 用 rust-lld 现编一个不链运行库的假 exe（照真程序的 `--version`、不带子命令、`plugin run` 报错与退出码），放成 `kabegame-cli.exe` 与 `kabegame.exe`，新建的 wine 前缀里 `cmd /c windows-cli-check.cmd` | 六项全部 `ok`，退出 0；版本给错、报错里的路径多一个双引号、少了 `kabegame.exe`、不带参数，各自报错并退出 1 / 2 | 2026-12-12 Claude：符合；wine 的 `findstr` 不认 `/L`、`/B`（打印一行提示但照样找到），真的 cmd 认得 |
+| [x] | CI6 PE 子系统 | 本机 | 用 `.ps1` 里同样的偏移（`e_lfanew + 4 + 20 + 68`）读上面两个假 exe（控制台、图形各编一个）与 wine 自带的 `cmd.exe`、`notepad.exe` | 3、2、3、2 | 2026-12-12 Claude：符合 |
+| [x] | CI7 AUR 检查 | 本机 | 抽出 `aur-publish.yml` 查 deb 内容的那一段，`bsdtar` 换成吐清单的函数；给全的清单与缺 `usr/bin/kabegame-cli` 的清单 | 前者通过；后者报 `Missing usr/bin/kabegame-cli` 并退出 1 | 2026-12-12 Claude：符合 |
+| [x] | CI8 没有旧文件名 | 本机 | `grep -rn kabegame-cli-standard .github scripts` | 没有结果 | 2026-12-12 Claude：符合；`scripts/AGENTS.md` 里还有 `deno task b -c kabegame-cli` 的说明，归文档那一期 |
+| [ ] | CI9 `.ps1` 语法 | Windows | 用 Windows PowerShell 5.1 与 PowerShell 7 解析 `windows-cli-check.ps1` | 都能解析 | 未测：本机没有 PowerShell，只审读过（不用 7 才有的语法；2026-12-12 注释改成英文后整个文件只有 ASCII，不再需要 BOM），推标签时由 Windows job 顺带验证 |
+| [ ] | CI10 Linux job | CI | 推 `v4.7.1-ci-test-linux.<n>` 或全平台标签，看「Verify packages」 | 打印 `usr/bin/kabegame-cli: GLIBC_2.xx`（不超过 2.35）、`usr/bin/kabegame-cli --version: kabegame-cli <版本>`，rpm 那一行通过 | 未测 |
+| [ ] | CI11 macOS job | CI | 同上，看「Verify kabegame-cli」 | `Contents/MacOS` 里有 `kabegame`、`kabegame-cef-helper`、`kabegame-cli`，打印版本 | 未测 |
+| [ ] | CI12 Windows 安装包 | CI | 同上，看「Verify packages」与「Install for the command-line check」 | 清单里有 `kabegame-cli.exe`；装好后两个 exe 都在安装根、没有 `bin\`，子系统分别是 2、3 | 未测；runner 上没有 WebView2 时安装包会先下载它，日志里有一行说明 |
+| [ ] | CI13 PowerShell 7 | CI | 看「Verify the command line (PowerShell 7)」 | 六项全部 `ok` | 未测 |
+| [ ] | CI14 Windows PowerShell 5 | CI | 看「Verify the command line (Windows PowerShell 5)」 | 第一行是 `powershell: PowerShell 5.1… (Desktop)`，六项全部 `ok` | 未测 |
+| [ ] | CI15 cmd | CI | 看「Verify the command line (cmd)」 | 六项全部 `ok` | 未测 |
+| [ ] | CI16 卸载 | CI | 看「Uninstall after the command-line check」 | 两个 exe 消失，最好整个安装目录都没了；别的残留只出 warning | 未测 |
+| [ ] | CI17 artifact | CI | 下载三个桌面平台的 artifact | 没有单独的 `kabegame-cli-*`；deb、rpm、dmg 里的 `.app`、Windows 安装包里都有 `kabegame-cli` | 未测 |
+| [ ] | CI18 Release 页与 AUR | GitHub | 下一次正式发版 | 下载表格没有命令行那一行；AUR 发布那一步通过，装好的包里有可执行的 `/usr/bin/kabegame-cli` | 未测，要等发版 |

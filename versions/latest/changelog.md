@@ -12,7 +12,7 @@
 - 安装包小了约 7 MB：看板娘、空画册等五张插画改用压缩过的 WebP，显示效果不变。
 - 本地导入「Wallpaper Engine 壁纸」的说明文字不再写场景壁纸「只能渲染一小部分」，改成：场景壁纸显示缩略图时，从窗口右上角打开 GitHub，截图提 issue。
 - Android 安装包换成正式的签名证书（原来是调试证书），装着旧版的可以直接覆盖升级，不用卸载。
-- 命令行并入主程序：`kabegame-cli …` 换成 `kabegame --cli …`，子命令与参数不变；发布页不再单独提供 `kabegame-cli`。
+- `kabegame-cli` 改成随应用安装，不用再单独下载：Windows 在安装目录里、和 `kabegame.exe` 放在一起，Linux 是 `/usr/bin/kabegame-cli`，macOS 是 `Kabegame.app/Contents/MacOS/kabegame-cli`。命令、子命令与参数都不变；它只是把命令交给应用执行，`kabegame --cli …` 与它等同。发布页不再单独提供 `kabegame-cli`。
 
 ### Fixed
 
@@ -28,8 +28,9 @@
 
 ### Changed
 
-- 命令行并入主程序：`src-tauri/kabegame-cli/` 删掉，代码搬进 `src-tauri/kabegame/src/cli/`，由新的 cargo feature `cli` 控制（只有桌面的 `standard` 打开）；构建脚本去掉 `kabegame-cli` 组件，`deno task b` 就是构建主程序。仓库内用新的 `deno task cli <子命令…>`：编出与 `deno task dev` 同一份 debug 主程序再以 `--cli` 运行，命令在当前所在的目录里跑，标准输出只有命令自己的结果。顺带删掉主 crate 里空的 `default` feature，`tauri dev` 与裸 cargo 不再因为 feature 集不同互相掀翻主 crate 的编译缓存。
+- 命令行并入主程序：`src-tauri/kabegame-cli/` 删掉，代码搬进 `src-tauri/kabegame/src/cli/`，由新的 cargo feature `cli` 控制（只有桌面的 `standard` 打开）；构建脚本去掉 `kabegame-cli` 组件，`deno task b` 就是构建主程序。仓库内用新的 `deno task cli <子命令…>`：编出与 `deno task dev` 同一份 debug 主程序与它旁边的薄封装 `kabegame-cli`（`src/bin/kabegame-cli.rs`，等同于 `kabegame --cli`，三个桌面平台都随安装包装在主程序旁边）再运行它，命令在当前所在的目录里跑，标准输出只有命令自己的结果。顺带删掉主 crate 里空的 `default` feature，`tauri dev` 与裸 cargo 不再因为 feature 集不同互相掀翻主 crate 的编译缓存。
 - 仓库里打包爬虫插件不再调用 `kabegame-cli`，由 `src-crawler-plugins/package-plugin.ts` 自己校验、写出 `.kgpg`：`deno task dev`、`deno task b`、`deno task build:web` 之前不用再先编 release 版 `kabegame-cli`。
+- 桌面三个平台的流水线不再单独编 `kabegame-cli`，artifact 与发布页也不再有 `kabegame-cli-*` 文件：它随 `tauri build` 编进安装包，所以「Verify packages」改查包里的封装——Linux 在解开的 deb 里去掉显示环境跑 `kabegame-cli --version`、rpm 查有 `/usr/bin/kabegame-cli`，macOS 从 `.app` 里跑 `--version`，Windows 查安装包清单。Windows 另把安装包静默装到临时目录，用装好的 `kabegame-cli.exe` 在 PowerShell 7、Windows PowerShell 5、cmd 里各跑一遍（等命令结束、直接跑主程序、管道、退出码、带空格 / `&` / `%` 的参数），再静默卸载看残留，脚本在 `.github/scripts/windows-cli-check.ps1` 与 `.cmd`。Release 的下载表格去掉命令行那一行；AUR 包检查并给 `/usr/bin/kabegame-cli` 加执行权限。
 - 前端去掉生成的 PathQL 客户端 `@kabegame/pathql-client`：真正用到的只有路径段转义的 `encodeSeg` / `decodeSeg`，改写成普通文件 `apps/kabegame/src/utils/pathqlSegment.ts`。`deno task pathql:generate` 与流水线里的那一步随之删除，新 checkout 不用再先编 `kabegame-cli` 生成代码；CLI 的 `pathql generate` 保留。
 - Android 流水线不再编宿主的 FFmpeg 与 `kabegame-cli`：内置插件包改从 `kabegame/crawler-plugins` 的 Release 下载，版本取 `src-crawler-plugins` 记录的提交对应的 tag，没发版就报错停下。也不再检出 `src-crawler-plugins` 子模块。
 - `build.yml` 按平台拆成 `build-macos.yml` / `build-linux.yml` / `build-windows.yml` / `build-android.yml`，彼此不依赖，`build.yml` 只负责挑平台。测试标签可以只跑一个平台：`v<版本>-ci-test-<平台>.<序号>`（如 `v4.7.2-ci-test-android.1`），不带平台还是全跑；写错的标签由新的 `select` job 报错。

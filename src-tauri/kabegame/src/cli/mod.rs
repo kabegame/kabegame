@@ -12,6 +12,9 @@
 
 mod args;
 mod backend;
+/// 只有 Windows 的发布版是图形程序，要自己接上终端。
+#[cfg(all(windows, not(debug_assertions)))]
+mod console;
 mod data;
 mod log_tail;
 mod pack;
@@ -30,6 +33,10 @@ use std::ffi::OsString;
 
 /// 命令行入口，返回进程退出码。
 pub fn main() -> i32 {
+    // 要早于任何输出。
+    #[cfg(all(windows, not(debug_assertions)))]
+    console::attach_parent();
+
     // core 的日志打到 stderr；命令行面向用户的输出仍走 stdout。不用 `logging_setup`：命令行不写日志文件。
     kabegame_core::logging::init(kabegame_core::logging::LoggingOptions {
         console: true,
@@ -39,8 +46,8 @@ pub fn main() -> i32 {
         tracing::debug!("没有代理环境变量，按桌面的代理设置走代理（{note}）");
     }
 
-    // 去掉程序名与 `--cli`，程序名那一项换成固定值（clap 会跳过它，帮助里的用法取 `bin_name`）。
-    let argv = std::iter::once(OsString::from("kabegame")).chain(std::env::args_os().skip(2));
+    // 去掉程序名与 `--cli`，程序名那一项换成固定值（clap 会跳过它，帮助里的用法取 `name`）。
+    let argv = std::iter::once(OsString::from("kabegame-cli")).chain(std::env::args_os().skip(2));
     let cli = Cli::parse_from(argv);
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()

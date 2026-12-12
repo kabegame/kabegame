@@ -53,5 +53,5 @@ sha256sums_x86_64=('SKIP')
 
 package() {
   bsdtar -xf "${srcdir}"/data.tar.* -C "${pkgdir}/"
-  chmod 755 "${pkgdir}/usr/bin/kabegame" "${pkgdir}/usr/lib/kabegame/kabegame-cef-helper"
+  chmod 755 "${pkgdir}/usr/bin/kabegame" "${pkgdir}/usr/bin/kabegame-cli" "${pkgdir}/usr/lib/kabegame/kabegame-cef-helper"
 }

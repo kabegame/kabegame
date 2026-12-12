@@ -1,6 +1,6 @@
 name: Build Linux
 
-# Linux 的构建，出 deb、rpm 与 kabegame-cli，挂成名为 kabegame-<tag>-<平台> 的 artifact。只由 build.yml 调用，
+# Linux 的构建，出 deb 与 rpm，挂成名为 kabegame-<tag>-<平台> 的 artifact。只由 build.yml 调用，
 # 入口、缓存规则与怎么单独跑一个平台都写在它的文件头。
 #
 # CEF 不在 CI 里编（几个小时、约 90 GB）：`build:chromium --prebuilt` 按 third/cef 打好补丁的源码算出 cef@<提交>，
@@ -166,18 +166,27 @@ jobs:
           deno task build:wpesl2wgsl
           deno task build:wpefont
 
-      - name: Build kabegame-cli
-        run: deno task b -c kabegame-cli --release
-
       # 出 deb 与 rpm（rpm 的打包器是纯 Rust 的，不需要 rpmbuild），以发布资产名复制到 .kabegame/release/
       - name: Build Kabegame
         run: deno task b -c kabegame --release
 
       # 22.04 上链接的不会超过 2.35；主要防预编译的 libcef.so 与缓存里的 FFmpeg 带进更新的符号（__isoc23_* 不带版本标签，
-      # 只看 GLIBC_ 会漏），以及 Plasma 插件没进包
+      # 只看 GLIBC_ 会漏），以及 Plasma 插件没进包。
+      #
+      # kabegame-cli 是主程序旁边的薄封装（exec 成 kabegame --cli），由 tauri.conf.json 的 deb / rpm files 装进 /usr/bin，
+      # 随 tauri build 一起编。以前它是单独的产物，坏了在构建时就暴露；现在藏在包里，所以在解开的 deb 里直接跑一次
+      # --version：主程序的 RUNPATH 是 $ORIGIN/../lib/kabegame，解开后的相对位置不变，不用装。去掉显示环境跑，
+      # 命令行不该碰 X11 / Wayland。rpm 只查有这个文件，列内容用 runner 自带的 rpm（runner-images 的
+      # Ubuntu2204-Readme 列着 rpm 4.17，不另装）
       - name: Verify packages
         run: |
           set -euo pipefail
+          # 版本取根 Cargo.toml 的 [workspace.package]，同 release.yml 的 gate
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::cannot read the [workspace.package] version from Cargo.toml"
+            exit 1
+          fi
           cd .kabegame/release
           deb=$(ls Linux-Kabegame-standard_*_amd64.deb)
           rpm=$(ls Linux-Kabegame-standard_*_x86_64.rpm)
@@ -185,7 +194,11 @@ jobs:
           root="$RUNNER_TEMP/deb-root"
           rm -rf "$root"
           dpkg-deb -x "$deb" "$root"
-          for f in usr/bin/kabegame usr/lib/kabegame/kabegame-cef-helper usr/lib/kabegame/libcef.so; do
+          for f in usr/bin/kabegame usr/bin/kabegame-cli usr/lib/kabegame/kabegame-cef-helper usr/lib/kabegame/libcef.so; do
+            if [ ! -f "$root/$f" ]; then
+              echo "::error::$f is missing from $deb"
+              exit 1
+            fi
             max=$(objdump -T "$root/$f" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)
             echo "$f: $max"
             if [ "$(printf '%s\n' "$max" GLIBC_2.35 | sort -V | tail -1)" != GLIBC_2.35 ]; then
@@ -199,6 +212,21 @@ jobs:
           done
           find "$root" -path '*org.kabegame.wallpaper/metadata.json' | grep . \
             || { echo "::error::Plasma wallpaper plugin is missing from $deb"; exit 1; }
+          if ! got=$(env -u DISPLAY -u WAYLAND_DISPLAY "$root/usr/bin/kabegame-cli" --version); then
+            echo "::error::usr/bin/kabegame-cli --version failed (unpacked from $deb)"
+            # 多半是主程序要的动态库 runner 上没有，列出找不到的
+            ldd "$root/usr/bin/kabegame" | grep 'not found' || true
+            exit 1
+          fi
+          echo "usr/bin/kabegame-cli --version: $got"
+          if [ "$got" != "kabegame-cli $version" ]; then
+            echo "::error::usr/bin/kabegame-cli --version printed '$got', expected 'kabegame-cli $version'"
+            exit 1
+          fi
+          rpm -qlp "$rpm" > "$RUNNER_TEMP/rpm-list.txt"
+          grep -qx /usr/bin/kabegame-cli "$RUNNER_TEMP/rpm-list.txt" \
+            || { echo "::error::/usr/bin/kabegame-cli is missing from $rpm"; exit 1; }
+          echo "$rpm: /usr/bin/kabegame-cli"
           ls -la
           df -h /
 
