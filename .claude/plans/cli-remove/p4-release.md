@@ -1,6 +1,6 @@
 # P4 — 流水线、发布页与 npm 包
 
-> 状态：点 1–4 已改完（2026-12-12），本地能检查的都检查过；真跑要推测试标签，等点 5 由你来做。结果见 `versions/latest/regression.md`「流水线检查命令行」。
+> 已完成（2026-12-12）：`v4.7.2-ci-test.2`（Linux、Android）、`v4.7.2-ci-test-windows.1`、`v4.7.2-ci-test-macos.1` 都通过。剩下点 5 的 npm 发布，以及要等正式发版才看得到的 Release 页与 AUR。结果见 `versions/latest/regression.md`「流水线检查命令行」。
 
 ### 总体设计思路
 
@@ -33,7 +33,7 @@ Windows 多做一步。开发机上没有 Windows，P3 的 Windows 部分（图�
 | 安装 | `<安装包> /S /D=<临时目录>`，等它结束 | 安装目录里有 `kabegame.exe` 与 `kabegame-cli.exe`，没有 `bin\` |
 | 子系统 | 读两个 exe 的 PE 头 | `kabegame.exe` 是图形程序（2），`kabegame-cli.exe` 是控制台程序（3）；不对说明 P3 的前提不成立 |
 | 等命令结束 | `kabegame-cli --version > out.txt` 之后立刻读文件 | 文件里就是 `kabegame-cli <版本>`，退出码 0。封装要是不等主程序，这时文件还是空的 |
-| 直接跑主程序 | `kabegame.exe --cli --version > out.txt`（不经封装） | 同上，说明主程序接终端时没把重定向盖掉 |
+| 直接跑主程序（只在 cmd 里） | `kabegame.exe --cli --version > out.txt`（不经封装） | 同上，说明主程序接终端时没把重定向盖掉。PowerShell 对图形程序拿不到输出（`v4.7.2-ci-test.2` 实测），那正是要用 `kabegame-cli` 的场合，不查 |
 | 管道 | `kabegame-cli --version \| findstr` / `Select-String` | 拿得到输出 |
 | 退出码 | 不带子命令；`plugin run <不存在的路径>.kgpg` | 分别是 2、1 |
 | 特殊字符 | `plugin run "<临时目录>\a b&c%d.kgpg"` | 报错信息里的路径与传进去的一字不差（cmd 里 `%` 在批处理文件中要写成 `%%`）；Windows PowerShell 5 自己会改掉参数里的双引号，不要在它里面带双引号 |

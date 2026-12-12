@@ -5,11 +5,14 @@
  * 用于统一管理项目版本号。
  *
  * 用法:
- *   1. 设置新版本并同步: deno task set-version 3.0.1
- *   2. 从 Cargo.toml 同步: deno task set-version --sync
+ *   1. 设置新版本并同步: deno task set-version 3.0.1（也可以写 v3.0.1，开头的 v 会去掉）
+ *   2. 从 Cargo.toml 同步: deno task set-version sync（不带参数也一样）
  *
  * 会同步 README.md / README.en-US.md / README.ja.md / README.ko.md 中 GitHub Release 直链里的版本号，
  * 以及 AUR 包（src-tauri/kabegame/packaging/linux/aur/kabegame-bin 的 PKGBUILD 与 .SRCINFO）的版本号。
+ *
+ * 跑完打印接下来的发版步骤（printNextSteps）：两个 npm 包子仓库推到 main 时由各自的流水线发布并打 tag，
+ * 主仓库 release.yml 的 gate 查三个子仓库的 tag。
  */
 
 import fs from "fs";
@@ -50,6 +53,10 @@ function updateCargoTomlVersion(newVersion: string): void {
   console.log(`✓ Updated Cargo.toml to ${newVersion}`);
 }
 
+// 只改 version。plugin-sdk 的 devDependencies 里 `@kabegame/types` 的范围不跟着改：两个包是主仓库的
+// workspace 成员，deno.lock 记着这个范围，改了就要把 deno.lock 与 plugin-sdk 的子模块指针放进同一个提交，
+// 否则 CI 的 `deno install --frozen` 失败。「plugin-sdk 对着同版本的 types 编」由 plugin-sdk 的发布流水线
+// 保证：它从 npm 装 `@kabegame/types@<版本>`，types 没发就在那一步失败。
 const VERSIONED_PACKAGE_JSON_PATHS = [
   "packages/kabegame-plugin-sdk/package.json",
   "packages/kabegame-types/package.json",
@@ -244,8 +251,30 @@ function validateVersion(version: string): boolean {
   return /^\d+\.\d+\.\d+/.test(version);
 }
 
+/**
+ * 打印版本号改完之后的发版步骤。顺序有讲究：
+ * - npm 包由子仓库自己发：推到 main 时它的 `.github/workflows/publish.yml` 发 npm，发成功才打 `v<版本>` tag；
+ * - plugin-sdk 构建时从 npm 装同版本的 `@kabegame/types`，所以 types 必须先发完；
+ * - 主仓库 release.yml 的 gate 要求三个子模块记录的提交上都有 tag（两个 npm 包正好是 `v<版本>`），
+ *   所以主仓库最后才更新指针。
+ */
+function printNextSteps(version: string): void {
+  const tag = `v${version}`;
+  console.log(`
+接下来（发 ${tag}）：
+  1. packages/kabegame-types：提交版本改动并推到它的 main。它的 Publish 流水线把 @kabegame/types@${version}
+     发到 npm，成功后打 ${tag} tag。
+  2. 等第 1 步发完（npm view @kabegame/types@${version} version 有输出），再提交并推送 packages/kabegame-plugin-sdk，
+     同样发布并打 tag。顺序反了，plugin-sdk 的流水线会在装依赖那一步失败，修好顺序后重跑即可。
+  3. src-crawler-plugins：照插件仓库自己的流程发版（推送时按它的 package.json 版本打 tag，流水线据此建 Release）。
+  4. 主仓库：把三个子模块指针更新到打了 tag 的那几个提交并提交（git add packages/kabegame-types
+     packages/kabegame-plugin-sdk src-crawler-plugins）。合进 main 时 release.yml 的 gate 会查这三个 tag。`);
+}
+
 // 主函数：设置版本
 function setVersion(newVersion: string): void {
+  // 文档与流水线的报错里写的是 `deno task set-version v<版本>`
+  newVersion = newVersion.replace(/^v/, "");
   console.log(`Setting version to ${newVersion}...`);
 
   if (!validateVersion(newVersion)) {
@@ -262,6 +291,7 @@ function setVersion(newVersion: string): void {
     updateAurPackageVersion(newVersion);
     updateReadmeKabegameReleaseLinks(previousVersion, newVersion);
     console.log(`\n🎉 Version successfully set to ${newVersion}!`);
+    printNextSteps(newVersion);
   } catch (error) {
     console.error("✗ Error:", (error as Error).message);
     process.exit(1);
@@ -285,6 +315,7 @@ function syncVersion(): void {
       updateReadmeKabegameReleaseLinks(readmeReleaseVer, version);
     }
     console.log(`\n🎉 Version successfully synced to ${version}!`);
+    printNextSteps(version);
   } catch (error) {
     console.error("✗ Error:", (error as Error).message);
     process.exit(1);

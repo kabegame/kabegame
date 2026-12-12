@@ -59,7 +59,7 @@ ffmpeg 仅保留了常用视频的解码以及mp4的编码。
 deno task build:ffmpeg
 ```
 
-### v8
+### v8（仅安卓）
 rusty_v8 官方没有继续支持安卓二进制，kabegame自己编译了aarch64版本的。只构建桌面端不需要这一步。
 
 **直接下载**：没升级 v8、没改 `third-patches/rusty_v8` 的话，用 [kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds/releases) 的预编译包（和 CEF 放在一起），Linux、macOS 宿主都能用：
@@ -78,7 +78,7 @@ deno task build:v8
 
 注意还需要安装NDK工具链。编好之后 `deno task build:v8 --pack` 把产物打成预编译包放到 `.kabegame/release/`，上传到 kabegame-cef-builds 的 Release，CI 的 Android job 才找得到。
 
-### cef
+### cef（仅桌面）
 
 cef 是最重的（official build + PGO，第一次要编好几个小时）。官方预编译版不带 H.264 / AAC，而且 Kabegame 要给 CEF 打补丁，所以要用 Kabegame 自己编的。
 
@@ -125,7 +125,7 @@ deno task build:wpesl2wgsl
 ```
 这会输出两个wasm文件到 [bin/wasm](./bin/wasm/)。
 
-### Plasma 壁纸插件（Linux）
+### Plasma 壁纸插件（仅Linux plasma桌面，不编也能运行，但不能设置壁纸）
 
 KDE Plasma 桌面的插件模式要一个 Plasma 6 壁纸插件（C++ QML 模块，源码在 [src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin](./src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/)）。开发时用系统的 Qt 就行：
 
@@ -159,9 +159,9 @@ deno task dev -c kabegame
 
 ## 六、dev harness（可选）
 
-[wpe-renderdoc](./.claude/mcps/wpe-renderdoc/) 下的 python mcp要启动需要安装 `RenderDoc` 以及相关的python依赖。
+[wpe-renderdoc](./.claude/mcps/wpe-renderdoc/) （仅windows）下的 python mcp要启动需要安装 `RenderDoc` 以及相关的python依赖。
 
-[kbp skills](./.claude/skills/kbp-tools/) 需要安装 Frida。
+[kbp skills](./.claude/skills/kbp-tools/) （仅windows）需要安装 Frida。
 
 ## 七、打包
 
@@ -214,3 +214,8 @@ deno task set-version v4.7.0
 ```
 
 这会替换几个文件里的字符串达到目的（`Cargo.toml`、前端的 `.env`、Tauri 配置模板、两个 SDK 包、README 里的下载链接、AUR 包的 `PKGBUILD` 与 `.SRCINFO`），目前没有试过alpha等实验标签。
+
+两个 npm 包 `@kabegame/types`、`@kabegame/plugin-sdk` 不在主仓库发：版本改好后先提交、推送 `packages/kabegame-types`，它的流水线发到 npm、
+打 `v<版本>` tag；发完再推 `packages/kabegame-plugin-sdk`（它从 npm 装同版本的 types）。插件仓库照它自己的流程发版。最后主仓库把三个子模块指针
+更新到打了 tag 的提交、合进 `main`：`release.yml` 的 gate 要求这三个提交上都有 tag，否则不构建。`set-version` 跑完会打印这几步，
+细节见 [packages/AGENTS.md](packages/AGENTS.md)。

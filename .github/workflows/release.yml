@@ -14,6 +14,12 @@ name: Release
 # 任何一步失败之后，推一个修复提交到 main 就会自动重跑，不需要人工收尾；归档提交自己推回 main
 # 触发的那一次，也会因为 tag 已存在而在 gate 处几秒结束。
 #
+# gate 还要求三个子仓库先发好，否则当场失败，不白跑一个小时的构建：主仓库记录的提交上要有 tag。
+# `@kabegame/types` 与 `@kabegame/plugin-sdk` 由各自仓库推到 main 时自动发到 npm（它们的
+# .github/workflows/publish.yml），发完才打 tag，且必须正好是 v<应用版本>——`kabegame-cli plugin new`
+# 生成的模板依赖这两个包的 ^<应用版本>；插件仓库 kabegame/crawler-plugins 的版本号自成一套，有 tag 就行
+# （安装包里的内置插件从它的 Release 来）。主仓库不查 npm 本身。
+#
 # 为什么 Release 既不是 draft 也不是 prerelease：应用内更新会跳过这两种（见
 # cocs/updater/AUTO_UPDATE_FLOW.md），发成那样等于不发。asset 名必须含模式 token `-standard_`
 # 与平台 token（win `…x64-setup.exe` / mac `…aarch64.dmg` / linux `…amd64.deb`），
@@ -86,6 +92,59 @@ jobs:
           test -s versions/latest/regression.md
           if [ -d "versions/$tag" ]; then
             echo "::error::versions/$tag already exists but the tag does not - inconsistent state"
+            exit 1
+          fi
+
+          # 三个子仓库要先发好（见文件头）：主仓库记录的那个提交上要有 tag。tag 在就说明发出去了——
+          # 两个 npm 包的流水线发到 npm、确认看得到之后才打 tag；插件仓库推送时按它的 package.json 打 tag，
+          # 它自己的流水线据此建 Release。只读 gitlink 与 ls-remote，不拉子模块、不查 npm，几秒结束。
+          # 三项查完再统一失败，一次看全。附注 tag 在 ls-remote 里占两行，带 ^{} 的那行才是它指向的提交
+          # （同 build-android.yml）；带模式参数时 git 不列 ^{} 那行，所以取全量再过滤。
+          failed=0
+          for path in packages/kabegame-types packages/kabegame-plugin-sdk src-crawler-plugins; do
+            url=$(git config -f .gitmodules "submodule.$path.url")
+            url=${url/#git@github.com:/https://github.com/}
+            repo=${url#https://github.com/}
+            repo=${repo%.git}
+            commit=$(git ls-tree HEAD -- "$path" | awk '$2 == "commit" { print $3 }')
+            if [ -z "$commit" ]; then
+              echo "::error::$path is not a submodule at $GITHUB_SHA"
+              failed=1
+              continue
+            fi
+            if ! refs=$(git ls-remote --tags "$url"); then
+              echo "::error::cannot list the tags of $repo ($url)"
+              failed=1
+              continue
+            fi
+            if [ "$path" = src-crawler-plugins ]; then
+              # 插件仓库的版本号自成一套（如 4.7.1.1），记录的提交上有 tag 就行
+              found=$(printf '%s\n' "$refs" | awk -v commit="$commit" \
+                '$1 == commit && !found++ { sub(/^refs\/tags\//, "", $2); sub(/\^.*/, "", $2); print $2 }')
+              if [ -z "$found" ]; then
+                echo "::error::$path records $commit, which no tag of $repo points to: release the plugin repo first (pushing its version commit tags it), then point the submodule at the tagged commit"
+                failed=1
+              else
+                echo "  ok: $path $commit = $repo $found"
+              fi
+              continue
+            fi
+            # npm 包必须正好是 v<应用版本>：子模块指针停在旧版本时，kabegame-cli plugin new 生成的模板要的
+            # ^<应用版本> 在 npm 上可能根本没有
+            at=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$tag" '
+              $2 == ref "^{}" { peeled = $1 } $2 == ref { direct = $1 }
+              END { print (peeled != "" ? peeled : direct) }')
+            if [ -z "$at" ]; then
+              echo "::error::$path records $commit, but $repo has no tag $tag: push its version commit to its main (its Publish workflow publishes it to npm, then tags it $tag; publish kabegame-types before kabegame-plugin-sdk), then point the submodule at that commit"
+              failed=1
+            elif [ "$at" != "$commit" ]; then
+              echo "::error::$path records $commit, but $tag of $repo points to $at: point the submodule at the tagged commit (git -C $path fetch --tags && git -C $path checkout $tag, then commit the submodule)"
+              failed=1
+            else
+              echo "  ok: $path $commit = $repo $tag"
+            fi
+          done
+          if [ "$failed" != 0 ]; then
             exit 1
           fi
 

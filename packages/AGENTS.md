@@ -10,6 +10,20 @@
 - `kabegame-plugin-sdk/`、`kabegame-types/`、`photoswipe-vue/` 是独立 git submodule。修改应在各自
   子仓库中完成并提交，主仓库只更新对应 gitlink；不要用主仓库的批量格式化改写这些目录。
 
+## 两个 npm 包的发布
+
+`kabegame-types/`（`@kabegame/types`）与 `kabegame-plugin-sdk/`（`@kabegame/plugin-sdk`）发到 npm，版本与应用相同，
+由 `deno task set-version` 一起改（它跑完会打印发版步骤）。`kabegame-cli plugin new` 生成的模板依赖这两个包的 `^<应用版本>`。
+
+- **不手动 `npm publish`**：各自仓库推到 `main` 时，`.github/workflows/publish.yml` 判断 npm 上有没有这个版本，没有就预检
+  （构建 / 类型检查、`npm pack` 出的包里文件齐不齐）、用 npm trusted publishing（OIDC，仓库里没有 npm token）发布，
+  npm 上看得到之后才打 `v<版本>` tag；已经有了就什么都不做。失败了推修复提交或重跑即可，发出去的版本只能升版本改。
+- **先 types 后 plugin-sdk**：plugin-sdk 的流水线从 npm 装同版本的 `@kabegame/types`，types 没发完它会在装依赖那一步失败。
+  plugin-sdk 的 `devDependencies` 里 types 的范围不跟着版本改：两个包是主仓库的 workspace 成员，`deno.lock` 记着这个范围。
+- **主仓库查 tag**：`.github/workflows/release.yml` 的 gate 要求这两个子模块记录的提交正好带 `v<应用版本>` tag，
+  插件仓库 `src-crawler-plugins` 记录的提交带任意 tag；不满足就不构建。所以发版时主仓库最后才更新子模块指针。
+- `package.json` 的 `repository.url` 必须与 GitHub 仓库完全一致（区分大小写），npm 的 trusted publishing 按它核对。
+
 ## 组件库不在 packages 里
 
 前端组件库是 app 内的 `apps/kabegame/src/components/ui/`（reka-ui + UnoCSS），不是 workspace 包。原来的 vendored
