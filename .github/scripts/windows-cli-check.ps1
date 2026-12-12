@@ -21,8 +21,9 @@ What check covers:
     so here the file is always complete and the exit code is what matters: if the wrapper did not wait for the app,
     it could not return the app's exit code. cmd hands the file handle straight to the child, so over there the file
     content is meaningful too.
-  - Running the app directly: kabegame.exe --cli --version redirected to a file, same as above. Shows that attaching to
-    the terminal does not overwrite the redirection.
+  - Running the app directly (kabegame.exe --cli) is checked only in cmd. PowerShell does not handle a GUI program the
+    way it handles a console program: kabegame.exe --cli --version > file left the file empty on the runner in both 5.1
+    and 7.6 (v4.7.2-ci-test.2), while cmd got the version. That is exactly what kabegame-cli is for.
   - Pipe: kabegame-cli --version | Select-String sees the output.
   - Exit codes: 2 without a subcommand, 1 for plugin run on a .kgpg that does not exist.
   - Special characters: plugin run "<work dir>\a b&c%d.kgpg" must report exactly that path. No double quotes in the
@@ -160,7 +161,12 @@ function Read-Text([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path)) {
         return ''
     }
-    return ([string] (Get-Content -LiteralPath $Path -Raw)).Trim()
+    # Get-Content -Raw returns $null for an empty file
+    $text = Get-Content -LiteralPath $Path -Raw
+    if ($null -eq $text) {
+        return ''
+    }
+    return ([string] $text).Trim()
 }
 
 # The error reads "<message>: <path>". The message is Chinese and its encoding differs between terminals, so compare
@@ -259,7 +265,6 @@ function Invoke-Check {
     }
 
     $cli = Join-Path $InstallDir 'kabegame-cli.exe'
-    $app = Join-Path $InstallDir 'kabegame.exe'
     $expected = "kabegame-cli $Version"
     if (Test-Path -LiteralPath $WorkDir) {
         Remove-Item -LiteralPath $WorkDir -Recurse -Force
@@ -272,13 +277,6 @@ function Invoke-Check {
     Assert-Equal "${Shell}: kabegame-cli --version > file, exit code" "$code" '0'
     Assert-Equal "${Shell}: kabegame-cli --version > file, file content" (Read-Text $out) $expected
     Pass 'kabegame-cli --version > file'
-
-    # The app directly, without the wrapper
-    $out = Join-Path $WorkDir 'app-version.txt'
-    $code = Invoke-ToFile $app @('--cli', '--version') $out
-    Assert-Equal "${Shell}: kabegame.exe --cli --version > file, exit code" "$code" '0'
-    Assert-Equal "${Shell}: kabegame.exe --cli --version > file, file content" (Read-Text $out) $expected
-    Pass 'kabegame.exe --cli --version > file'
 
     # Pipe
     $hits = Invoke-Piped $cli @('--version') $expected

@@ -140,8 +140,8 @@ jobs:
 
       # kabegame-cli 是主程序旁边的薄封装（exec 成 kabegame --cli），由 tauri.conf.json 的 macOS.files 放进
       # Kabegame.app/Contents/MacOS，随 tauri build 一起编。以前它是单独的产物，坏了在构建时就暴露；现在藏在 .app 里，
-      # 所以从打进 dmg 的那个 .app 里直接跑一次 --version。产物目录的规则同构建脚本（scripts/paths.ts 的 TARGET_DIR）：
-      # 默认 target/，设了 CARGO_TARGET_DIR 时以它为准、相对值按仓库根算
+      # 所以挂上发出去的那个 dmg，从里面的 .app 跑一次 --version。不能去 target/…/bundle/macos 里找：只打 dmg 时
+      # tauri 打完就把中间的 Kabegame.app 删了（v4.7.2-ci-test.2 在这里失败过）
       - name: Verify kabegame-cli
         run: |
           set -euo pipefail
@@ -151,16 +151,15 @@ jobs:
             echo "::error::cannot read the [workspace.package] version from Cargo.toml"
             exit 1
           fi
-          target=${CARGO_TARGET_DIR:-target}
-          case "$target" in
-            /*) ;;
-            *) target="$GITHUB_WORKSPACE/$target" ;;
-          esac
-          app="$target/release/bundle/macos/Kabegame.app"
-          cli="$app/Contents/MacOS/kabegame-cli"
-          ls -la "$app/Contents/MacOS" || true
+          dmg=$(ls .kabegame/release/MacOS-Kabegame-standard_*_aarch64.dmg)
+          mnt="$RUNNER_TEMP/kabegame-dmg"
+          mkdir -p "$mnt"
+          hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$dmg" > /dev/null
+          trap 'hdiutil detach "$mnt" -quiet || hdiutil detach "$mnt" -force -quiet || true' EXIT
+          cli="$mnt/Kabegame.app/Contents/MacOS/kabegame-cli"
+          ls -la "$mnt/Kabegame.app/Contents/MacOS" || true
           if [ ! -x "$cli" ]; then
-            echo "::error::$cli is missing or not executable"
+            echo "::error::Kabegame.app/Contents/MacOS/kabegame-cli is missing or not executable in $dmg"
             exit 1
           fi
           if ! got=$("$cli" --version); then
