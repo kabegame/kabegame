@@ -753,20 +753,51 @@ mod imp {
                 direction,
             )))
         }
+        /// 任务栏角标数字（见 [`crate::taskbar`]）：Linux 是启动器图标、macOS 是 Dock 图标，都是应用级；
+        /// `None` 或 0 去掉。Windows 不支持（同 tao：Windows 上对应的是 overlay icon）。
         fn set_badge_count(
             &self,
-            _count: Option<i64>,
-            _desktop_filename: Option<String>,
+            count: Option<i64>,
+            desktop_filename: Option<String>,
         ) -> Result<()> {
+            let count = count.filter(|n| *n != 0);
+            // Linux：在调用线程直接发信号，不经主线程。
+            #[cfg(target_os = "linux")]
+            crate::taskbar::launcher_entry::set_count(desktop_filename, count);
+            #[cfg(not(target_os = "linux"))]
+            let _ = desktop_filename;
+            if cfg!(target_os = "macos") {
+                return self.send_set(runtime::WindowSet::Taskbar(
+                    crate::taskbar::TaskbarUpdate::BadgeLabel(count.map(|n| n.to_string())),
+                ));
+            }
             Ok(())
         }
-        fn set_badge_label(&self, _label: Option<String>) -> Result<()> {
+        /// Dock 图标的角标文字，只有 macOS 有。
+        fn set_badge_label(&self, label: Option<String>) -> Result<()> {
+            if cfg!(target_os = "macos") {
+                return self.send_set(runtime::WindowSet::Taskbar(
+                    crate::taskbar::TaskbarUpdate::BadgeLabel(label),
+                ));
+            }
             Ok(())
         }
         fn set_overlay_icon(&self, _icon: Option<Icon>) -> Result<()> {
             Ok(())
         }
-        fn set_progress_bar(&self, _progress_state: ProgressBarState) -> Result<()> {
+        /// 任务栏进度（见 [`crate::taskbar`]）：Windows 是这个窗口的任务栏按钮，Linux / macOS 是应用级的
+        /// 启动器 / Dock 图标。
+        fn set_progress_bar(&self, progress_state: ProgressBarState) -> Result<()> {
+            let progress = crate::taskbar::Progress::from(&progress_state);
+            // Linux：在调用线程直接发信号，不经主线程。
+            #[cfg(target_os = "linux")]
+            crate::taskbar::launcher_entry::set_progress(progress_state.desktop_filename, progress);
+            // Windows 要这个窗口的 HWND、macOS 要事件循环目标，都在主线程设。
+            if cfg!(any(target_os = "windows", target_os = "macos")) {
+                return self.send_set(runtime::WindowSet::Taskbar(
+                    crate::taskbar::TaskbarUpdate::Progress(progress),
+                ));
+            }
             Ok(())
         }
         fn set_title_bar_style(&self, _style: tauri_utils::TitleBarStyle) -> Result<()> {

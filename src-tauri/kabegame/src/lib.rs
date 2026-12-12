@@ -35,6 +35,8 @@ mod mcp_capabilities;
 #[cfg(not(target_os = "android"))]
 mod mcp_server;
 pub mod startup;
+#[cfg(all(not(feature = "web"), not(target_os = "android")))]
+mod taskbar_progress;
 #[cfg(all(not(feature = "web"), not(mobile)))]
 mod tray;
 #[cfg(all(not(feature = "web"), not(target_os = "android")))]
@@ -325,6 +327,9 @@ fn init_post(
     // 初始化壁纸控制器
     #[cfg(not(feature = "web"))]
     init_wallpaper_controller(app_handle);
+    // 任务栏进度要在调度器跑任务之前订阅任务事件
+    #[cfg(all(not(feature = "web"), not(target_os = "android")))]
+    taskbar_progress::start(app_handle.clone());
     // 启动 TaskScheduler（启动 DownloadQueue 的 worker）
     start_task_scheduler();
     // 初始化download worker

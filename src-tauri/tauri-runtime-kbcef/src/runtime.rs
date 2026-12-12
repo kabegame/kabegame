@@ -939,6 +939,9 @@ mod imp {
         StartDragging,
         StartResizeDragging(tao::window::ResizeDirection),
         Theme(Option<Theme>),
+        /// 任务栏进度 / 角标（Windows 这个窗口的任务栏按钮、macOS 的 Dock 图标）。要事件循环目标，
+        /// 在 `handle_window_message` 里处理，见 [`apply_taskbar`]。
+        Taskbar(crate::taskbar::TaskbarUpdate),
     }
 
     /// webview 层消息。
@@ -3421,6 +3424,9 @@ mod imp {
                         apply_window_set(&mut state.kind, WindowSet::Fullscreen(true));
                     }
                 }
+                WindowMessage::Set(WindowSet::Taskbar(update)) => {
+                    apply_taskbar(&state.kind, target, update);
+                }
                 WindowMessage::Set(set) => apply_window_set(&mut state.kind, set),
                 WindowMessage::Center => {
                     if let CefWindowKind::Windowed(window) = &state.kind {
@@ -4080,6 +4086,11 @@ mod imp {
             WM_NCDESTROY => {
                 KillTimer(hwnd, MODAL_PUMP_ID);
                 RemoveWindowSubclass(hwnd, Some(modal_pump_subclass_proc), MODAL_PUMP_ID);
+                crate::taskbar::win::forget(hwnd as isize);
+            }
+            // 任务栏按钮重建了（窗口隐藏后再显示、Explorer 重启）：把这个窗口的任务栏进度补设上去。
+            _ if msg == crate::taskbar::win::taskbar_button_created_message() => {
+                crate::taskbar::win::reapply(hwnd as isize);
             }
             _ => {}
         }
@@ -4419,7 +4430,31 @@ mod imp {
             WindowSet::StartDragging => {}
             WindowSet::StartResizeDragging(_) => {}
             WindowSet::Theme(_) => {}
+            // 在 `handle_window_message` 里处理（要事件循环目标），不会走到这里。
+            WindowSet::Taskbar(_) => {}
         }
+    }
+
+    /// 任务栏进度与角标（见 [`crate::taskbar`]）。Windows 按这个窗口的 HWND 设进度，离屏窗口没有任务栏按钮；
+    /// macOS 设 Dock 图标，应用级、与窗口无关。Linux 在 dispatcher 里直接发信号，不会走到这里。
+    #[allow(unused_variables)]
+    fn apply_taskbar<T: UserEvent>(
+        kind: &CefWindowKind,
+        target: &tao::event_loop::EventLoopWindowTarget<Message<T>>,
+        update: crate::taskbar::TaskbarUpdate,
+    ) {
+        #[cfg(target_os = "windows")]
+        if let (CefWindowKind::Windowed(window), crate::taskbar::TaskbarUpdate::Progress(progress)) =
+            (kind, update)
+        {
+            // 先取出 HWND、放掉 `shared` 锁再调 COM：STA 上的跨进程调用等待期间会派发窗口消息，
+            // 回调里再锁 `shared` 就是同线程二次加锁。
+            if let Some(hwnd) = window.with_cef_window(|w| w.window_handle().0 as isize) {
+                crate::taskbar::win::set_progress(hwnd, progress);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        crate::taskbar::apply_dock(target, update);
     }
 }
 

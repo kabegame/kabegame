@@ -50,6 +50,7 @@ mod offscreen;
 mod page_zoom;
 mod runtime;
 mod subprocess;
+mod taskbar;
 mod titlebar;
 mod webview;
 mod window;
