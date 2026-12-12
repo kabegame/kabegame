@@ -4698,7 +4698,7 @@ dependencies = [
 
 [[package]]
 name = "kabegame"
-version = "4.7.1"
+version = "4.7.2"
 dependencies = [
  "arboard",
  "async-trait",
@@ -4780,7 +4780,7 @@ dependencies = [
 
 [[package]]
 name = "kabegame-core"
-version = "4.7.1"
+version = "4.7.2"
 dependencies = [
  "aes 0.8.3",
  "arc-swap",
@@ -6157,7 +6157,7 @@ checksum = "df94ce210e5bc13cb6651479fa48d14f601d9858cfe0467f43ae157023b938d3"
 
 [[package]]
 name = "pathql-rs"
-version = "4.7.1"
+version = "4.7.2"
 dependencies = [
  "arc-swap",
  "indexmap 2.13.0",
@@ -11858,7 +11858,7 @@ dependencies = [
 
 [[package]]
 name = "wpesl2wgsl"
-version = "4.7.1"
+version = "4.7.2"
 dependencies = [
  "naga",
  "serde",
