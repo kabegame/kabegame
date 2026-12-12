@@ -60,7 +60,20 @@ class SurfActivity : TauriActivity() {
   var ipcAvailable: Boolean = false
     private set
 
+  /** 进程回收后从最近任务恢复出来、Rust 侧没有对应窗口的实例：不接线，交给主界面后结束。 */
+  private var orphan = false
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    val restoredHost = savedInstanceState?.getString(SurfOrphan.STATE_HOST)
+    // 新进程的第一个 Activity 是畅游页：Rust 还没起来，必须在 super.onCreate 之前换进程，
+    // 否则 Tauri 的 main 窗口与全部安卓插件都会绑到本实例上。不返回。
+    if (!SurfOrphan.mainCreated) SurfOrphan.restartProcess(this, restoredHost)
+    if (SurfOrphan.isForeign(intent)) {
+      orphan = true
+      super.onCreate(savedInstanceState)
+      SurfOrphan.reopenInProcess(this, restoredHost)
+      return
+    }
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     // TauriActivity 的 handleBackNavigation = false（wry 不注册返回回调），畅游自己处理：
@@ -83,7 +96,7 @@ class SurfActivity : TauriActivity() {
   // wry 会在 onWebViewCreate 之后再次 setContentView；只有在这里换布局才不会被覆盖。
   override fun setContentView(view: View?) {
     val webview = view as? RustWebView
-    if (webview == null) {
+    if (webview == null || orphan) {
       super.setContentView(view)
       return
     }
@@ -405,6 +418,12 @@ class SurfActivity : TauriActivity() {
       put("type", type)
       extra()
     })
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    // 进程被回收后从最近任务恢复时，SurfOrphan 据此重开这个站点。
+    binding?.host?.let { outState.putString(SurfOrphan.STATE_HOST, it) }
   }
 
   override fun onDestroy() {

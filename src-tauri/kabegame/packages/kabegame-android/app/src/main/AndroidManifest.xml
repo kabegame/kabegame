@@ -70,6 +70,20 @@
             android:windowSoftInputMode="adjustResize" />
 
         <!--
+            进程回收后从最近任务点开畅游页时的跳板（见 SurfOrphan）：独立进程 :restore、无界面、不进最近任务。
+            孤儿 SurfActivity 拉起它后自杀，它确认主进程已退出再拉起 MainActivity，新进程的第一个 Activity
+            就是主界面。普通 Activity，不加载 Rust 库。
+        -->
+        <activity
+            android:name=".SurfRestoreActivity"
+            android:exported="false"
+            android:process=":restore"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!--
             WebView 爬虫宿主：只当 wry 的宿主，页面由 CrawlerHost 停靠到主界面下，Activity 自己
             在第一帧之前退到后台。每个实例单独成栈（documentLaunchMode="always"）。
             不能 excludeFromRecents：离开前台即被 RecentTasks 回收（原型实测 182 ms）；

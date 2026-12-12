@@ -141,6 +141,40 @@ Rust → Kotlin 侧：`attach`（含工具栏文案、`desktopUserAgent`、`desk
   且没有回调。因此请求发出后统一弹系统 Toast 提示去设置里开启（Android 12+ Toast 最多两行，文案要短）；`supported=false` / `requested=false`
   才作为错误返回（前端 `ElMessage`、工具栏入口走页内 toast）。
 
+## 进程回收后的畅游页（孤儿）
+
+畅游开着时应用退到后台、进程被系统回收，最近任务里的卡片还在。点卡片时系统新起进程，只恢复任务栈顶的
+`SurfActivity`（它的 ActivityRecord 与 saved state 还在），这个实例不是 Rust 建的窗口，称为孤儿。
+
+不处理时（2026-12-12 在 ColorOS 上实测）：孤儿是新进程的第一个 Activity，Rust 在它的 `onCreate` 里起来，
+`tauri.conf` 的 `main` 窗口按 tao 的 `next_available_activity()` 绑到它身上，畅游工具栏里装的是主界面；
+再点工具栏的 ×，`main` 窗口随之销毁，Tauri 没有窗口了、退出进程，整个任务消失。全部安卓插件同样在 Rust 起来时
+注册，wry `dispatch` 取 `first_activity_id()`，插件构造时拿到的 Activity 也是孤儿（`PickerPlugin` 的
+`launcherHost`、`TaskNotificationPlugin` 的权限 host 因此为 null）。所以只晚建窗口不够，Rust 根本不能在孤儿上起来。
+
+处理在 `SurfOrphan` 与跳板 `SurfRestoreActivity`（照 ProcessPhoenix）：
+
+- **认孤儿**：主界面覆写 `startActivity(intent, options)`，给拉起 `SurfActivity` 的 intent 写上本进程的令牌
+  （每个进程一个随机值，tao 的 `WryActivity.startActivity(cls)` 最后落到这里）；`MainActivity.onCreate` 最先给
+  `SurfOrphan.mainCreated` 置位。配置变化重建时 intent 不变、令牌对得上；系统恢复重放的是旧进程的 intent。
+- **孤儿是进程入口**（`mainCreated` 为假，合法的畅游一定在主界面之后）：`SurfActivity.onCreate` 在
+  `super.onCreate` **之前**拉起独立进程 `:restore` 里的无界面跳板（普通 `Activity`，不加载 Rust 库），
+  `finishAndRemoveTask()`，再杀掉本进程。没有自定义 `Application`，这时 Rust 还没起来。跳板确认主进程已退出
+  （按 pid 补杀、最多等 1 s），拉起 `MainActivity` 后结束并退出 `:restore`；新进程的第一个 Activity 是主界面，
+  `main` 窗口与插件都绑在它身上。跳板放在独立进程，是因为同一进程里 `startActivity` 之后立刻自杀，要拉起的
+  Activity 可能被排进正在死的进程里丢掉。
+- **孤儿出现在 Rust 已经在跑的进程里**（令牌对不上但 `mainCreated` 为真）：不能杀进程。照常 `super.onCreate`，
+  拉起主界面后 `finishAndRemoveTask()`；这个实例不接线（`setContentView` 原样交给父类）、没有 binding，`onDestroy`
+  什么也不清。同栈模型下碰不到，单独成栈的畅游任务被留在最近任务里时才会出现。
+- **重开站点**：`SurfActivity.onSaveInstanceState` 存下 binding 的 host，孤儿取出后让主界面带
+  `ACTION_OPEN_SURF` + host 启动，走快捷方式同一条路径重新打开这个站点（从记录的 `rootUrl` 开始，原来停留的
+  页面不保留）。没存下 host（重启后系统重放卡片）只回主界面。
+- `finishAndRemoveTask()` 只在调用者是任务根时才移除整个任务。同栈模型下孤儿压在主界面上、不是根，只结束它
+  自己；主界面那条记录（同样没有进程）留下，跳板拉起 `singleTask` 的主界面时系统带着它的 saved state 重建，
+  `OPEN_SURF` 经 `onNewIntent` 送到（`onCreate` 有 saved state 时不处理 intent）。单独成栈后孤儿是根，任务连卡片一起移除。
+- 2026-12-12 ColorOS 实测：从点卡片到重新打开畅游约 0.8 s（孤儿进程起来到退出约 0.2 s，`:restore` 拉起主界面时
+  ATMS 记 `BAL_ALLOW_VISIBLE_WINDOW`，没被拦），`:restore` 进程随即退出。
+
 ## 下载：脚本下载与页面下载
 
 桌面的畅游下载交给 CEF 原生下载，浏览器自己带 Cookie；安卓没有这条路。两类下载收敛到
@@ -353,6 +387,8 @@ WebView。
 - `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfUaMode.kt`（桌面 / 移动 UA、Client Hints、视口）
 - `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfTheme.kt`（工具栏与弹窗共用配色）
 - `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfPlugin.kt`
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfOrphan.kt`（进程回收后的孤儿：令牌、换进程、交给主界面）
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfRestoreActivity.kt`（`:restore` 进程里的跳板）
 - `src-tauri/kabegame-core/src/plugin/v8/ops.rs`（`android_desktop_user_agent`、`requireCookie` 的 UA 替换）
 - `src-tauri/kabegame-core/src/storage/migrations/v042_surf_record_desktop_mode.rs`
 - `apps/kabegame/src/surf-navbar.ts`（仅桌面）

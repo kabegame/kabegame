@@ -234,10 +234,17 @@ pub fn next_available_activity() -> Option<(ActivityId, AndroidContext)> {
 
 ## 点 0 — 真机先验（不改代码，先确认四件事）
 
-1. **现状下进程被回收后点卡片**：打开畅游 → Home → `adb shell am kill app.kabegame.dev`（只杀后台进程）
-   → 在最近任务里点 Kabegame 卡片。系统恢复的是栈顶的 `SurfActivity`。按锚点 i 推断，Tauri 的
-   `main` 窗口会绑到这个 `SurfActivity` 上。记下实际表现（白屏、主界面被装进畅游工具栏、崩溃），
-   点 5 的做法据此决定。**这个问题在现在的同栈模型下就存在**，不是本方案引入的。
+1. **现状下进程被回收后点卡片**（2026-12-12 已实测，ColorOS，dev 包）：
+   - 打开畅游（`example.com`）后，`dumpsys activity activities` 显示任务 #1045 里是 `MainActivity`（#0）+
+     `SurfActivity`（#1），同一个任务。
+   - Home 之后 `am kill` 没杀掉（进程还不是 cached，`curProcState=15`），改用
+     `adb shell run-as app.kabegame.dev kill -9 <pid>`。进程死后任务里两条 ActivityRecord 都还在，最近任务的
+     卡片缩略图是畅游页面。
+   - 点这张卡片：系统新起进程、只恢复栈顶的 `SurfActivity`，**Tauri 的 `main` 窗口被绑到它身上**，畅游工具栏
+     里显示的是 Kabegame 主界面（地址栏 `tauri.localhost/gallery`）。锚点 i 的推断成立。
+   - 再点工具栏的 ×：`SurfActivity` 结束，`main` 窗口随之销毁，Tauri 没有窗口了、退出进程，整个任务消失
+     （logcat `onTaskVanished`），回到桌面。
+   - **这是现有的 bug**，同栈模型下就有，与本方案无关；点 5 据此改了候选。
 2. 临时给 `SurfActivity` 加 `documentLaunchMode="always"`，确认最近任务里出现单独的卡片。启动器
    可能把同一个应用的卡片合并显示，要分别在 Pixel 类原生系统和一台国产 ROM 上看。
 3. 划掉这张卡片，logcat 确认 `onDestroy` 在 `isFinishing` 下执行、`closed` 到达 Rust（日志）。
@@ -463,16 +470,56 @@ object SurfTasks {
   }
 }
 ```
-- **待定（看点 0 第 1 项的结果）**：用户**直接点**残留的畅游卡片时，`SurfActivity` 会成为新进程的
-  第一个 Activity，按锚点 i 推断 `main` 窗口会绑到它身上。两个候选：
-  - **A**（只改 Kotlin）：`SurfActivity.onCreate` 判断出自己是进程入口（`SurfTasks` 还没被主界面标记过）时，
-    在 `super.onCreate` 之前 `startActivity(MainActivity)`，带 `OPEN_SURF` 与 host，重新打开这个站点
-    （host 由 `onSaveInstanceState` 存下），之后 `finishAndRemoveTask()`；`setContentView` 收到的
-    如果是 `main` webview，就不做畅游的接线。能不能成，取决于 `main` 窗口是在它销毁之前还是之后
-    绑定，以及 Tauri 在 `main` 窗口销毁之后怎么处理，必须实测。
-  - **B**（根治）：让不带 `activity_name` 的窗口只绑定 `MainActivity`。tao 来自 crates.io，要新开
-    `third/tao` 子模块与 `third-patches/tao` 补丁序列，改 `next_available_activity`。
-  - 倾向先试 A，不行再做 B。这个问题同栈模型下就有，不阻塞点 1–4、6 先落地。
+- **待定**：用户**直接点**残留的畅游卡片时，`SurfActivity` 成为新进程的第一个 Activity，`main` 窗口
+  绑到它身上（点 0 第 1 项已实测）。根子是 `main` 窗口来自 `tauri.conf`、在 Rust 起来后立刻创建，此时进程里
+  只有这个 `SurfActivity`。候选：
+  - ~~**A**（只改 Kotlin）：孤儿 `SurfActivity` 拉起 `MainActivity` 后结束自己~~。实测排除：`main` 窗口
+    在 Rust 起来时就绑到了孤儿身上，孤儿一结束 `main` 窗口就销毁，Tauri 没有窗口、直接退出进程，
+    `MainActivity` 不会再拿到窗口。
+  - ~~**C**（改 Rust + Kotlin）：安卓上 `main` 窗口不再来自 `tauri.conf`，等 `MainActivity.onCreate` 通知
+    Rust 后再建~~。查代码后排除，只解决了窗口，解决不了插件：
+    - **插件会绑到孤儿身上**。Tauri 在 setup 里注册安卓插件（`register_android_plugin` →
+      `run_on_android_context` → wry `dispatch`），用的是 `first_activity_id()`，即当时登记过的 Activity 里 id
+      最小的那个，构造插件时把它传给 `Plugin(activity)`。孤儿当入口时进程里只有它，于是**全部安卓插件都拿着
+      孤儿 `SurfActivity`**：`PickerPlugin` 的 `launcherHost = activity as? PickerLauncherHost` 与
+      `TaskNotificationPlugin` 的权限 host 在构造时就定死为 null，整个进程里选文件、通知权限都不能用；其余插件
+      拿着一个已经销毁的 Activity。窗口晚建改变不了插件注册的时机。
+    - 进程里一个登记的 Activity 都没有时 `dispatch` 直接 `expect("no available activity")` panic。
+    - 模板里「安卓必须有 windows 配置，否则白屏」来自 `init` 提交，查不到原因。
+    - 已查清、不是问题的：tauri-runtime-wry 收到 `Destroyed` 时只在窗口表里真有这个窗口才算「最后一个窗口
+      没了」，没窗口的孤儿销毁不会误触发退出（`tauri-runtime-wry/src/lib.rs` 的 `TaoWindowEvent::Destroyed`）。
+  - **D**（只改 Kotlin + manifest，**已选定，2026-12-12 已实现，ColorOS 真机验证通过**）：孤儿**不让 Rust 起来**，直接换一个
+    干净的进程。照 ProcessPhoenix 的做法。实现见 `SurfOrphan.kt`、`SurfRestoreActivity.kt`，文档见
+    `cocs/surf/ANDROID_SURF.md`「进程回收后的畅游页（孤儿）」，回归项 OR0–OR8。比下面的设想多了一条：主界面在
+    `startActivity` 里给拉起 `SurfActivity` 的 intent 写进程令牌，令牌对不上但进程里已有主界面时（单独成栈后
+    残留卡片在应用活着时被点开）不杀进程、直接交给主界面。设想原文：
+    - `SurfActivity.onCreate` 在 `super.onCreate` **之前**判断自己是不是进程入口（进程级标记：本进程还没建过
+      `MainActivity`；合法的 `SurfActivity` 一定由主界面拉起，配置变化重建时标记也已经在）。没有自定义
+      `Application`，`super.onCreate`（`WryActivity.onCreate` 里的 `Rust.onCreate`）之前 Rust 还没起来。
+    - 是孤儿：拉起跑在独立进程（`android:process=":restore"`）里的无界面跳板 `SurfRestoreActivity`，交给它
+      主进程 pid 与要重开的 host（`onSaveInstanceState` 存下的；拿不到就只回主界面），然后
+      `finishAndRemoveTask()`，再 `Process.killProcess(myPid())`，`super.onCreate` 不执行。
+    - 跳板确认主进程已死（按 pid 再杀一次），再 `startActivity(MainActivity)`，带 `OPEN_SURF` + host，之后
+      结束自己并退出 `:restore` 进程。新进程的第一个 Activity 是 `MainActivity`，`main` 窗口与全部插件都绑在它
+      身上，`OPEN_SURF` 走现有的快捷方式路径重开这个站点（新的畅游任务）。
+    - 为什么要独立进程：在同一个进程里 `startActivity` 之后立刻自杀，系统可能把这次启动排进正在死的进程里而丢掉；
+      ProcessPhoenix 也因此用单独进程做跳板。
+    - 自己的风险，实现时逐项实测：
+      1. `MainActivity` 是 `singleTask`，它的任务若还在（同样没有进程），系统恢复它时会不会带着 saved state 走
+         `onCreate`、再补发 `onNewIntent`。`onCreate` 在有 saved state 时不处理 intent，`OPEN_SURF` 只能靠
+         `onNewIntent` 送到；送不到就退化成只回主界面。
+      2. ColorOS 等国产系统对「自杀后立刻拉起」的拦截（关联启动、自启动管理）。这是用户刚点了卡片、应用在前台的
+         启动，预期不受限，需实测。
+      3. 用户会看到一次冷启动（卡片 → 短暂空白 → 主界面 → 再打开畅游），比正常切换慢。
+      4. `onSaveInstanceState` 存的 host 只在进程回收后恢复时有；重启后系统重放卡片（`persistableMode` 没挡住时）
+         拿不到，只回主界面。
+  - **B**（兜底，改 tao）：tao 来自 crates.io，要新开 `third/tao` 子模块与 `third-patches/tao` 补丁序列，让不带
+    `activity_name` 的窗口与 `dispatch` 只认指定的 Activity 类。同样要处理插件注册早于 `MainActivity` 的问题，
+    改动面最大。D 走不通再考虑。
+  - 这是现有的 bug，可以和本方案分开修；不阻塞点 1–4、6、7 先落地。
+  - 附带发现（不在本方案范围）：插件构造时抓住的 activity 在 `MainActivity` 重建（渲染进程退出后的
+    `recreate()`、`configChanges` 覆盖不到的配置变化）之后就是旧实例；`PickerPlugin` 的 `launcherHost` 指向已销毁的
+    旧 `MainActivity`，重建之后选文件可能失效，待单独核实。
 
 ## 点 6 — 会话状态改成列表（前端与桌面共用）
 

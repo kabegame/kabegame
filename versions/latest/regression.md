@@ -315,3 +315,26 @@ KC7、KC9、KC10、KC11（双引号除外）可以照流水线的结果勾上，
 | [ ] | CI16 卸载 | CI | 看「Uninstall after the command-line check」 | 两个 exe 消失，最好整个安装目录都没了；别的残留只出 warning | 未测 |
 | [ ] | CI17 artifact | CI | 下载三个桌面平台的 artifact | 没有单独的 `kabegame-cli-*`；deb、rpm、dmg 里的 `.app`、Windows 安装包里都有 `kabegame-cli` | 未测 |
 | [ ] | CI18 Release 页与 AUR | GitHub | 下一次正式发版 | 下载表格没有命令行那一行；AUR 发布那一步通过，装好的包里有可执行的 `/usr/bin/kabegame-cli` | 未测，要等发版 |
+
+## Android：进程回收后点畅游卡片
+
+2026-12-12。畅游开着时应用被系统回收，从最近任务点卡片，系统只恢复栈顶的 `SurfActivity`：Rust 在它身上起来，
+`main` 窗口与全部安卓插件绑到它身上（主界面出现在畅游工具栏里），点工具栏的 × 整个应用退出。改为孤儿在
+`super.onCreate` 之前经 `:restore` 跳板换一个干净的进程，主界面冷启动后带 host 重开这个站点；进程还活着时
+（令牌对不上）直接交给主界面。见 `cocs/surf/ANDROID_SURF.md`「进程回收后的畅游页（孤儿）」。
+
+模拟回收：打开畅游 → Home → `adb shell run-as app.kabegame.dev kill -9 $(adb shell pidof app.kabegame.dev)`
+（`am kill` 在进程还不是 cached 时杀不掉）→ 最近任务里点 Kabegame 卡片。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | OR0 修之前的表现 | Android（ColorOS），dev | 按上面模拟回收后点卡片，再点畅游工具栏的 × | 主界面出现在畅游工具栏里（地址栏 `tauri.localhost/gallery`）；点 × 后整个应用退出、任务消失 | 2026-12-12 Claude：复现，logcat `onTaskVanished` |
+| [x] | OR1 编译 | 本机 | `./gradlew --offline :app:compileUniversalDebugKotlin`、`:app:processUniversalDebugMainManifest` | 通过；合并后的 manifest 里 `SurfRestoreActivity` 在 `:restore` 进程、`Theme.NoDisplay` | 2026-12-12 Claude：通过 |
+| [x] | OR2 重开站点 | Android（ColorOS），dev | 按上面模拟回收后点卡片 | 短暂空白后主界面冷启动，随后自动打开原站点的畅游；畅游工具栏里不会出现主界面；logcat 有 `Surf page restored without its process` | 2026-12-12 Claude：通过。点卡片到重开约 0.8 s；同栈下孤儿不是任务根，`finishAndRemoveTask` 只结束它自己，主界面那条记录被跳板以 `singleTask` 带 saved state 重建、`OPEN_SURF` 经 `onNewIntent` 送到；`surf_get_session_status` 为 `example.com` |
+| [x] | OR3 重开后关掉畅游 | Android（ColorOS），dev | OR2 之后点畅游工具栏的 × | 回到主界面，应用不退出 | 2026-12-12 Claude：通过，回到画廊，进程不变，会话清空 |
+| [x] | OR4 插件绑对了 | Android（ColorOS），dev | OR2 之后在主界面调 `plugin:picker\|pick_kgpg_file`，按返回取消 | 系统文件选择器弹出；取消后返回「用户取消了选择」，不是「Activity 未实现 PickerLauncherHost」 | 2026-12-12 Claude：通过。通知权限（`TaskNotificationPlugin`）同一个构造路径，没有单独测 |
+| [x] | OR5 正常打开不误判 | Android（ColorOS），dev | 不回收进程，打开畅游 | 和以前一样，logcat 没有孤儿日志 | 2026-12-12 Claude：通过（经 `surf_start_session` 打开，会话 active）；一键下载、桌面版网站没有逐个点 |
+| [x] | OR6 配置变化重建 | Android（ColorOS），dev | 畅游开着时 `adb shell settings put system font_scale 1.15`，测完改回 1.0 | 重建后畅游照常可用，不跳回主界面 | 2026-12-12 Claude：通过，logcat `hookShouldRelaunchLocked … CONFIG_FONT_SCALE` 与 `finishDrawing of relaunch`，没有孤儿日志 |
+| [x] | OR7 `:restore` 进程退出 | Android（ColorOS），dev | OR2 之后 `adb shell ps -A \| grep kabegame` | 只有主进程，没有 `app.kabegame.dev:restore` 残留 | 2026-12-12 Claude：通过，`:restore` 在拉起主界面后约 20 ms 退出 |
+| [x] | OR8 国产系统 | Android（ColorOS） | 同 OR2 | 自杀后拉起主界面没有被「关联启动」拦截 | 2026-12-12 Claude：通过，两次启动都是 `BAL_ALLOW_VISIBLE_WINDOW` |
+| [ ] | OR9 进程里已有主界面时的孤儿 | Android，dev | 畅游单独成栈后，残留的畅游卡片在应用活着时被点开 | 不杀进程，交给主界面重开站点，残留卡片消失 | 未测：同一个任务栈下碰不到，等畅游单独成栈（`.claude/plans/android-surf-tasks` 点 1）后再测 |

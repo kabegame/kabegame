@@ -121,6 +121,8 @@ class MainActivity : TauriActivity(), PickerLauncherHost, TaskNotificationPermis
 
   override fun onCreate(savedInstanceState: Bundle?) {
     android.util.Log.i("Kabegame", "MainActivity.onCreate start")
+    // 最先置位：之后才建的 SurfActivity 据此知道本进程的 Rust 已经由主界面拉起（见 SurfOrphan）。
+    SurfOrphan.markMainCreated()
     try {
       enableEdgeToEdge()
       pinMainActivityId()
@@ -154,6 +156,16 @@ class MainActivity : TauriActivity(), PickerLauncherHost, TaskNotificationPermis
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     handleIntent(intent)
+  }
+
+  /**
+   * tao 建畅游窗口时经主界面拉起 `SurfActivity`（`WryActivity.startActivity(cls)` 最后落到这里）：
+   * 给 intent 写上本进程的令牌，`SurfActivity` 据此认出进程回收后从最近任务恢复的孤儿（见 SurfOrphan）。
+   * 只动拉起 `SurfActivity` 的 intent。
+   */
+  override fun startActivity(intent: Intent, options: Bundle?) {
+    SurfOrphan.stamp(intent)
+    super.startActivity(intent, options)
   }
 
   /**
