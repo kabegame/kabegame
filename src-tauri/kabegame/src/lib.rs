@@ -30,6 +30,9 @@ mod http_server;
 mod ipc;
 #[cfg(all(not(feature = "web"), target_os = "linux"))]
 mod linux_desktop;
+/// Linux：合成器的主显示设备，与按它对齐 Vulkan 设备（`main` 里调用）。
+#[cfg(all(feature = "standard", target_os = "linux"))]
+pub mod linux_gpu;
 #[cfg(not(target_os = "android"))]
 mod mcp_capabilities;
 #[cfg(not(target_os = "android"))]

@@ -3,7 +3,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { defineComponent, h, ref } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { i18n } from "@kabegame/i18n";
+import { i18n, setLocale } from "@kabegame/i18n";
 import { useWindowTitlePart, useWindowTitleSync, useWindowViewBody } from "@/composables/useWindowTitle";
 import WindowTitleBar from "./WindowTitleBar.vue";
 
@@ -196,5 +196,72 @@ describe("WindowTitleBar", () => {
     expect(github.find("svg path").attributes("d")).toMatch(/^M12 /);
     await github.trigger("click");
     expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://github.com/kabegame/kabegame");
+  });
+});
+
+describe("WindowTitleBar 的 QQ 群（只在中文界面）", () => {
+  const QQ = ".qq-group-link";
+  const DIALOG = ".qq-group-dialog";
+  const columnsOf = (mounted: VueWrapper) =>
+    (bar(mounted).element as HTMLElement).style.gridTemplateColumns.replace(/\s/g, "");
+
+  afterEach(() => {
+    setLocale("en");
+  });
+
+  it("非中文界面不显示，右栏只给 GitHub 与三个窗口按钮留位", () => {
+    for (const locale of ["en", "ja", "ko"] as const) {
+      setLocale(locale);
+      const app = mountInApp();
+      expect(app.find(QQ).exists()).toBe(false);
+      expect(columnsOf(app)).toBe("minmax(64px,1fr)autominmax(174px,1fr)");
+      app.unmount();
+      wrapper = undefined;
+    }
+  });
+
+  it("简体、繁体中文都在 GitHub 左边显示，右栏多留 32px，按钮不是拖动区", () => {
+    for (const locale of ["zh", "zhtw"] as const) {
+      setLocale(locale);
+      const app = mountInApp();
+      const buttons = bar(app).element.children[2].querySelectorAll("button");
+      expect(buttons[0].classList.contains("qq-group-link")).toBe(true);
+      expect(buttons[1].classList.contains("github-link")).toBe(true);
+      expect(app.get(QQ).classes()).toContain("app-no-drag");
+      expect(app.get(QQ).attributes("title")).toBe(i18n.global.t("window.qqGroup"));
+      expect(columnsOf(app)).toBe("minmax(64px,1fr)autominmax(206px,1fr)");
+      app.unmount();
+      wrapper = undefined;
+    }
+  });
+
+  it("点按钮弹出群二维码与提示，再点关掉；语言换走后按钮消失", async () => {
+    setLocale("zh");
+    const app = mountInApp();
+    await app.get(QQ).trigger("click");
+    await flushPromises();
+    const dialog = document.querySelector<HTMLElement>(DIALOG);
+    expect(dialog).not.toBeNull();
+    // 对话框经 Portal 挂到 body，不在标题栏（拖动区）里
+    expect(bar(app).element.contains(dialog)).toBe(false);
+    expect(dialog!.textContent).toContain("如果你遇到任何问题可加群得到快速解决");
+    expect(dialog!.querySelector("img")?.getAttribute("src")).toMatch(/qq-group-qrcode/);
+
+    await app.get(QQ).trigger("click");
+    await flushPromises();
+    expect(document.querySelector(DIALOG)).toBeNull();
+
+    // 底部「我知道啦」也关掉
+    await app.get(QQ).trigger("click");
+    await flushPromises();
+    const gotIt = document.querySelector<HTMLButtonElement>(`${DIALOG} .qq-group-got-it`);
+    expect(gotIt?.textContent?.trim()).toBe("我知道啦");
+    gotIt!.click();
+    await flushPromises();
+    expect(document.querySelector(DIALOG)).toBeNull();
+
+    setLocale("en");
+    await flushPromises();
+    expect(app.find(QQ).exists()).toBe(false);
   });
 });

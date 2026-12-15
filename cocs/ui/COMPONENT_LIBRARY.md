@@ -237,7 +237,12 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
     连页面名也没有时（启动页、没有 `meta.title` 的路由）显示 `Kabegame`。路径是完整的 `images://gallery/…`（不含分页尾），等宽字体，协议前缀
     与斜杠用浅色，从头显示；放不下时在胶囊里横向滚动（竖向滚轮换成横向，也可以拖滚动条），右端有一段渐隐、滚到底后消失，文字可以选中。
     复制按钮复制完整路径（与滚动位置无关，走 `utils/imageLabels.ts` 的 `writeClipboardText`），图标变对勾 1.2 s。
-  - **右**：GitHub 链接 + 窗口按钮（最小化 / 最大化 / 关闭），GitHub 贴在窗口按钮左边（右边没有窗口按钮时贴窗口右边，离边 8 px）。
+  - **右**：（中文界面下的 QQ 群按钮 +）GitHub 链接 + 窗口按钮（最小化 / 最大化 / 关闭），GitHub 贴在窗口按钮左边（右边没有窗口按钮时贴窗口右边，离边 8 px）。
+    - **QQ 群**：只在中文界面（locale 以 `zh` 开头，简体、繁体）显示，在 GitHub 左边、间距 4 px，同样是 28 px 的幽灵按钮、图标同样只 `?raw` 引
+      `simple-icons/icons/qq.svg`。点一下弹出 `components/window/QqGroupDialog.vue`（群二维码 + 一行提示 + 底部「我知道啦」，再点按钮也关），
+      语言换走时按钮与对话框一起卸载，所以词条只在 `zh` / `zhtw` 里有。对话框外观照 `ui/Dialog`，但直接用 Reka 原语写：`Dialog` 在 setup 里调
+      `useI18n()`，启动页不装 i18n、会抛错；文案走全局 composer。二维码图是 `src/assets/qq-group-qrcode.webp`（从群名片截图里抠出中间的卡片，
+      四角透明圆角，原分辨率存）。
     - **GitHub 链接**：28 px 的幽灵按钮，图标取自 `simple-icons`（lucide 1.x 已删掉全部品牌图标）。只 `?raw` 引
       `simple-icons/icons/github.svg` 一个文件、取出 path 自己画 `<svg>`（颜色跟 `currentColor`）：包的总入口带全部约 3400 个图标、5 MB，
       生产构建能摇树，dev 下 Vite 预构建却会整包送进页面。点击用 opener 的 `openUrl` 交给系统浏览器打开仓库主页，不走 `openExternalLink`
@@ -253,9 +258,10 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
         是系统的、不给调，也不经 Window Controls Overlay 告诉页面；页面按实测的宽度 `MAC_TRAFFIC_LIGHTS_WIDTH`（`utils/windowFrame.ts`）
         给它留出左端。
     - 右栏本身仍是拖动区（按钮之间、按钮左边的空白都能拖），GitHub 按钮与页面画的窗口按钮组各自标 `app-no-drag`。
-  - 挤的时候先截图片名，再让路径滚动；页面名、复制按钮、logo、GitHub、窗口按钮不截。中间一栏的宽度上限按标题栏自身的宽度算
+  - 挤的时候先截图片名，再让路径滚动；页面名、复制按钮、logo、QQ、GitHub、窗口按钮不截。中间一栏的宽度上限按标题栏自身的宽度算
     （`container-type: inline-size` + `max-w-[min(58cqw,720px)]`），左右两栏的最小宽度按里面固定的东西算（组件里的 `columns`：
-    左栏是左边的原生按钮 + logo，右栏是 GitHub 的 36 px（按钮 28 + 右边距 8）加右边的原生按钮，或页面自己画的三个按钮）。
+    左栏是左边的原生按钮 + logo，右栏是 GitHub 的 36 px（按钮 28 + 右边距 8）、中文界面下再加 QQ 的 32 px（按钮 28 + 右边距 4），
+    加右边的原生按钮，或页面自己画的三个按钮）。
   - 主体名（画册名、任务名、插件名）不在标题栏里显示，只在系统窗口标题里。
 - 标题栏的内容读 `useWindowTitle.ts` 的三个只读值：`windowPreviewName`（预览弹窗登记的 `preview` 段）、`windowPageName`
   （`useWindowTitleSync` 的页面名）、`windowViewBody`（视图路径）。组件里不按页面分支算路径，也没有 props。

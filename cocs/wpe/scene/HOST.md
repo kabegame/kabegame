@@ -157,3 +157,33 @@ WPE 改属性不整场重载：加载期把每个 `{user}` 绑定登记成「属
 | 进程隔离 | 宿主是独立的 `iframe` target（OOPIF）；宿主忙等 3 s 期间，父页面 10 ms 计时器的最大间隔 29 ms。CEF 08 之前，2026-11-02 壁纸窗口、应用背景、预览三个宿主共用 `file:` 渲染进程 29500。CEF 08 起子 frame 不跨 browser 复用 renderer；2026-11-03 Windows dev 壁纸窗口宿主在进程 61204，主窗口两个宿主同在 74360，主窗口应用页 25184、壁纸窗口应用页 32780。桌面换场景后新宿主仍在 61204、没有回流到 74360；壁纸窗口整窗重载未测。同一窗口的场景宿主与网页壁纸仍因同源、同 BrowsingInstance 而共进程；预览宿主卡死仍会连带应用背景，但不影响桌面。卡死后 iframe 不自动重载，恢复方案见后续 |
 | 资源开销 | CEF 08 之前，2026-11-02 三个宿主共进程时私有内存 55 MB。2026-11-03 Windows dev 拆分后，壁纸窗口宿主进程私有 30 MB（当时显示的 12888 退回预览图、不渲染），主窗口宿主进程 84 MB（12888 + 实时 vortex）；多出的一个进程约 30 MB。一个 4K vortex 宿主约占显存 120 MiB（日志估算渲染目标 63 MiB，另有纹理与画布缓冲），GPU 进程私有内存约 50 MB |
 | dev 迭代 | 改宿主、`vite build`、重载 iframe，新文件即生效，Rust 不重编 |
+
+## Linux 上的 WebGPU 适配器
+
+Linux 上 Chromium 用 GL 合成（ANGLE 建在系统 EGL 上），Dawn 要拿到硬件适配器只有一条路：走 Vulkan，并与 GL 共享图像（Chromium 特性 `webgpu_on_vk_via_gl_interop`）。拿不到时场景退回预览图、原因是 `webgpu:no-adapter`；拿到了但 Vulkan 与 GL 不在同一块卡上时，画布缓冲跨卡导入失败，十几秒内报 `webgpu:device-lost:…`（日志里是 `vkAllocateMemory … VK_ERROR_OUT_OF_DEVICE_MEMORY`）。计划与证据见 `.claude/plans/linux-webgpu-adapter/README.md`。
+
+- **门控：软件渲染黑名单第 186 条**（Chromium `gpu/config/software_rendering_list.json`）对所有显卡关掉这条路，例外只有 Intel 12 代以上 + Mesa ≥ 22、NVIDIA ≥ 535.183.01，且只拿 **active GPU** 去比（没写 `multi_gpu_category`）。例外的 `driver_version` 在 active GPU 的版本为空时不生效。
+  - **CEF 补丁 17**（搬上游 CL 8605410，Chromium 159 起自带）：`CollectGraphicsInfoGL` 原来先把 GL 的驱动版本写到 ANGLE 猜的 active GPU 上，最后才按 `GL_VENDOR` 认出真正的 active GPU。AMD 核显 + NVIDIA 独显时 NVIDIA 的驱动版本落在 AMD 那条上，NVIDIA 那条是空的，第 186 条（以及「NVIDIA 驱动低于 295」的第 47 条）因此命中。补丁先认 active GPU、再记驱动版本。
+  - **CEF 补丁 18**：第 186 条加第三个例外「AMD（`0x1002`）+ Mesa ≥ 22」，下限照抄 Intel 那条。驱动厂商与版本取原生驱动的 `GL_VERSION`：ANGLE 的渲染器字符串是去掉逗号的 `ANGLE (<GL_VENDOR>, <GL_RENDERER>, <GL_VERSION>)`，`GLVersionInfo::ExtractDriverVendorANGLE` 解析第三段，radeonsi 的版本串（如 `OpenGL ES 3.2 Mesa 25.0.7`）得到 `Mesa` / `25.0.7`（llvmpipe 实测 `Mesa` / `26.0.3`）。例外比的是 active GPU，混合显卡上依赖补丁 17。
+  - 不在 Kabegame 里注入 `ForceEnableWebGpuInterop` 或 `--ignore-gpu-blocklist`：前者绕过整条第 186 条（上游加的两个驱动下限依据的是崩溃数据），后者撤掉整份黑名单。也不用 Vulkan 合成（`--enable-features=Vulkan`）：Chromium 161 起 Wayland 上禁用它，离屏场景下也不可靠。
+- **三方选卡与 `MESA_VK_DEVICE_SELECT`**（`src-tauri/kabegame/src/linux_gpu.rs`）：
+  - GL 跟合成器的主设备：Chromium 的 Wayland 层按 dmabuf feedback 的 `main_device` 加 `--render-node-override`，GPU 进程在这块卡上建 GBM 显示交给 ANGLE。
+  - 共享图像的 Vulkan 设备由 Chromium 自己建，Linux 上取枚举出来的第一块（`VulkanDeviceQueue::Initialize` 在 Linux 上不按 `gpu_info` 匹配）；Dawn 自己枚举、按电源偏好挑。枚举顺序由 Mesa 的 `device_select` 隐式层决定：Chromium 的 Vulkan 实例不开 `VK_KHR_wayland_surface`，这个层按开机主显卡（`boot_vga`）排，笔记本上通常是核显。`vulkaninfo` 开了所有窗口扩展，排出来的顺序只对它自己成立。
+  - Kabegame 在 `main` 里、单实例转发与 CEF 之前（写环境变量，必须早于任何线程）调 `align_vulkan_device_with_compositor`：有两块以上 PCI 显卡（`/dev/dri/renderD*`，sysfs 的 `subsystem` 是 `pci`）时连一次合成器，取主设备的 render node 与它的 PCI `vendor:device`，写 `MESA_VK_DEVICE_SELECT=<vid>:<did>!`。GPU 进程继承它，`!` 让 `device_select` 只暴露这一块卡，Chromium 与 Dawn 的 Vulkan 实例都只看得到它，三方对齐。合成器主设备的探测与插件模式推流共用（`compositor_device`，进程内只探测一次）。
+  - 不写的情况（日志 `Settings initialized` 之后一行说明决定）：`KABEGAME_VK_ALIGN=0`；用户已设 `MESA_VK_DEVICE_SELECT` / `DRI_PRIME` / `__NV_PRIME_RENDER_OFFLOAD` / `VK_ICD_FILENAMES` / `VK_DRIVER_FILES`；`KABEGAME_OZONE_PLATFORM=x11`（GL 不跟合成器）；不足两块 PCI 显卡；不是 Wayland 会话或取不到主设备；主设备不是 PCI 显卡；有两块同型号的卡（`device_select` 只认 `vendor:device`，分不开）。
+  - 依赖 Mesa 的 `device_select` 层：装了 Mesa Vulkan 驱动的发行版都有；没有这个层的机器，核显通常也没有 Vulkan 驱动，不会出现两块可见设备。按 DRM 设备号匹配 Vulkan 设备的 CEF 补丁留作后续。
+  - 合成器在核显上时三方都对齐到核显（Intel 12 代以上、补丁 18 之后的 AMD 能做 interop）。合成器那块卡做不了 interop 时（例如虚拟机里的 virgl，GL 没有 `GL_EXT_memory_object_fd` / `GL_EXT_semaphore_fd`）不换卡：Chromium 不能按窗口分卡，`--render-node-override` 换卡会让主窗口也上不了屏。
+  - 补丁 17 必须和对齐一起发或晚于它：只修门控、不对齐 Vulkan，混合显卡会从「立刻退回预览图」变成「十几秒后设备丢失」。
+- **设备丢失的原因**（`render/errors.ts` 的 `mergeLostReasons`）：`SceneHost` 设备丢失后先重建一次渲染器；重建在取适配器 / 建设备这一步失败（`webgpu:unavailable` / `webgpu:no-adapter` / `webgpu:device-failed`）时，退回原因把丢失的原因放在前面（`webgpu:device-lost:…; webgpu:no-adapter`），不再只剩 `webgpu:no-adapter`；重建成功或退回之后清掉。
+- **诊断**：维护者本地的 `ignore/kabegame-report-2026-12-11/kabegame-gpu-report.mjs`（不入库）经 CDP 读 `chrome://gpu` 的设备表、GL 渲染器、GPU 进程的开关 / 环境 / 驱动库，并在壁纸窗口里调 `requestAdapter()`。看两处：设备表里每块卡的驱动版本落在哪条上（补丁 17 之前混合显卡的 AMD 那条带着 NVIDIA 的版本），判定日志里有没有命中第 186 条。
+- **发版前的临时绕过**（回复用户用）：
+
+  | 机器 | 启动方式 |
+  |---|---|
+  | AMD（单卡） | `kabegame --enable-features=ForceEnableWebGpuInterop` |
+  | NVIDIA 混合显卡笔记本 | `__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only kabegame --enable-features=ForceEnableWebGpuInterop` |
+  | Plasma 插件模式桌面全黑 | 再加 `KABEGAME_PIPEWIRE_RENDER_NODE=off`（离屏改走共享内存，CPU 拷贝多一些） |
+
+  NVIDIA 的 `VK_LAYER_NV_optimus` 只在 `__NV_PRIME_RENDER_OFFLOAD=1` 时启用，单设 `__VK_LAYER_NV_optimus=NVIDIA_only` 不起作用。对齐发版之后混合显卡只需要 `--enable-features=ForceEnableWebGpuInterop`，补丁 17、18 发版之后什么都不用加。
+- **X11 会话**：不处理。X11 下 GL 与 Vulkan 的选卡另有一套（`device_select` 的 xcb 分支、GLX / EGL），没有报告。
+
