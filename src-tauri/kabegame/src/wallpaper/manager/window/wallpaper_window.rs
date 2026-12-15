@@ -47,6 +47,11 @@ pub struct WallpaperWindow<R: Runtime> {
 #[cfg(target_os = "linux")]
 pub const OFFSCREEN_MAX_FPS: u32 = 60;
 
+/// 插件模式的零帧看门狗：开始推流后这么久一帧都没收到，就判定共享纹理采集停了。推流期间每秒还会请一次整帧（心跳），
+/// 正常机器上第一帧远早于它。
+#[cfg(target_os = "linux")]
+pub const FIRST_FRAME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl<R: Runtime> WallpaperWindow<R> {
     /// 由 `WindowWallpaperManager::init()` 在确保窗口已创建后调用。
     pub fn new(window: WebviewWindow<R>) -> Self {
@@ -138,7 +143,7 @@ impl<R: Runtime> WallpaperWindow<R> {
         // Linux（GNOME）：普通窗口，显示出来后由 Kabegame 的 Shell 扩展按标题认出、挂到桌面层。
         #[cfg(target_os = "linux")]
         match linux_backend {
-            super::LinuxBackend::PipeWire => self.attach_stream(screen)?,
+            super::LinuxBackend::PipeWire => self.attach_stream(screen, session_gen)?,
             super::LinuxBackend::LayerShell => self.attach_layer_shell(session_gen)?,
             super::LinuxBackend::Windowed => {
                 self.window
@@ -177,9 +182,14 @@ impl<R: Runtime> WallpaperWindow<R> {
 
     /// 建这个窗口的 PipeWire 流并挂成离屏 browser 的帧接收器。流的状态变了就让离屏 browser 停帧或恢复：没有消费者时
     /// 不出帧省 GPU，恢复时请一整帧（静态页面不会自己再出帧）。节点属性里带输入 socket，插件把桌面上的鼠标发回来。
+    ///
+    /// 离屏 browser 走共享纹理时另有零帧看门狗（[`watch_first_frame`]）：CEF 的帧采集器第一帧就分配不到缓冲时会永久停止、
+    /// 不报错，桌面一直是黑的；开始推流后 [`FIRST_FRAME_TIMEOUT`] 内一帧都没收到，就关掉本会话的共享纹理、重建壁纸窗口。
     #[cfg(target_os = "linux")]
-    fn attach_stream(&mut self, screen: Option<&ScreenInfo>) -> Result<(), String> {
+    fn attach_stream(&mut self, screen: Option<&ScreenInfo>, session_gen: u64) -> Result<(), String> {
         use crate::wallpaper::manager::plasma::pipewire::{StreamProps, WallpaperStream};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
 
         let label = self.window.label().to_string();
         let slot = crate::wallpaper::WALLPAPER_LABELS
@@ -192,6 +202,13 @@ impl<R: Runtime> WallpaperWindow<R> {
             .map_err(|e| format!("读取壁纸窗口 {label} 的尺寸失败: {e}"))?;
         let state_label = label.clone();
         let idle_label = label.clone();
+        // 与建窗时登记的共享纹理一致（manager::window::create_window）
+        let dmabuf = crate::wallpaper::manager::plasma::pipewire::dmabuf_enabled();
+        // 帧数由流累加；状态回调与看门狗只拿弱引用，流销毁后看门狗自然作废
+        let frames = Arc::new(AtomicU64::new(0));
+        let watched_frames = Arc::downgrade(&frames);
+        // 流的状态每变一次加一：看门狗到点时它没变，才说明从开始推流起一直在推
+        let state_epoch = Arc::new(AtomicU64::new(0));
         let stream = WallpaperStream::new(
             StreamProps {
                 node_name: format!("kabegame-wallpaper-{slot}"),
@@ -205,18 +222,28 @@ impl<R: Runtime> WallpaperWindow<R> {
                     )
                 }),
                 max_fps: OFFSCREEN_MAX_FPS,
-                // 与建窗时登记的共享纹理一致（manager::window::create_window）
-                dmabuf: crate::wallpaper::manager::plasma::pipewire::dmabuf_enabled(),
+                dmabuf,
             },
             size.width,
             size.height,
             Box::new(move |streaming| {
+                let epoch = state_epoch.fetch_add(1, Ordering::AcqRel) + 1;
                 if let Err(e) = tauri_runtime_kbcef::set_offscreen_hidden(&state_label, !streaming) {
                     tracing::warn!("切换壁纸窗口 {state_label} 的离屏出帧失败: {e}");
                 }
                 if streaming {
                     if let Err(e) = tauri_runtime_kbcef::invalidate_offscreen(&state_label) {
                         tracing::warn!("请壁纸窗口 {state_label} 重画失败: {e}");
+                    }
+                    // 共享纹理采集第一帧就分配失败时，CEF 的帧采集器永久停止且不报错：从开始推流起计时（离屏窗口只在有消费者时出帧）
+                    if dmabuf {
+                        watch_first_frame(
+                            state_label.clone(),
+                            session_gen,
+                            watched_frames.clone(),
+                            state_epoch.clone(),
+                            epoch,
+                        );
                     }
                 }
             }),
@@ -226,6 +253,7 @@ impl<R: Runtime> WallpaperWindow<R> {
                     tracing::debug!("请壁纸窗口 {idle_label} 重画失败: {e}");
                 }
             }),
+            frames,
         )
         .map_err(|e| format!("建壁纸窗口 {label} 的 PipeWire 流失败: {e}"))?;
         tracing::info!(
@@ -314,6 +342,50 @@ impl<R: Runtime> WallpaperWindow<R> {
     }
 }
 
+/// 插件模式的零帧看门狗：流在第 `armed_epoch` 次状态变化时开始推流，[`FIRST_FRAME_TIMEOUT`] 之后帧源仍一帧都没交、
+/// 流也一直在推（状态没再变过），就请壁纸控制器关掉本会话的共享纹理采集、重建壁纸窗口（退到 `OnPaint` 共享内存）。
+/// 流已销毁（`frames` 升级失败）时什么都不做。
+#[cfg(target_os = "linux")]
+fn watch_first_frame(
+    label: String,
+    session_gen: u64,
+    frames: std::sync::Weak<std::sync::atomic::AtomicU64>,
+    state_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    armed_epoch: u64,
+) {
+    use std::sync::atomic::Ordering;
+
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(FIRST_FRAME_TIMEOUT).await;
+        let Some(frames) = frames.upgrade() else {
+            return;
+        };
+        if !first_frame_missing(
+            frames.load(Ordering::Relaxed),
+            state_epoch.load(Ordering::Acquire),
+            armed_epoch,
+        ) {
+            return;
+        }
+        drop(frames);
+        // 重建要持窗口管理器的锁、同步等主线程与页面就绪，不能占着异步运行时的工作线程
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let Some(controller) = crate::wallpaper::manager::WallpaperController::try_global() else {
+                return;
+            };
+            if let Err(e) = controller.recover_offscreen_dmabuf(session_gen, &label) {
+                tracing::warn!("离屏壁纸窗口 {label} 没出帧，改走共享内存后重建失败: {e}");
+            }
+        });
+    });
+}
+
+/// 零帧看门狗到点时该不该降级（纯函数）：一帧都没收到，且流的状态从开始推流起没再变过。
+#[cfg(target_os = "linux")]
+fn first_frame_missing(frames: u64, epoch_now: u64, armed_epoch: u64) -> bool {
+    frames == 0 && epoch_now == armed_epoch
+}
+
 /// macOS：屏的矩形（左上原点的点坐标）交给 `tauri-plugin-wemt` 的桌面层挂载。
 #[cfg(target_os = "macos")]
 fn desktop_rect(screen: &ScreenInfo) -> tauri_plugin_wemt::DesktopRect {
@@ -341,5 +413,21 @@ impl<R: Runtime> Drop for WallpaperWindow<R> {
             tauri_plugin_cursor::unregister_external_pointer(self.window.label());
         }
         crate::wallpaper::manager::pointer_socket::set_windowed_wallpaper(self.window.label(), false);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::first_frame_missing;
+
+    #[test]
+    fn first_frame_watchdog_fires_only_without_frames_while_still_streaming() {
+        // 开始推流（第 1 次状态变化）后一帧都没收到、一直在推：降级
+        assert!(first_frame_missing(0, 1, 1));
+        // 收到过帧：采集在工作
+        assert!(!first_frame_missing(1, 1, 1));
+        // 期间停过（或停了又开）：这一个看门狗作废，由最近一次开始推流时起的那个判断
+        assert!(!first_frame_missing(0, 2, 1));
+        assert!(!first_frame_missing(0, 3, 1));
     }
 }

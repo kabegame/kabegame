@@ -34,6 +34,9 @@ pub fn init_fast_globals() -> Result<(), String> {
 
     Settings::init_global().map_err(|e| format!("Failed to initialize settings: {}", e))?;
     tracing::info!("Settings initialized");
+    // main 里对齐 Vulkan 设备时日志系统还没起来，这里补打决定
+    #[cfg(all(feature = "standard", target_os = "linux"))]
+    crate::linux_gpu::log_alignment();
 
     // 同步后端 i18n 语言（从配置恢复）
     {

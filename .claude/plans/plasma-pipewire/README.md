@@ -216,6 +216,16 @@ pub(crate) trait Probe: Send + 'static {
   降级只在协商时决定；运行中 dmabuf 入队失败时重新协商一次，再失败就固定走共享内存并 `warn!`。
   X11 会话里 plasmashell 默认用 GLX，KPipeWire 导入不了 dmabuf，会自然选共享内存（waywallen 要求用户给 plasmashell 设
   `QT_XCB_GL_INTEGRATION=xcb_egl`；我们不要求，只是 X11 下走慢路径）。
+- **零帧看门狗**（2026-12-15，`.claude/plans/linux-webgpu-adapter/README.md` 点 5）：CEF 在 Linux 上要求共享纹理帧带原生句柄，帧池每帧分配一块
+  ARGB、`SCANOUT` 的原生缓冲；第一帧就分配失败时 `FrameSinkVideoCapturerImpl` 打 `Unable to allocate frame for first frame capture: OOM?`
+  后永久停止，Kabegame 收不到任何帧，桌面一直是黑的（AMD RX 7900 GRE 上实测）。离屏 browser 走共享纹理的流（`StreamProps::dmabuf`）在
+  状态回调报 `streaming = true` 时起一个 5 s 的检查（`wallpaper_window.rs` 的 `watch_first_frame`，`FIRST_FRAME_TIMEOUT`）：流的帧计数
+  （`WallpaperStream` 在 `on_frame` 最开头加一，早于尺寸与协商判断）仍为 0、流一直在推（状态没再变过），就调
+  `WallpaperController::recover_offscreen_dmabuf`：代数不符或壁纸已关就忽略，否则 `disable_dmabuf_for_session()` 首次置位时打 warn、
+  按当前布局重建全部壁纸窗口，离屏 browser 改走 `OnPaint` 共享内存（CPU 拷贝多一些）。从开始推流计时而不是从建窗计时：离屏窗口只在有消费者时
+  出帧；状态回调本来就会请一整帧，推流期间心跳每秒再请一次，静态页面也会出第一帧，正常机器上不触发。分配失败的原因由 CEF 补丁 19 打进普通日志
+  （`Failed to allocate shared image for frame: visible_size=…, si_format=…, buffer_usage=…, usage=…`）。手动绕过同前：
+  `KABEGAME_PIPEWIRE_RENDER_NODE=off` 一开始就不走共享纹理。
 
 ## 点 3 —— 壁纸后端：Linux 插件模式 = 离屏的窗口模式
 

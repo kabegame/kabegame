@@ -1037,6 +1037,17 @@ impl WallpaperController {
         self.manager_for_mode(&mode).restart_if_active()
     }
 
+    /// Linux 插件模式（Plasma，PipeWire 推流）：零帧看门狗到点，关掉本会话的共享纹理离屏采集并重建壁纸窗口。
+    /// 不在插件模式或壁纸关着时忽略；代数校验在窗口后端里做。
+    #[cfg(target_os = "linux")]
+    pub fn recover_offscreen_dmabuf(&self, expected_gen: u64, label: &str) -> Result<(), String> {
+        let settings = Settings::global();
+        if settings.get_wallpaper_mode() != "plasma-plugin" || !settings.get_wallpaper_enabled() {
+            return Ok(());
+        }
+        self.plasma_plugin.recover_offscreen_dmabuf(expected_gen, label)
+    }
+
     /// Linux：带实例代际校验的 layer-shell 恢复（用于 dmabuf 降级重建或 Wayland 异常断开处理）。
     #[cfg(target_os = "linux")]
     pub fn recover_layer_shell(
@@ -1119,6 +1130,12 @@ pub trait WallpaperManager: Send + Sync {
     /// Linux：在仍处于激活态时原地重建壁纸窗口（例如离屏 dmabuf 首帧超时后降级为 SHM 重建）。
     #[cfg(target_os = "linux")]
     fn restart_if_active(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Linux 插件模式：离屏壁纸窗口开始推流后一帧都没收到（零帧看门狗），关掉共享纹理采集并重建；只有 PipeWire 后端有。
+    #[cfg(target_os = "linux")]
+    fn recover_offscreen_dmabuf(&self, _expected_gen: u64, _label: &str) -> Result<(), String> {
         Ok(())
     }
 

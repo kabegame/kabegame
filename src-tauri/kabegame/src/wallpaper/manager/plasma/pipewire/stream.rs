@@ -23,7 +23,7 @@
 use std::ffi::{c_void, CString};
 use std::os::fd::AsRawFd;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, Once};
 use std::time::{Duration, Instant};
 
@@ -98,6 +98,8 @@ struct Inner {
     heartbeat_thread: Option<std::thread::JoinHandle<()>>,
     /// 连续拷帧失败次数（日志限频用）
     failures: AtomicU32,
+    /// 帧源交来的帧数（不论尺寸与协商状态），调用方的零帧看门狗读它
+    frames: Arc<AtomicU64>,
 }
 
 /// 定型后的缓冲种类与尺寸。
@@ -174,13 +176,15 @@ impl Heartbeat {
 }
 
 impl WallpaperStream {
-    /// 建节点并连接。`width` / `height` 是首帧的像素尺寸（之后帧尺寸变了会自动重新协商）。
+    /// 建节点并连接。`width` / `height` 是首帧的像素尺寸（之后帧尺寸变了会自动重新协商）。`frames` 由本流在每次收到帧源的帧时
+    /// 加一（早于尺寸与协商判断），调用方据此判断离屏采集是否出过帧。
     pub fn new(
         props: StreamProps,
         width: u32,
         height: u32,
         on_state: StateCallback,
         on_idle: IdleCallback,
+        frames: Arc<AtomicU64>,
     ) -> Result<Self, String> {
         PW_INIT.call_once(|| unsafe { pw_sys::pw_init(ptr::null_mut(), ptr::null_mut()) });
         let gpu = if props.dmabuf { gpu::get() } else { None };
@@ -211,6 +215,7 @@ impl WallpaperStream {
             }),
             heartbeat_thread: None,
             failures: AtomicU32::new(0),
+            frames,
         });
         // 先启动线程循环，之后对流的操作都持锁
         // SAFETY: thread_loop 有效。
@@ -487,6 +492,8 @@ impl Drop for Inner {
 impl OffscreenFrameSink for WallpaperStream {
     fn on_frame(&self, frame: OffscreenFrame<'_>) {
         let inner = &self.inner;
+        // 零帧看门狗看它：只要帧源交过帧就说明离屏采集在工作，尺寸 / 协商状态不影响
+        inner.frames.fetch_add(1, Ordering::Relaxed);
         // 流的尺寸取有效内容的尺寸：dmabuf 的缓冲（coded size）可能比画面大
         let (width, height) = match &frame {
             OffscreenFrame::Cpu { width, height, .. } => (*width, *height),

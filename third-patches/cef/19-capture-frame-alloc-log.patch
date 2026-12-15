@@ -1,0 +1,71 @@
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 2a1c327051d1f9d4b200895ef1be772e42659a8e..551bea6f9fe475e300aa358bacc0baea0b45c04b 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -985,5 +985,17 @@ patches = [
+     # for AMD. The exception is matched against the active GPU, so it depends
+     # on kabegame_identify_active_gpu_first on multi-GPU machines.
+     'name': 'kabegame_webgpu_interop_amd_mesa',
++  },
++  {
++    # kabegame: the frame pool behind CEF off-screen shared texture capture
++    # only DLOGged allocation failures, so release builds said nothing when
++    # FrameSinkVideoCapturerImpl stopped on the first frame ("Unable to
++    # allocate frame for first frame capture"). LOG them with the size,
++    # format and usages.
++    #
++    # Generated against the file after osr_win_remove_keyed_mutex_2575.patch
++    # (a Windows-only block earlier in FrameResources::Initialize); applies
++    # with or without it.
++    'name': 'kabegame_capture_frame_alloc_log',
+   }
+ ]
+diff --git a/patch/patches/kabegame_capture_frame_alloc_log.patch b/patch/patches/kabegame_capture_frame_alloc_log.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c27777225a436438a7c4712bf2e7cefb5850158
+--- /dev/null
++++ b/patch/patches/kabegame_capture_frame_alloc_log.patch
+@@ -0,0 +1,43 @@
++diff --git media/gfx/renderable_mappable_shared_image_video_frame_pool.cc media/gfx/renderable_mappable_shared_image_video_frame_pool.cc
++index 1f41a6da8d..e5f191c02f 100644
++--- media/gfx/renderable_mappable_shared_image_video_frame_pool.cc
+++++ media/gfx/renderable_mappable_shared_image_video_frame_pool.cc
++@@ -26,6 +26,7 @@
++ #include "media/base/format_utils.h"
++ #include "media/base/media_switches.h"
++ #include "media/base/video_frame.h"
+++#include "ui/gfx/buffer_usage_util.h"
++ 
++ namespace media {
++ 
++@@ -278,9 +279,17 @@ bool FrameResources::Initialize(VideoPixelFormat format,
++   shared_image_ = context->CreateSharedImage(
++       coded_size, buffer_usage, si_format, color_space, usage, sync_token_);
++   if (!shared_image_) {
++-    DLOG(ERROR) << "Failed to allocate shared image for frame: visible_size="
++-                << visible_size_.ToString()
++-                << ", si_format=" << si_format.ToString();
+++    // Kabegame: LOG instead of DLOG. The CEF off-screen capturer allocates its
+++    // frames here; when the very first allocation fails the capturer stops
+++    // for good (FrameSinkVideoCapturerImpl, "Unable to allocate frame for
+++    // first frame capture"), and release builds used to log nothing about
+++    // why. Include the buffer and shared image usages, which decide what the
+++    // GBM / native pixmap allocation was asked for.
+++    LOG(ERROR) << "Failed to allocate shared image for frame: visible_size="
+++               << visible_size_.ToString()
+++               << ", si_format=" << si_format.ToString()
+++               << ", buffer_usage=" << gfx::BufferUsageToString(buffer_usage)
+++               << ", usage=" << usage.ToString();
++     return false;
++   }
++   return true;
++@@ -350,7 +359,8 @@ scoped_refptr<VideoFrame> InternalRefCountedPool::MaybeCreateVideoFrame(
++     frame_resources = std::make_unique<FrameResources>(this, visible_size);
++     if (!frame_resources->Initialize(format_, color_space,
++                                      requires_cpu_access_)) {
++-      DLOG(ERROR) << "Failed to initialize frame resources.";
+++      // Kabegame: LOG instead of DLOG, see FrameResources::Initialize().
+++      LOG(ERROR) << "Failed to initialize frame resources.";
++       return nullptr;
++     }
++   }

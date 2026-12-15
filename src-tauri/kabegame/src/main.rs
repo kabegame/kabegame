@@ -14,6 +14,11 @@ fn main() {
         std::process::exit(kabegame::cli_main());
     }
 
+    // Linux：Chromium GPU 进程里的 Vulkan 设备对齐合成器的主显示设备（写 MESA_VK_DEVICE_SELECT）。
+    // 写环境变量，必须在单实例转发（会起多线程 tokio Runtime）与 CEF 之前。
+    #[cfg(all(feature = "standard", target_os = "linux"))]
+    kabegame::linux_gpu::align_vulkan_device_with_compositor();
+
     #[cfg(all(feature = "standard", not(target_os = "android"),))]
     {
         // 单例检测：若已有实例在运行则转发请求并退出（必须在 init_shortcut 之前，避免第二实例注册快捷键失败导致 panic）

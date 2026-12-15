@@ -19,6 +19,10 @@
 ### Fixed
 
 - Android：畅游开着时应用被系统回收，再从最近任务点开，主界面会出现在畅游的工具栏里、点 × 后整个应用退出，选文件也可能失效；现在会重新启动应用并自动重开这个站点。
+- Linux：NVIDIA 独显 + 核显的笔记本上，场景壁纸用开关绕过门控之后十几秒内设备丢失、退回预览图。Kabegame 启动时按合成器的主显示设备设 `MESA_VK_DEVICE_SELECT`，让 Chromium 的 Vulkan 设备与 GL 在同一块卡上。
+- Linux：AMD 显卡（Mesa ≥ 22）与 NVIDIA 混合显卡上场景壁纸默认拿不到 WebGPU 适配器、只显示预览图（`webgpu:no-adapter`）。自编 CEF 先认出在渲染的显卡再记驱动版本，并对 AMD + Mesa 放行 Vulkan 与 GL 互通。
+- Linux 插件模式（Plasma）：共享纹理离屏采集第一帧就分配不到缓冲时桌面一直是黑的。开始推流 5 秒内一帧都没收到，就改走共享内存并重建壁纸窗口。
+- 场景壁纸设备丢失后重建失败时，退回原因带上丢失的原因，不再只剩 `webgpu:no-adapter`。
 
 ## 开发侧
 
@@ -35,6 +39,8 @@
 
 ### Changed
 
+- 合成器主显示设备的探测从插件模式推流（`pipewire/device.rs`）挪到 `linux_gpu.rs`，进程内只探测一次，启动时对齐 Vulkan 设备与推流共用。
+- CEF 补丁 17–19：17 搬上游 CL 8605410（先认 active GPU 再记 GL 驱动版本，升到 Chromium 159 时删）；18 给软件渲染黑名单第 186 条加 AMD + Mesa ≥ 22 的例外；19 把离屏采集帧池的分配失败从 `DLOG` 改成 `LOG`，带上尺寸、格式与用途。
 - `release.yml` 的 gate 查三个子仓库：`packages/kabegame-types`、`packages/kabegame-plugin-sdk` 记录的提交上要有 `v<应用版本>` tag，`src-crawler-plugins` 记录的提交上要有 tag，缺了当场失败、不构建。
 - `deno task set-version` 接受 `v` 开头的版本号（文档与流水线报错里一直写的是 `set-version v<版本>`，原来会被拒），跑完打印发版步骤：先 types、再 plugin-sdk、插件仓库，最后主仓库更新子模块指针。
 - 命令行并入主程序：`src-tauri/kabegame-cli/` 删掉，代码搬进 `src-tauri/kabegame/src/cli/`，由新的 cargo feature `cli` 控制（只有桌面的 `standard` 打开）；构建脚本去掉 `kabegame-cli` 组件，`deno task b` 就是构建主程序。仓库内用新的 `deno task cli <子命令…>`：编出与 `deno task dev` 同一份 debug 主程序与它旁边的薄封装 `kabegame-cli`（`src/bin/kabegame-cli.rs`，等同于 `kabegame --cli`，三个桌面平台都随安装包装在主程序旁边）再运行它，命令在当前所在的目录里跑，标准输出只有命令自己的结果。顺带删掉主 crate 里空的 `default` feature，`tauri dev` 与裸 cargo 不再因为 feature 集不同互相掀翻主 crate 的编译缓存。

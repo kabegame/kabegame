@@ -1,0 +1,44 @@
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 7b0aeb55daef8812132a931fe4c1432a3df286ed..2a1c327051d1f9d4b200895ef1be772e42659a8e 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -976,5 +976,14 @@ patches = [
+     # first. Backport of https://crrev.com/c/8605410 (Chromium 159); drop it
+     # once CEF is based on 159 or later.
+     'name': 'kabegame_identify_active_gpu_first',
++  },
++  {
++    # kabegame: software rendering list entry 186 disables
++    # webgpu_on_vk_via_gl_interop, the only way Dawn gets a hardware adapter
++    # on Linux with GL compositing, for every GPU except Intel Gen12+ on
++    # Mesa >= 22 and NVIDIA >= 535.183.01. Add the same Mesa >= 22 exception
++    # for AMD. The exception is matched against the active GPU, so it depends
++    # on kabegame_identify_active_gpu_first on multi-GPU machines.
++    'name': 'kabegame_webgpu_interop_amd_mesa',
+   }
+ ]
+diff --git a/patch/patches/kabegame_webgpu_interop_amd_mesa.patch b/patch/patches/kabegame_webgpu_interop_amd_mesa.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc2b1d211eba94744c03e24861b5f0ac0dd36e4c
+--- /dev/null
++++ b/patch/patches/kabegame_webgpu_interop_amd_mesa.patch
+@@ -0,0 +1,19 @@
++diff --git gpu/config/software_rendering_list.json gpu/config/software_rendering_list.json
++index a7c3a650d5..08e8665881 100644
++--- gpu/config/software_rendering_list.json
+++++ gpu/config/software_rendering_list.json
++@@ -1499,6 +1499,14 @@
++             "op": ">=",
++             "value": "535.183.01"
++           }
+++        },
+++        {
+++          "vendor_id": "0x1002",
+++          "driver_vendor": "Mesa",
+++          "driver_version": {
+++            "op": ">=",
+++            "value": "22.0"
+++          }
++         }
++       ],
++       "features": [

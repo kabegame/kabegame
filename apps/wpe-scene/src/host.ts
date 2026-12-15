@@ -57,7 +57,7 @@ import { MEDIA_DEFAULT_INTERVAL_MS, mediaIntervalOf } from "./media/interval";
 import { MediaPending } from "./media/pending";
 import { SceneMedia, type MediaDelta, type SceneMediaSnapshot } from "./media/scene";
 import { closeCover, FLAG_STATUS, EMPTY_PROPS } from "./media/types";
-import { reasonsOf, SceneRenderError, SceneRenderer } from "./render";
+import { mergeLostReasons, reasonsOf, SceneRenderError, SceneRenderer } from "./render";
 import { emptyCursorInput, type CursorInputSnapshot } from "./render/cursor";
 import { canvasSize, type SceneStyle } from "./render/layout";
 import { ScreenResolution } from "./render/screenResolution";
@@ -251,6 +251,8 @@ export class SceneHost {
   private state: "idle" | "loading" | "ready" | "fallback" = "idle";
   private lastFallback = "";
   private lastLostAt = -Infinity;
+  /** 最近一次设备丢失的原因：丢失后的重建在取设备这一步失败时并进退回原因（`mergeLostReasons`），重建成功或退回之后清掉。 */
+  private lostReasons: string[] | null = null;
   private disposed = false;
   private paused = false;
   /**
@@ -2312,6 +2314,7 @@ export class SceneHost {
           return;
         }
         this.lastLostAt = now;
+        this.lostReasons = reasons;
         this.options.report.warn(`场景壁纸 ${this.options.imageId} 设备丢失，重建渲染器：`, reasons);
         void this.reload();
       },
@@ -2359,6 +2362,8 @@ export class SceneHost {
   }
 
   private fallback(reasons: string[]): void {
+    reasons = mergeLostReasons(this.lostReasons, reasons);
+    this.lostReasons = null;
     this.dropRenderer();
     // 退回预览图：场景不显示，声音也停（下次能渲染时重新开始）
     this.disposeSounds();
@@ -2868,6 +2873,8 @@ export class SceneHost {
         this.options.report.debug(
           `场景壁纸 ${this.options.imageId} 重新加载：${detail}，用时 ${Math.round(performance.now() - started)} ms（${load.summary()}）${this.sessionSummary()}`,
         );
+      // 设备丢失之后的重建成功了：丢失原因不再并进之后的退回原因
+      this.lostReasons = null;
       // 加载期间到达的增量不丢：与编译用的快照比较，差异再走一次应用函数（P3a）
       const pending = pendingChanges(this.properties, this.compiledWith);
       if (pending.size) this.applyChanges(pending);

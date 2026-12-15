@@ -800,6 +800,41 @@ impl<R: Runtime> WindowWallpaperManager<R> {
         self.align(&self.current_layout(), session_gen)
     }
 
+    /// 插件模式（PipeWire 推流）的零帧看门狗到点：壁纸窗口 `label` 开始推流后一帧都没收到（CEF 的共享纹理采集第一帧就分配
+    /// 不到缓冲、永久停止）。关掉本会话的共享纹理采集，按当前布局原地重建全部壁纸窗口（离屏 browser 改走 `OnPaint` 共享内存）。
+    /// 代数不符（窗口已重建过）、壁纸已关、不是 PipeWire 后端、共享纹理已被关掉过时什么都不做。
+    pub fn recover_offscreen_dmabuf(&self, expected_gen: u64, label: &str) -> Result<(), String> {
+        let mut active = self.lock_active();
+        if self.linux_backend != LinuxBackend::PipeWire
+            || !active.enabled
+            || active.generation != expected_gen
+        {
+            tracing::debug!(
+                "忽略过期的离屏零帧恢复请求（label={label}, expected_gen={expected_gen}, current_gen={}, enabled={}）",
+                active.generation,
+                active.enabled
+            );
+            return Ok(());
+        }
+        if !super::plasma::pipewire::disable_dmabuf_for_session() {
+            return Ok(());
+        }
+        tracing::warn!(
+            "壁纸窗口 {label} 开始推流后 {} s 内没有收到一帧（共享纹理离屏采集没有出帧），本会话改走共享内存并重建壁纸窗口",
+            wallpaper_window::FIRST_FRAME_TIMEOUT.as_secs()
+        );
+        active.generation = active.generation.wrapping_add(1).max(1);
+        let session_gen = active.generation;
+        let slots = std::mem::take(&mut *self.lock_slots());
+        drop(slots);
+        for slot_label in WALLPAPER_LABELS {
+            if let Err(e) = self.destroy_window(slot_label) {
+                tracing::warn!("{e}");
+            }
+        }
+        self.align(&self.current_layout(), session_gen)
+    }
+
     /// 持有管理器生命周期锁后实时重检 sink 身份与健康状态，再决定是否禁用 dmabuf、重建或拆除死连接窗口。
     pub fn recover_layer_shell(
         &self,

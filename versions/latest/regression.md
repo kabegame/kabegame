@@ -305,15 +305,15 @@ KC7、KC9、KC10、KC11（双引号除外）可以照流水线的结果勾上，
 | [x] | CI6 PE 子系统 | 本机 | 用 `.ps1` 里同样的偏移（`e_lfanew + 4 + 20 + 68`）读上面两个假 exe（控制台、图形各编一个）与 wine 自带的 `cmd.exe`、`notepad.exe` | 3、2、3、2 | 2026-12-12 Claude：符合 |
 | [x] | CI7 AUR 检查 | 本机 | 抽出 `aur-publish.yml` 查 deb 内容的那一段，`bsdtar` 换成吐清单的函数；给全的清单与缺 `usr/bin/kabegame-cli` 的清单 | 前者通过；后者报 `Missing usr/bin/kabegame-cli` 并退出 1 | 2026-12-12 Claude：符合 |
 | [x] | CI8 没有旧文件名 | 本机 | `grep -rn kabegame-cli-standard .github scripts` | 没有结果 | 2026-12-12 Claude：符合；`scripts/AGENTS.md` 里还有 `deno task b -c kabegame-cli` 的说明，归文档那一期 |
-| [ ] | CI9 `.ps1` 语法 | Windows | 用 Windows PowerShell 5.1 与 PowerShell 7 解析 `windows-cli-check.ps1` | 都能解析 | 未测：本机没有 PowerShell，只审读过（不用 7 才有的语法；2026-12-12 注释改成英文后整个文件只有 ASCII，不再需要 BOM），推标签时由 Windows job 顺带验证 |
-| [ ] | CI10 Linux job | CI | 推 `v4.7.1-ci-test-linux.<n>` 或全平台标签，看「Verify packages」 | 打印 `usr/bin/kabegame-cli: GLIBC_2.xx`（不超过 2.35）、`usr/bin/kabegame-cli --version: kabegame-cli <版本>`，rpm 那一行通过 | 未测 |
-| [ ] | CI11 macOS job | CI | 同上，看「Verify kabegame-cli」 | `Contents/MacOS` 里有 `kabegame`、`kabegame-cef-helper`、`kabegame-cli`，打印版本 | 未测 |
-| [ ] | CI12 Windows 安装包 | CI | 同上，看「Verify packages」与「Install for the command-line check」 | 清单里有 `kabegame-cli.exe`；装好后两个 exe 都在安装根、没有 `bin\`，子系统分别是 2、3 | 未测；runner 上没有 WebView2 时安装包会先下载它，日志里有一行说明 |
-| [ ] | CI13 PowerShell 7 | CI | 看「Verify the command line (PowerShell 7)」 | 六项全部 `ok` | 未测 |
-| [ ] | CI14 Windows PowerShell 5 | CI | 看「Verify the command line (Windows PowerShell 5)」 | 第一行是 `powershell: PowerShell 5.1… (Desktop)`，六项全部 `ok` | 未测 |
-| [ ] | CI15 cmd | CI | 看「Verify the command line (cmd)」 | 六项全部 `ok` | 未测 |
-| [ ] | CI16 卸载 | CI | 看「Uninstall after the command-line check」 | 两个 exe 消失，最好整个安装目录都没了；别的残留只出 warning | 未测 |
-| [ ] | CI17 artifact | CI | 下载三个桌面平台的 artifact | 没有单独的 `kabegame-cli-*`；deb、rpm、dmg 里的 `.app`、Windows 安装包里都有 `kabegame-cli` | 未测 |
+| [x] | CI9 `.ps1` 语法 | Windows | 用 Windows PowerShell 5.1 与 PowerShell 7 解析 `windows-cli-check.ps1` | 都能解析 | 2026-12-12 `v4.7.2-ci-test-windows.1`：Windows PowerShell 5.1.26100 与 PowerShell 7.6.10 都解析、跑完了整个脚本 |
+| [x] | CI10 Linux job | CI | 推 `v4.7.1-ci-test-linux.<n>` 或全平台标签，看「Verify packages」 | 打印 `usr/bin/kabegame-cli: GLIBC_2.xx`（不超过 2.35）、`usr/bin/kabegame-cli --version: kabegame-cli <版本>`，rpm 那一行通过 | 2026-12-12 `v4.7.2-ci-test.2`：符合：`usr/bin/kabegame-cli` 是 GLIBC_2.34，主程序 2.35，`--version` 打印 `kabegame-cli 4.7.2`，rpm 里有 `/usr/bin/kabegame-cli` |
+| [x] | CI11 macOS job | CI | 同上，看「Verify kabegame-cli」 | `Contents/MacOS` 里有 `kabegame`、`kabegame-cef-helper`、`kabegame-cli`，打印版本 | 2026-12-12 `v4.7.2-ci-test-macos.1`：符合：挂上 dmg 后 `Contents/MacOS` 里有 `kabegame`、`kabegame-cef-helper`、`kabegame-cli`（365 KB），`--version` 打印 `kabegame-cli 4.7.2`。`v4.7.2-ci-test.2` 时检查去找 `target/…/bundle/macos/Kabegame.app`，只打 dmg 时它已被 tauri 删掉，改成挂 dmg |
+| [x] | CI12 Windows 安装包 | CI | 同上，看「Verify packages」与「Install for the command-line check」 | 清单里有 `kabegame-cli.exe`；装好后两个 exe 都在安装根、没有 `bin\`，子系统分别是 2、3 | 2026-12-12 `v4.7.2-ci-test.2`：符合：清单里有 `kabegame-cli.exe`；装好后两个 exe 都在安装根、没有 `bin\`，子系统 2、3；runner 上有 WebView2（158.0） |
+| [x] | CI13 PowerShell 7 | CI | 看「Verify the command line (PowerShell 7)」 | 五项全部（不查直接跑主程序） `ok` | 2026-12-12 `v4.7.2-ci-test-windows.1`：五项全部 ok。`v4.7.2-ci-test.2` 时还查了「直接跑主程序」：PowerShell 对图形程序拿不到输出、文件是空的，那正是要用 `kabegame-cli` 的场合，已改成只在 cmd 里查 |
+| [x] | CI14 Windows PowerShell 5 | CI | 看「Verify the command line (Windows PowerShell 5)」 | 第一行是 `powershell: PowerShell 5.1… (Desktop)`，五项全部（不查直接跑主程序） `ok` | 2026-12-12 `v4.7.2-ci-test-windows.1`：五项全部 ok，PowerShell 5.1.26100 |
+| [x] | CI15 cmd | CI | 看「Verify the command line (cmd)」 | 六项全部 `ok` | 2026-12-12 `v4.7.2-ci-test.2` 与 `v4.7.2-ci-test-windows.1`：六项全部 ok，包括直接跑主程序重定向到文件 |
+| [x] | CI16 卸载 | CI | 看「Uninstall after the command-line check」 | 两个 exe 消失，最好整个安装目录都没了；别的残留只出 warning | 2026-12-12 `v4.7.2-ci-test.2` 与 `v4.7.2-ci-test-windows.1`：两个 exe 消失，整个安装目录也没了，没有 warning |
+| [x] | CI17 artifact | CI | 下载三个桌面平台的 artifact | 没有单独的 `kabegame-cli-*`；deb、rpm、dmg 里的 `.app`、Windows 安装包里都有 `kabegame-cli` | 2026-12-12：`v4.7.2-ci-test.2`（Linux）、`-windows.1`、`-macos.1` 的发布目录里都只有安装包，没有 `kabegame-cli-*`；deb、rpm、dmg 里的 `.app`、Windows 安装包里都有 `kabegame-cli`（见 CI10–CI12） |
 | [ ] | CI18 Release 页与 AUR | GitHub | 下一次正式发版 | 下载表格没有命令行那一行；AUR 发布那一步通过，装好的包里有可执行的 `/usr/bin/kabegame-cli` | 未测，要等发版 |
 
 ## Android：进程回收后点畅游卡片
@@ -338,3 +338,46 @@ KC7、KC9、KC10、KC11（双引号除外）可以照流水线的结果勾上，
 | [x] | OR7 `:restore` 进程退出 | Android（ColorOS），dev | OR2 之后 `adb shell ps -A \| grep kabegame` | 只有主进程，没有 `app.kabegame.dev:restore` 残留 | 2026-12-12 Claude：通过，`:restore` 在拉起主界面后约 20 ms 退出 |
 | [x] | OR8 国产系统 | Android（ColorOS） | 同 OR2 | 自杀后拉起主界面没有被「关联启动」拦截 | 2026-12-12 Claude：通过，两次启动都是 `BAL_ALLOW_VISIBLE_WINDOW` |
 | [ ] | OR9 进程里已有主界面时的孤儿 | Android，dev | 畅游单独成栈后，残留的畅游卡片在应用活着时被点开 | 不杀进程，交给主界面重开站点，残留卡片消失 | 未测：同一个任务栈下碰不到，等畅游单独成栈（`.claude/plans/android-surf-tasks` 点 1）后再测 |
+
+## Linux 场景壁纸的 WebGPU：选卡对齐、AMD 放行与插件模式黑屏
+
+2026-12-15。计划见 `.claude/plans/linux-webgpu-adapter/README.md`。三类报告：NVIDIA 混合显卡笔记本（niri）默认拿不到适配器、用开关绕过门控后十几秒内设备丢失；
+AMD 单卡（KDE 插件模式）默认拿不到适配器；AMD RX 7900 GRE 在插件模式下场景能渲染但桌面全黑。
+
+- Kabegame：`main` 里按合成器的主显示设备写 `MESA_VK_DEVICE_SELECT=<vid>:<did>!`，让 Chromium 与 Dawn 的 Vulkan 设备和 GL 在同一块卡上（`linux_gpu.rs`，合成器设备探测与插件模式推流共用）；
+  场景宿主设备丢失后的重建在取设备时失败，退回原因保留丢失原因（`mergeLostReasons`）；插件模式零帧看门狗（开始推流 5 s 内一帧都没收到就关共享纹理、重建壁纸窗口）。
+- CEF 补丁（要重编 CEF）：17 先认 active GPU 再记驱动版本（CL 8605410）；18 第 186 条放行 AMD + Mesa ≥ 22；19 帧池分配失败打普通日志。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | WG1 混合显卡默认渲染场景 | Linux Wayland，NVIDIA 独显 + 核显笔记本，合成器在独显上 | 不加任何参数启动（补丁 17、18 的 CEF），预览与桌面各开一张场景 | 日志 `Vulkan 设备对齐合成器的主显示设备 /dev/dri/renderD…：MESA_VK_DEVICE_SELECT=10de:…!`；场景开始渲染、不再设备丢失；gpu 报告里核显那条不带 NVIDIA 驱动版本，判定不命中第 47、186 条 | 真机未测，等报告者。补丁 17 之前要加 `--enable-features=ForceEnableWebGpuInterop`。2026-12-16 Claude：虚拟机复刻通过（CachyOS，PCI 地址照报告者：4070 在 `01:00.0`、virtio-gpu 在 `05:00.0` 且是 boot_vga 充当核显，niri 在 4070 上合成，22.04 构建的 4.7.2 deb）：默认参数 `requestAdapter()` 拿到 `nvidia/lovelace`，日志 `Vulkan 设备对齐合成器的主显示设备 /dev/dri/renderD129：MESA_VK_DEVICE_SELECT=10de:2786!`、GPU 进程环境里有它，virtio 那条驱动字符串为空，GL 收集之后的判定没有任何命中，桌面场景开始渲染（dmabuf）。旧 4.7.1 同环境是 `null`、virtio 带 NVIDIA 字符串、命中 #47 #56 #134 #186。主窗口预览没单独开；虚拟机里只有一块 Vulkan 设备，「不再设备丢失」要真机验证 |
+| [ ] | WG2 AMD 单卡默认渲染场景 | Linux，AMD 独显（Mesa ≥ 22），KDE 插件模式 | 不加任何参数启动（补丁 18 的 CEF） | `requestAdapter()` 拿到适配器，主窗口与桌面都显示场景 | 未测，等 #39 与第三位用户 |
+| [x] | WG3 单卡不写变量 | 本机 Linux（只有 4090 D 的 `renderD128`，4070 直通给了虚拟机） | `decide` 单测：一块 PCI 显卡时不连合成器、不写变量 | 跳过，原因「只有 1 块 PCI 显卡」 | 2026-12-15 Claude：单测通过；真机日志未看（没起 dev） |
+| [x] | WG4 用户自设选卡变量时不覆盖 | 单测 | `decide`：设了 `MESA_VK_DEVICE_SELECT` / `DRI_PRIME` / `__NV_PRIME_RENDER_OFFLOAD` / `VK_ICD_FILENAMES` / `VK_DRIVER_FILES` 任一（非空） | 跳过，原因「已设 …」；空值不算 | 2026-12-15 Claude：单测通过 |
+| [x] | WG5 对齐的其它分支 | 单测 | `decide`：两卡对齐到合成器那块、两块同型号、合成器节点不在 PCI 列表、取不到合成器、`KABEGAME_VK_ALIGN=0`、`KABEGAME_OZONE_PLATFORM=x11` | 两卡时写 `<vid>:<did>!`，其余跳过 | 2026-12-15 Claude：单测通过 |
+| [ ] | WG6 插件模式零帧自动降级 | Linux KDE 插件模式，AMD RX 7900 GRE（3440×1440） | 不设 `KABEGAME_PIPEWIRE_RENDER_NODE` 启动 | 日志出现「壁纸窗口 … 开始推流后 5 s 内没有收到一帧 … 改走共享内存并重建壁纸窗口」，约 5 s 后桌面出画面 | 未测，等第三位用户 |
+| [ ] | WG7 正常机器不触发看门狗 | 本机 KDE 插件模式（dmabuf 推流） | 切到插件模式、换几张壁纸、锁屏再解锁 | 日志没有零帧看门狗的 warn，推流一直是 dmabuf | 未测（没起 dev） |
+| [x] | WG8 看门狗判定 | 单测 | `first_frame_missing`：收到过帧、期间停过推流 | 只有「一帧都没有且一直在推」时降级 | 2026-12-15 Claude：单测通过 |
+| [x] | WG9 设备丢失的退回原因 | 单测 | `mergeLostReasons`：丢失后重建在取适配器 / 建设备失败、在别处失败、没有丢失过 | 只有第一种把 `webgpu:device-lost:…` 放在前面 | 2026-12-15 Claude：单测通过 |
+| [ ] | WG10 设备丢失的退回原因（真机） | 混合显卡笔记本 | 旧 CEF + `--enable-features=ForceEnableWebGpuInterop`、`KABEGAME_VK_ALIGN=0` 复现设备丢失 | 退回原因里能看到 `webgpu:device-lost:…`，后面是 `webgpu:no-adapter` | 未测，等报告者 |
+| [ ] | WG11 分配失败有日志 | 第三位用户的机器（补丁 19 的 CEF） | 不设 `KABEGAME_PIPEWIRE_RENDER_NODE`，抓 stderr / 日志 | 能看到 `Failed to allocate shared image for frame: visible_size=…, si_format=…, buffer_usage=…, usage=…` | 未测 |
+| [x] | WG12 CEF 补丁序列 | 本机 | `deno task patch cef --check`；内层三个补丁对 Chromium `156.0.8078.96` 的原文件 `git apply -p0 --ignore-whitespace` | 全部无模糊应用；19 在 `osr_win_remove_keyed_mutex_2575` 之后、之前都能应用 | 2026-12-15 Claude：通过 |
+| [x] | WG13 补丁后的 CEF 构建 | 本机（宿主） | `deno task build:chromium` | 能编过，`software_rendering_list.json` 经 `process_json.py` 校验通过 | 2026-12-16 Claude：在宿主增量编译通过（Chromium 构建不受只在 22.04 出包的限制），三个内层补丁 `successfully applied`，导出的 release `libcef.so` 带补丁 19 的两条日志字符串；22.04 虚拟机用它打出 4.7.2 deb |
+| [x] | WG14 合成器那块卡做不了 interop 时没有副作用 | 虚拟机（CachyOS，niri 在 virgl 上合成，4070 直通，4.7.2 deb） | 不加任何参数启动 | 点 1 照样对齐到合成器那块卡（`MESA_VK_DEVICE_SELECT=1af4:1050!`）；场景退回预览图（virgl 的 GL 没有 `GL_EXT_memory_object_fd` / `GL_EXT_semaphore_fd`，interop 起不来，`webgpu:no-adapter`）；GPU 进程不崩，主窗口与桌面正常显示 | 2026-12-16 Claude：通过，截图主窗口正常、桌面是场景预览图。virgl 的渲染器串带宿主 `NVIDIA GeForce RTX 4090 D`，Chromium 把 4070 认成 active、驱动版本记成 Mesa 26.3.2，只在虚拟机里出现 |
+
+## 标题栏的 QQ 群按钮
+
+2026-12-15。中文界面（简体、繁体）下，标题栏右上角 GitHub 图标左边加一个 QQ 群按钮，点开弹出群二维码（从群名片截图里抠出中间的灰底卡片，
+`src/assets/qq-group-qrcode.webp`）、一行提示「如果你遇到任何问题可加群得到快速解决」和底部的「我知道啦」。对话框不用 `ui/Dialog`：它在 setup 里调
+`useI18n()`，启动页不装 i18n 会抛错，`QqGroupDialog.vue` 照它的外观直接用 Reka 原语写。原图移到被忽略的 `ignore/qq-group-qrcode.jpg`，不打进安装包。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | QQ1 只在中文界面显示 | 单测 | 分别在 en / ja / ko / zh / zhtw 下挂标题栏 | 只有 zh、zhtw 有 QQ 按钮、排在 GitHub 左边，右栏最小宽度从 174px 变成 206px；按钮是 `app-no-drag` | 2026-12-15 Claude：`WindowTitleBar.test.ts` 通过 |
+| [x] | QQ2 弹窗开关 | 单测 | 点 QQ 按钮、再点一次；再打开后点「我知道啦」；切到英文 | 对话框经 Portal 挂到 body、带提示和二维码；再点按钮、点「我知道啦」都关掉；切英文后按钮消失 | 2026-12-15 Claude：通过 |
+| [x] | QQ3 类型检查 | 本机 | `vue-tsc --noEmit` | 无错误 | 2026-12-15 Claude：通过 |
+| [ ] | QQ4 真机外观 | 三个桌面平台 dev | 中文界面点 QQ 按钮 | 按钮与 GitHub 同大小、悬停底色一致；对话框居中在标题栏下面，二维码清晰、四角圆角透明、手机能扫出群 | 未测，dev 没在跑 |
+| [ ] | QQ5 启动页 | 桌面 dev（中文） | 启动页还没进主界面时点 QQ 按钮 | 正常弹出、不报 `Must be called at the top of a setup function`（没装 i18n） | 未测 |
+| [ ] | QQ6 切语言 | 桌面 dev | 设置里从中文切到英文、再切回来 | 按钮随语言出现 / 消失，右栏不挤压中间的路径胶囊 | 未测 |
+| [ ] | QQ7 和其它对话框叠放 | 桌面 dev（中文） | 开着别的对话框时点 QQ 按钮 | QQ 对话框盖在上面，原对话框不被关掉（标题栏带 `data-kb-persistent`）；关掉 QQ 对话框后原对话框还在 | 未测 |
+
