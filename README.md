@@ -134,7 +134,7 @@ V8 插件是自包含的 ES Module，适合使用 HTTP 请求、API 和 HTML 解
 
 ## 下载与平台
 
-桌面版是当前主要发布版本；`kabegame-cli` 是独立的可选工具，不随主程序安装。
+桌面版是当前主要发布版本。三个桌面平台的安装包都带有命令行工具 `kabegame-cli`，装好 Kabegame 就有，不用另外下载；它装在哪、怎么放进 `PATH` 见[命令行文档](https://kabegame.com/reference/cli/)。
 
 | 平台 | 下载文件 | 说明 |
 | --- | --- | --- |
@@ -143,7 +143,6 @@ V8 插件是自包含的 ES Module，适合使用 HTTP 请求、API 和 HTML 解
 | Debian / Ubuntu amd64 | `Linux-Kabegame-standard_<版本>_amd64.deb` | `sudo apt install ./<文件名>` |
 | Fedora / openSUSE x86_64 | `Linux-Kabegame-standard_<版本>_x86_64.rpm` | `sudo dnf install ./<文件名>` |
 | Arch Linux | AUR 包 [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) | `paru -S kabegame-bin`，每次发版自动同步 |
-| 命令行工具（可选） | `kabegame-cli-standard_<版本>_<平台>` | 无界面的 CLI，给自动化与插件开发用，**平常使用不需要**；三个桌面平台各一个 |
 | Android | `Kabegame_<版本>_android-preview.apk` | Android 8.0 及以上 |
 
 > [!WARNING]

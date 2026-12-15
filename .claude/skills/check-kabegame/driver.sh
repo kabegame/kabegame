@@ -6,9 +6,9 @@
 #   .claude/skills/check-kabegame/driver.sh --skip vue       # 只查 Rust
 #   .claude/skills/check-kabegame/driver.sh --skip cargo     # 只查前端类型
 #   .claude/skills/check-kabegame/driver.sh --mode android --skip vue
-#   .claude/skills/check-kabegame/driver.sh -c kabegame-cli
 #
-# 未显式给 -c/--component 时默认 `-c kabegame`。其余参数原样透传给 deno task check。
+# 未显式给 -c/--component 时默认 `-c kabegame`，现在也只有这一个组件（命令行在主程序里，
+# kabegame-cli 组件已删除，传它会直接报错）。其余参数原样透传给 deno task check。
 # 完整日志落在 .kabegame/debug/check/check-<时间戳>.log（该目录已 gitignore）。
 
 set -uo pipefail
@@ -31,10 +31,18 @@ fi
 # --- 组装参数：没给 -c/--component 就补默认组件
 ARGS=("$@")
 HAS_COMPONENT=0
+PREV=""
 for a in "${ARGS[@]:-}"; do
   case "$a" in
     -c|--component|-c=*|--component=*) HAS_COMPONENT=1 ;;
   esac
+  case "$PREV|$a" in
+    -c\|kabegame-cli|--component\|kabegame-cli|*\|-c=kabegame-cli|*\|--component=kabegame-cli)
+      echo "[check] kabegame-cli 组件已删除：命令行并入了主程序（cargo feature cli），-c kabegame 就会检查它。" >&2
+      exit 2
+      ;;
+  esac
+  PREV="$a"
 done
 if [ "$HAS_COMPONENT" -eq 0 ]; then
   ARGS=(-c kabegame "${ARGS[@]:-}")

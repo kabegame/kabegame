@@ -23,7 +23,7 @@ Android 视频源是 `content://` URI，FFmpeg 无法直接打开。改由 `Cont
 | 构建目标 | 视频实现 |
 |---------|---------|
 | Windows/macOS/Linux standard desktop | rsmpeg/FFmpeg（本机静态库 `bin/{platform}/{arch}/FFmpeg-build/install/`）；兼容副本 H.264/AAC MP4，缩略图首帧 JPEG |
-| kabegame-cli | rsmpeg/FFmpeg（同桌面） |
+| 命令行（`kabegame --cli` / `kabegame-cli`） | 就是桌面主程序的命令行模式，同上 |
 | Android（aarch64） | rsmpeg/FFmpeg（交叉编译静态库 `bin/android/arm64/FFmpeg-build/install/`，含 gif 编码器/muxer + palettegen/paletteuse/fps 滤镜）；缩略图为 **10fps GIF**（`run_ffmpeg_gif`），`content://` 经 `open_fd` → `/proc/self/fd/N` 读取。视频**宽高**仍由 `ContentIoProvider.get_video_dimensions`（Kotlin `MediaMetadataRetriever`）提供 |
 
 依赖门控（[../../src-tauri/kabegame-core/Cargo.toml](../../src-tauri/kabegame-core/Cargo.toml)）：`rsmpeg`/`rusty_ffmpeg` 现在 `cfg(not(target_os = "ios"))`（桌面 + Android，仅排除 iOS），与 V8/deno 同块。

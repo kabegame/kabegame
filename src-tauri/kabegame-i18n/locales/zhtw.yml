@@ -112,6 +112,7 @@ surf:
     address: "網址"
     collect: "下載本頁全部媒體"
     cancel: "取消下載"
+    openApp: "回到 Kabegame"
     openInBrowser: "在瀏覽器開啟"
     close: "關閉"
     closePopup: "關閉彈出視窗"

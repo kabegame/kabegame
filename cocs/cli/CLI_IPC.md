@@ -1,5 +1,13 @@
 # CLI 与应用 IPC
 
+命令行是主程序的 `--cli` 模式：第一个参数是 `--cli` 时，`kabegame` 的 `main()` 在单实例转发、CEF
+初始化与建窗口之前就转进 `cli::main()`（`src-tauri/kabegame/src/cli/`，cargo feature `cli`，只有桌面
+`standard` 打开），所以命令行进程不起 CEF、不建窗口、不唤起正在运行的主窗口。装在主程序旁边的
+`kabegame-cli`（`src-tauri/kabegame/src/bin/kabegame-cli.rs`）只在参数前补 `--cli` 交给主程序：Unix 上
+`exec` 成主程序，Windows 上是控制台程序，启动主程序并等它结束、转发退出码（Windows 的主程序是图形
+程序，release 构建下命令行模式自己接上父进程的终端，见 `cli/console.rs`）。下文的「CLI」都指这个命令行
+进程，它与图形界面的主程序是同一个可执行文件的两个进程。
+
 `kabegame-cli` 对数据与运行时状态采用“应用优先、本地回退”：主程序正在运行、IPC 协议兼容且两端
 指向同一个数据目录时，由主程序持有 Storage、Provider、插件缓存、任务调度和事件广播；否则 CLI
 才在自身进程初始化同一套 core 运行时。`pathql query` 是只读例外，总在 CLI 本进程执行。这样既保留
@@ -25,7 +33,7 @@
 2. `Status.dataDir` 与 CLI 的数据目录规范化后相同。
 
 两项都满足才选 `App`。socket / 命名管道地址按 `debug_assertions` 区分：debug 构建（`deno task dev` 的
-app、默认 debug 的 CLI）用 `kabegame-dev.sock` / `\\.\pipe\kabegame-app-dev`，release 构建用
+app、`deno task cli` 的命令行）用 `kabegame-dev.sock` / `\\.\pipe\kabegame-app-dev`，release 构建用
 `kabegame.sock` / `\\.\pipe\kabegame-app`，dev app 不会与已安装的 release 版抢同一地址。但这只按构建
 profile 区分，不按 `kabegame_data` 区分（debug 构建可以是 `--data prod`，release 构建也可以显式 `--data dev`），
 因此仍不能把“连得上”当成数据目录相同；`dataDir` 比对用于阻止 dev CLI 误操作 prod app（或反过来）。协议版本门控则保证新 CLI 不会
@@ -130,7 +138,7 @@ PROFILE 输出从语句开始到 reset/finalize 的毫秒耗时与 120 字符单
 ### 任务日志渲染
 
 core 的非插件任务日志存为 `{"_i18n":{"k":...,"p":{...}}}` 载荷，界面由 `TaskLogDialog.vue` 翻译。
-CLI 在 `src/task_log.rs` 做同样的事：文案唯一来源是前端 `packages/kabegame-i18n/src/locales/<lang>/tasks.json`
+CLI 在 `src-tauri/kabegame/src/cli/task_log.rs` 做同样的事：文案唯一来源是前端 `packages/kabegame-i18n/src/locales/<lang>/tasks.json`
 （`include_str!` 编译期嵌入，不在 Rust 侧另抄），当前语言缺 key 回退 en，非载荷或未知 key 原样输出。
 语言跟随应用设置：提交任务的命令选定后端后调用 `Backend.language()`——app 模式经
 `SettingsGetLanguage` IPC 取主程序的值，local 模式取本进程 `Settings::get_resolved_language()`。
@@ -147,8 +155,13 @@ CLI 在 `src/task_log.rs` 做同样的事：文案唯一来源是前端 `package
 
 ## 涉及文件
 
-- `src-tauri/kabegame-cli/src/backend.rs`
-- `src-tauri/kabegame-cli/src/main.rs`
+- `src-tauri/kabegame/src/main.rs`（`--cli` 分流）
+- `src-tauri/kabegame/src/bin/kabegame-cli.rs`（薄封装）
+- `src-tauri/kabegame/src/cli/mod.rs`（入口与子命令分发）
+- `src-tauri/kabegame/src/cli/args.rs`（clap 参数）
+- `src-tauri/kabegame/src/cli/backend.rs`
+- `src-tauri/kabegame/src/cli/plugin.rs`、`data.rs`、`task.rs`、`pathql.rs`、`log_tail.rs`、`task_log.rs`
+- `src-tauri/kabegame/src/cli/console.rs`（Windows 发布版接上终端）
 - `src-tauri/kabegame-core/src/commands/task.rs`
 - `src-tauri/kabegame-core/src/ipc/`
 - `src-tauri/kabegame/src/ipc/handlers/`

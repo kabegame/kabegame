@@ -6,9 +6,9 @@
 // metadata 来源：
 //   - 一个 JSON 文件（单个 metadata 对象）；
 //   - --db：从 run-cli.sh 所用数据目录的 images.db 取最近一次 <task-plugin>（默认 <plugin-id>-test）
-//     任务里的一条 metadata。默认 dev CLI 的 .kabegame/debug/data；--release 或 KB_CLI_PROFILE=release
-//     取 release CLI 的系统用户数据目录。
 //     任务里的一条 metadata，可用 --where 追加条件，如 "json_extract(m.data,'$.comment_count')>0"。
+//     默认 dev 命令行（`deno task cli` 编出的 target-dev/debug/kabegame-cli）的 .kabegame/debug/data；
+//     --release 或 KB_CLI_PROFILE=release 取安装版（PATH 里的 kabegame-cli）的系统用户数据目录。
 // 渲染方式与 app 的 ImagePluginDescriptionPanel 一致：ejs.render(tpl, { metadata })，外面包一层
 // 同款 iframe 外壳样式（:root 的 --anime-* 取 app 默认值、body padding 8px）。
 // 只做静态渲染：模板里依赖 window.__bridge 的异步逻辑不会执行。

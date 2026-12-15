@@ -15,8 +15,7 @@ Kabegame 是一个由 Deno 构建系统编排的 monorepo。Vue 前端、Tauri �
 ├── packages/                     # 共享前端包、类型与插件 SDK
 ├── src-tauri/
 │   ├── kabegame-core/            # 爬虫、插件、存储等共享 Rust 核心
-│   ├── kabegame/                 # 桌面与 Android Tauri GUI
-│   ├── kabegame-cli/             # 无界面命令行工具
+│   ├── kabegame/                 # 桌面与 Android Tauri GUI；src/cli/ 是命令行（kabegame --cli），src/bin/kabegame-cli.rs 是旁边的薄封装
 │   ├── tauri-runtime-kbcef/        # 自研桌面 Tauri CEF runtime
 │   ├── pathql-rs/                # PathQL 查询引擎
 │   ├── wpesl2wgsl/               # WPE 着色器 → WGSL 翻译器（编成 wasm，给场景壁纸渲染器用）
@@ -29,7 +28,7 @@ Kabegame 是一个由 Deno 构建系统编排的 monorepo。Vue 前端、Tauri �
 ```
 
 - `apps/kabegame/` 只负责主应用前端；跨应用组件、composable、类型与 i18n 放在 `packages/`。
-- `src-tauri/kabegame-core/` 是 GUI 与 CLI 共享的业务核心；`src-tauri/kabegame/` 负责 Tauri 壳和平台接线。
+- `src-tauri/kabegame-core/` 是共享的业务核心；`src-tauri/kabegame/` 负责 Tauri 壳和平台接线，命令行也是它的一种运行方式：第一个参数是 `--cli` 时主程序不建窗口、不起 CEF，只当命令行用，随安装包装在主程序旁边的 `kabegame-cli` 等同于 `kabegame --cli`。
 - `src-tauri/tauri-plugin-*/` 收纳平台能力，与应用和共享 Rust 库同级。应用路径与数据目录计算统一归 `tauri-plugin-pathes` 管理。
 - `src-crawler-plugins/` 中的插件以 JavaScript / TypeScript 编写，并打包成 `.kgpg`。
 - `third/` 尽量保持接近上游；Kabegame 的定制通过 `third-patches/` 的有序补丁维护。

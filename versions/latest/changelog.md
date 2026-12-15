@@ -4,6 +4,8 @@
 
 ### Added
 
+- 桌面三个平台的任务栏显示任务进度（同 Chrome 下载文件时）：Windows 的任务栏按钮、Linux 的启动器图标（KDE Plasma、Ubuntu Dock 等）、macOS 的 Dock 图标上显示开始最早、还没结束的那个任务的进度；任务还没报过进度时 Windows 显示走马灯。Linux / macOS 另在图标上显示在跑的任务数，只有一个时不显示。
+
 ### Changed
 
 - 网页 / 场景壁纸显示不了时，红字原因改到缩略图正中显示（原来在底部）。
@@ -22,19 +24,26 @@
 
 ### Added
 
+- `tauri-runtime-kbcef` 实现 `set_progress_bar` / `set_badge_count` / `set_badge_label`（原来是空实现，`taskbar.rs`）：Windows 走 `ITaskbarList3`，Linux 在会话总线上发 Unity LauncherEntry 信号（不依赖 libunity），macOS 交给 tao 的 Dock 进度条与角标。应用侧新增 `taskbar_progress.rs`，只订阅全局事件广播器的任务事件，不改任务调度器。见 `cocs/downloader-tasks/TASKBAR_PROGRESS.md`。
+
 - kabegame-dev MCP 加 `settings_get` / `settings_set`：快捷读写应用设置（后端设置、前端本地偏好、壁纸目标），写完给出改回去要传的值。
 - dev 命令框架 `listenDevCmd`（`apps/kabegame/src/api/devCmd.ts`）：前端像 `listen` 一样登记命令，开发工具经 CDP 按名字调、等返回，只有 dev 构建才挂。kabegame-dev 原来往主窗口塞的临时 JS（调应用命令、页面状态、预览、屏外宿主）都改走它，工具与 REST 的接口不变。命令的类型在新的共享包 `packages/kabegame-dev-mcp-bridge`，前端与工具两边对不上就编译不过。
 - 发布流水线加 Android job：在 `ubuntu-22.04` 上出 `Kabegame_<版本>_android-preview.apk`（arm64），用仓库 secret 里的发版 key 签名并核对证书指纹，随桌面三平台一起挂到 Release、写进下载说明表格。
 - 安卓发版包用密钥轮换签名（`scripts/android-signing.ts`）：Gradle 仍用旧 key 签，复制到 `.kabegame/release/` 时用 apksigner 带上轮换凭证 `signing-lineage.bin` 重签，Android 13 起认新 key、12 及以下认旧 key。全仓库忽略 `*.jks` / `*.keystore` / `*.p12`。
 - `deno task build:v8 --prebuilt` / `--pack`：Android 的 rusty_v8 静态库照 CEF 的做法发预编译包到 `kabegame-cef-builds`，按 v8 版本、子模块提交与补丁内容的指纹取包，CI 与只做 App 的开发者不用再编 V8。下载与校验的代码从 `build-chromium.ts` 抽到 `scripts/prebuilt-releases.ts`，两者共用。
+- `@kabegame/types`、`@kabegame/plugin-sdk` 两个子仓库各加发布流水线 `.github/workflows/publish.yml`：推到 `main` 时 npm 上没有 `package.json` 的版本，就预检（`npm pack` 出的包里文件齐不齐；types 装包后按插件模板的编译选项做类型检查，plugin-sdk 从 npm 装同版本的 types、构建、对 `test-d/smoke.ts` 做类型检查）、用 npm trusted publishing 发布（仓库里没有 npm token，自动附来源证明），npm 上看得到之后才打 `v<版本>` tag。以前手动发，4.7.0、4.7.1 漏发了。
 
 ### Changed
 
+- `release.yml` 的 gate 查三个子仓库：`packages/kabegame-types`、`packages/kabegame-plugin-sdk` 记录的提交上要有 `v<应用版本>` tag，`src-crawler-plugins` 记录的提交上要有 tag，缺了当场失败、不构建。
+- `deno task set-version` 接受 `v` 开头的版本号（文档与流水线报错里一直写的是 `set-version v<版本>`，原来会被拒），跑完打印发版步骤：先 types、再 plugin-sdk、插件仓库，最后主仓库更新子模块指针。
 - 命令行并入主程序：`src-tauri/kabegame-cli/` 删掉，代码搬进 `src-tauri/kabegame/src/cli/`，由新的 cargo feature `cli` 控制（只有桌面的 `standard` 打开）；构建脚本去掉 `kabegame-cli` 组件，`deno task b` 就是构建主程序。仓库内用新的 `deno task cli <子命令…>`：编出与 `deno task dev` 同一份 debug 主程序与它旁边的薄封装 `kabegame-cli`（`src/bin/kabegame-cli.rs`，等同于 `kabegame --cli`，三个桌面平台都随安装包装在主程序旁边）再运行它，命令在当前所在的目录里跑，标准输出只有命令自己的结果。顺带删掉主 crate 里空的 `default` feature，`tauri dev` 与裸 cargo 不再因为 feature 集不同互相掀翻主 crate 的编译缓存。
 - 仓库里打包爬虫插件不再调用 `kabegame-cli`，由 `src-crawler-plugins/package-plugin.ts` 自己校验、写出 `.kgpg`：`deno task dev`、`deno task b`、`deno task build:web` 之前不用再先编 release 版 `kabegame-cli`。
-- 桌面三个平台的流水线不再单独编 `kabegame-cli`，artifact 与发布页也不再有 `kabegame-cli-*` 文件：它随 `tauri build` 编进安装包，所以「Verify packages」改查包里的封装——Linux 在解开的 deb 里去掉显示环境跑 `kabegame-cli --version`、rpm 查有 `/usr/bin/kabegame-cli`，macOS 从 `.app` 里跑 `--version`，Windows 查安装包清单。Windows 另把安装包静默装到临时目录，用装好的 `kabegame-cli.exe` 在 PowerShell 7、Windows PowerShell 5、cmd 里各跑一遍（等命令结束、直接跑主程序、管道、退出码、带空格 / `&` / `%` 的参数），再静默卸载看残留，脚本在 `.github/scripts/windows-cli-check.ps1` 与 `.cmd`。Release 的下载表格去掉命令行那一行；AUR 包检查并给 `/usr/bin/kabegame-cli` 加执行权限。
+- 桌面三个平台的流水线不再单独编 `kabegame-cli`，artifact 与发布页也不再有 `kabegame-cli-*` 文件：它随 `tauri build` 编进安装包，所以「Verify packages」改查包里的封装——Linux 在解开的 deb 里去掉显示环境跑 `kabegame-cli --version`、rpm 查有 `/usr/bin/kabegame-cli`，macOS 挂上 dmg、从里面的 `.app` 跑 `--version`，Windows 查安装包清单。Windows 另把安装包静默装到临时目录，用装好的 `kabegame-cli.exe` 在 PowerShell 7、Windows PowerShell 5、cmd 里各跑一遍（等命令结束、管道、退出码、带空格 / `&` / `%` 的参数；cmd 里另外直接跑主程序），再静默卸载看残留，脚本在 `.github/scripts/windows-cli-check.ps1` 与 `.cmd`。Release 的下载表格去掉命令行那一行；AUR 包检查并给 `/usr/bin/kabegame-cli` 加执行权限。
 - 前端去掉生成的 PathQL 客户端 `@kabegame/pathql-client`：真正用到的只有路径段转义的 `encodeSeg` / `decodeSeg`，改写成普通文件 `apps/kabegame/src/utils/pathqlSegment.ts`。`deno task pathql:generate` 与流水线里的那一步随之删除，新 checkout 不用再先编 `kabegame-cli` 生成代码；CLI 的 `pathql generate` 保留。
 - Android 流水线不再编宿主的 FFmpeg 与 `kabegame-cli`：内置插件包改从 `kabegame/crawler-plugins` 的 Release 下载，版本取 `src-crawler-plugins` 记录的提交对应的 tag，没发版就报错停下。也不再检出 `src-crawler-plugins` 子模块。
+- 文档与技能跟上命令行并入主程序：用户文档（四份 README、文档站的命令行参考、打包与发布、开发总览、安装与 Android 说明）不再有单独下载命令行的说明，改写各平台装在哪、Windows 用 PowerShell 把安装目录加进用户级 `PATH`、macOS 软链到 `/usr/local/bin`，仓库内用 `deno task cli`；`AGENTS.md`、`scripts/AGENTS.md` 与 `cocs/` 下的文档改指 `src-tauri/kabegame/src/cli/` 与 `src/bin/kabegame-cli.rs`，`LINUX_BUILD_WORKFLOW.md` 的构建步骤按现在的三步重写（不再引用早已不存在的 guest 一键构建脚本）。`kabegame-plugin` 技能的 `run-cli.sh` 与插件仓库的 `run-crawler-plugin` driver 先 `deno task cli --version` 编好、再直接运行 `target-dev/debug/kabegame-cli`，`--release` 改用 `PATH` 里安装版的 `kabegame-cli`，driver 删掉早已失效的数据目录参数、超时改发 SIGINT；`check-kabegame` / `test-kabegame` 的 driver 收到 `kabegame-cli` 直接报错并给出替代写法。
+- 删掉前端 i18n 包里的 `help` 命名空间（五种语言的 `help.json`）：帮助页早已下架，这些文案在应用里没有引用。
 - `build.yml` 按平台拆成 `build-macos.yml` / `build-linux.yml` / `build-windows.yml` / `build-android.yml`，彼此不依赖，`build.yml` 只负责挑平台。测试标签可以只跑一个平台：`v<版本>-ci-test-<平台>.<序号>`（如 `v4.7.2-ci-test-android.1`），不带平台还是全跑；写错的标签由新的 `select` job 报错。
 - 测试标签只读 main 的构建缓存、自己不再存（FFmpeg、Qt、MSYS2、Gradle，加上原来就有的 Rust）：别的标签读不到它存的，却会占掉仓库 10 GB 的缓存配额。
 - 发布流水线的 publish job 三步（建 Release、changelog 归档、合并 `main`）改成幂等，中途哪一步挂掉都可以直接 re-run 补完，不用人工收尾。

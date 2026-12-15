@@ -1,33 +1,29 @@
 ---
 title: 打包与发布
-description: 下载 kabegame-cli，把插件打成 .kgpg、本地试跑、安装，再发布到官方商店或自建源。
+description: 用随 Kabegame 安装的 kabegame-cli 把插件打成 .kgpg、本地试跑、安装，再发布到官方商店或自建源。
 ---
 
-插件写好之后，要经过四步才能到用户手里：打成 `.kgpg` 单文件 → 在本机试跑 → 装进 Kabegame → 发布。这四步都用 `kabegame-cli` 完成，不需要克隆 Kabegame 的源码仓库。
+插件写好之后，要经过四步才能到用户手里：打成 `.kgpg` 单文件 → 在本机试跑 → 装进 Kabegame → 发布。这四步都用随 Kabegame 安装的 `kabegame-cli` 完成，不需要克隆 Kabegame 的源码仓库。
 
 ## 准备 `kabegame-cli`
 
-`kabegame-cli` 不随 Kabegame 应用安装，要单独下载。打开 [GitHub Releases 最新版](https://github.com/kabegame/kabegame/releases/latest)，在 Assets 里下载对应平台的文件：
+`kabegame-cli` 随 Kabegame 应用一起安装，装好应用就有，不用另外下载。它在各平台的位置：
 
-| 平台 | 文件名 |
+| 平台 | 位置 |
 |---|---|
-| Windows x64 | `kabegame-cli-standard_<版本>_windows_x64.exe` |
-| macOS（Apple 芯片） | `kabegame-cli-standard_<版本>_macos_aarch64` |
-| Linux x64 | `kabegame-cli-standard_<版本>_linux_amd64` |
+| Linux（deb、rpm、AUR） | `/usr/bin/kabegame-cli`，已经在 `PATH` 里 |
+| macOS | `/Applications/Kabegame.app/Contents/MacOS/kabegame-cli` |
+| Windows | 安装目录下的 `kabegame-cli.exe`，默认是 `%LOCALAPPDATA%\Kabegame` |
 
-Android 没有 CLI。下载后把文件改名为 `kabegame-cli`（Windows 为 `kabegame-cli.exe`），放进 `PATH` 里的某个目录，或者之后用完整路径调用。macOS / Linux 还要加上可执行权限；macOS 上的文件没有签名，还要去掉隔离标记：
+Android 没有命令行。macOS 上建议软链到 `/usr/local/bin`，Windows 上把安装目录加进 `PATH`，具体命令见 [命令行参考 · 启动与定位](/reference/cli/#启动与定位)；不想改 `PATH` 也可以每次用完整路径调用。装好后确认一下：
 
 ```bash
-chmod +x kabegame-cli
-xattr -d com.apple.quarantine kabegame-cli   # 仅 macOS
 kabegame-cli --version
 ```
 
-:::tip[CLI 与应用用同一个版本]
-CLI 会优先把任务交给正在运行的 Kabegame 应用执行，双方的 IPC 协议版本不兼容时会退回在 CLI 自己的进程里运行。下载和已安装应用相同版本的 CLI，行为最一致。
-:::
+命令行和应用是同一个程序、同一个版本，升级应用时它也跟着升级。它会优先把任务交给正在运行的 Kabegame 应用执行，应用没开时才在自己的进程里运行。
 
-发布版 CLI 和 Kabegame 应用使用同一个系统用户数据目录：`plugin import` 装的插件，应用里能直接看到。
+命令行和 Kabegame 应用使用同一个系统用户数据目录：`plugin import` 装的插件，应用里能直接看到。
 
 ## 准备插件目录
 
@@ -50,7 +46,7 @@ kabegame-plugin-my-plugin/
 └── docs/doc.md         # 插件文档（kbDoc）
 ```
 
-模板 `package.json` 的 `devDependencies` 从 npm 安装 `@kabegame/plugin-sdk` 和 `@kabegame/types`，版本与生成模板的 CLI 一致（如 `^4.5.1`）：
+模板 `package.json` 的 `devDependencies` 从 npm 安装 `@kabegame/plugin-sdk` 和 `@kabegame/types`，版本与生成模板的 Kabegame 一致（如 `^4.5.1`）：
 
 ```json
 "devDependencies": {

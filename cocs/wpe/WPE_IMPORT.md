@@ -83,7 +83,7 @@ MediaFormat { key: "x-wpe/scene", .. } // 占位
 ## 三、发现与识别
 
 **WPE 由 cargo feature `wpe` 控制**：`kabegame-core` 的 `wpe`，`kabegame` 的 `wpe`（`standard` 依赖它，同时带上
-`realfft`、`rustfft` 与 `windows` 的音频 / WinRT feature），`kabegame-cli` 的依赖声明。三个桌面平台开启，Android / Web 不开。
+`realfft`、`rustfft` 与 `windows` 的音频 / WinRT feature）；命令行是主程序的 `--cli` 模式，同样带它。三个桌面平台开启，Android / Web 不开。
 
 | 随 `wpe` 编译 | 所有构建都编译 |
 | --- | --- |

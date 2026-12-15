@@ -134,7 +134,7 @@ V8 plugins are self-contained ES modules, well suited to collecting via HTTP req
 
 ## Download & Platforms
 
-The desktop version is the primary release; `kabegame-cli` is a separate, optional tool that is not installed with the main app.
+The desktop version is the primary release. The installers for all three desktop platforms include the command-line tool `kabegame-cli`, so installing Kabegame gives you the CLI with nothing extra to download; see the [CLI docs](https://kabegame.com/reference/cli/) for where it is installed and how to add it to your `PATH`.
 
 | Platform | Download | Notes |
 | --- | --- | --- |
@@ -143,7 +143,6 @@ The desktop version is the primary release; `kabegame-cli` is a separate, option
 | Debian / Ubuntu amd64 | `Linux-Kabegame-standard_<version>_amd64.deb` | `sudo apt install ./<filename>` |
 | Fedora / openSUSE x86_64 | `Linux-Kabegame-standard_<version>_x86_64.rpm` | `sudo dnf install ./<filename>` |
 | Arch Linux | AUR package [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) | `paru -S kabegame-bin`, synced on every release |
-| Command-line tool (optional) | `kabegame-cli-standard_<version>_<platform>` | Headless CLI for automation and plugin development, **not needed for normal use**; one per desktop platform |
 | Android | `Kabegame_<version>_android-preview.apk` | Android 8.0 and later |
 
 > [!WARNING]

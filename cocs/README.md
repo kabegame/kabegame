@@ -139,7 +139,7 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
     原地入库按路径幂等，下载产物整目录移到下载目录、去重命中时删除）、**目录哈希**（`wpe::dir_hash`：相对路径排序 + 域前缀，`hash` / `size` 取整个目录，
     存量行由回填作业 `wpe_dir_hash` 重算）、**经 Web 服务器传输**（`/file/<目录>` 返回文件清单、目录内文件流式返回，`kabegame-server` 插件 + SDK
     `downloadWpeWallpaper` 把另一台机器上的壁纸整目录传过来）、格式表占位条目、
-    **`wpe` feature 门控**（桌面主程序与 CLI 开启，Android / Web 不开；三个桌面平台都能导入与预览，Linux 没有桌面壁纸）、Steam 库发现与手选文件夹的两层扫描、导入时的 `WPE/<genre|rating|feature>/<tag>` 标签（作者 `tags` + WPE 工坊缓存的 Steam 标签，缓存没有时从 `project.json` 推导；key 是 Steam 原文，名称按语言翻译）、WPE 安装目录设置 `wpeEngineDir`（为空时查 Steam 库或从库内壁纸往上找并写入，壁纸设置可覆盖）、`wpe-import` 内建任务与「壁纸」收集入口、
+    **`wpe` feature 门控**（桌面主程序开启，命令行在主程序里、同样带它，Android / Web 不开；三个桌面平台都能导入与预览，Linux 没有桌面壁纸）、Steam 库发现与手选文件夹的两层扫描、导入时的 `WPE/<genre|rating|feature>/<tag>` 标签（作者 `tags` + WPE 工坊缓存的 Steam 标签，缓存没有时从 `project.json` 推导；key 是 Steam 原文，名称按语言翻译）、WPE 安装目录设置 `wpeEngineDir`（为空时查 Steam 库或从库内壁纸往上找并写入，壁纸设置可覆盖）、`wpe-import` 内建任务与「壁纸」收集入口、
     WPE 行的色盘来源（视频从 `compatible_path` 抽帧，网页 / 场景取 `schemecolor` 的作者值、没有则预览图）、
     删除 / 整理 / 原生壁纸的按类型分流护栏（删除再按来源分流：工坊订阅与 WPE 自带工程只删记录、目录留在磁盘，`myprojects` 与手选目录随记录进回收站，见 `wpe::WpeDeleteGuard`），以及壁纸窗口复现作者视频属性（作者值取自图片 metadata + Kabegame 覆盖）；壁纸窗口（窗口模式每块在线屏一个，label 池见 [wallpaper/MULTI_SCREEN.md](wallpaper/MULTI_SCREEN.md)）为 `index.html?window=wallpaper&slot=<序号>` + `WallpaperWindow.vue`（IPC / init 看门狗 + 后端 ping 看门狗 / 握手，按后端的布置读壁纸目标）+ 纯渲染组件 `Wallpaper.vue`（铺放与过渡，每个壁纸一层 `ImageContent` 壁纸变体）；
     **web 导入与预览内嵌**：`x-wpe/web` 入库（`compatible_path` 为空）、`WpeWallpaperContent` 的网页 iframe（sandbox `file:` iframe，`src` 直接取壁纸目标的 `webEntry`，由补丁 05 允许应用页赋 `file:` src；不参与双层过渡、切走即销毁）、
@@ -391,7 +391,7 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - 适用场景：插件升级后历史图片详情或搜索片段变化；排查 metadata 迁移失败或很慢、缓存未刷新、去重合并、版本编码（a.b.c 每段 ≤255）问题。
 
 - [crawler/V8_RUNTIME.md](crawler/V8_RUNTIME.md)
-  - 主题：V8 爬虫运行时（桌面 + Android/aarch64，仅 iOS 不支持）的 Web 平台全局、`crawl(common, custom)` 的 `common.isDryRun` 与 `Kabegame.*` 宿主桥（含每任务隔离的 `Kabegame.fs` 与虚拟路径媒体工具 `Kabegame.ffmpeg`）。涵盖 `plugin-runtime` feature 门控（主 app 启用、CLI 排除 deno/rusty_v8）、标准 `fetch` 使用、任务请求头合并、相对 URL 解析差异、SDK 保留工具模块；**文件系统挂载**（`data` / `cache` / `tmp` 可写，路径类变量冻结出的只读 `input`，含 Android `content://` 单文件）；`downloadImage` 的 `relocate` 选项（VFS 路径移走而不是复制，目录即 Wallpaper Engine 壁纸目录）与 SDK 的 `downloadWpeWallpaper`；**运行时架构**（设备端共享 baseline startup snapshot 缓存、fresh fallback、当前 fingerprint=4、V8 版本/CRC 校验、`deno_crypto` cppgc restore 后初始化；**每任务独占 current_thread runtime**，不可借用多线程 runtime 的 `Handle::block_on`，否则 deno_core op 轮询任务跨线程竞争、任务卡死或进程 abort）；**网络宿主化**（`op_kabegame_fetch`/`op_kabegame_to` 走 `reqwest`，不引入 `deno_fetch`/`deno_net`/`deno_tls`，`Response`/`Headers` 在 `prelude.js` 自实现）；**Android 交叉编译**（官方无 Android 预编译，仓库自带 `bin/android/` 自建产物 + mode-plugin 注入 `RUSTY_V8_ARCHIVE`/`RUSTY_V8_SRC_BINDING_PATH`、`V8_FROM_SOURCE` 自建流程、NDK libc++、`RustPlugin.kt` ABI 收敛；WebView 后端另见 [crawler/ANDROID_WEBVIEW_CRAWLER.md](crawler/ANDROID_WEBVIEW_CRAWLER.md)）。
+  - 主题：V8 爬虫运行时（桌面 + Android/aarch64，仅 iOS 不支持）的 Web 平台全局、`crawl(common, custom)` 的 `common.isDryRun` 与 `Kabegame.*` 宿主桥（含每任务隔离的 `Kabegame.fs` 与虚拟路径媒体工具 `Kabegame.ffmpeg`）。涵盖 `plugin-runtime` feature 门控（主 app 启用；命令行就是主程序，local 模式同样在命令行进程里跑 V8）、标准 `fetch` 使用、任务请求头合并、相对 URL 解析差异、SDK 保留工具模块；**文件系统挂载**（`data` / `cache` / `tmp` 可写，路径类变量冻结出的只读 `input`，含 Android `content://` 单文件）；`downloadImage` 的 `relocate` 选项（VFS 路径移走而不是复制，目录即 Wallpaper Engine 壁纸目录）与 SDK 的 `downloadWpeWallpaper`；**运行时架构**（设备端共享 baseline startup snapshot 缓存、fresh fallback、当前 fingerprint=4、V8 版本/CRC 校验、`deno_crypto` cppgc restore 后初始化；**每任务独占 current_thread runtime**，不可借用多线程 runtime 的 `Handle::block_on`，否则 deno_core op 轮询任务跨线程竞争、任务卡死或进程 abort）；**网络宿主化**（`op_kabegame_fetch`/`op_kabegame_to` 走 `reqwest`，不引入 `deno_fetch`/`deno_net`/`deno_tls`，`Response`/`Headers` 在 `prelude.js` 自实现）；**Android 交叉编译**（官方无 Android 预编译，仓库自带 `bin/android/` 自建产物 + mode-plugin 注入 `RUSTY_V8_ARCHIVE`/`RUSTY_V8_SRC_BINDING_PATH`、`V8_FROM_SOURCE` 自建流程、NDK libc++、`RustPlugin.kt` ABI 收敛；WebView 后端另见 [crawler/ANDROID_WEBVIEW_CRAWLER.md](crawler/ANDROID_WEBVIEW_CRAWLER.md)）。
   - 适用场景：编写/迁移 V8 插件；排查 startup snapshot 生成/失效/fallback、`Kabegame.fs` / `input` 只读挂载 / `Kabegame.ffmpeg`、`fetch`、`URL`、`crypto`、`DOMParser`；更新 JS 插件模板和类型声明；排查 V8 任务偶发卡死不动（`RefCell already borrowed`）或跑插件时进程闪退；排查 V8 后端 Android 交叉编译（依赖门控 / 自建预编译产物 / NDK 链接）或网络/`Response`/`Headers` 行为。
 
 - [crawler/TASK_CONFIG.md](crawler/TASK_CONFIG.md)
@@ -497,12 +497,6 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - 主题：后端往前端发给用户看的提示的统一通道：`GlobalEmitter::emit_user_message(级别, i18n 键, 命名参数)` 广播 `user-message`（在「订阅全部」里，Tauri 各窗口、SSE、app IPC 都收得到），主窗口的 `services/userMessages.ts` 按当前语言翻译后交给看板娘（`kameMessage`，被挡住或关着时降级成 `toast`）；只在主窗口显示一次（壁纸窗口没有看板娘）；什么时候该发（调用方看不见、事后才知道的失败）、发了之后前端调用方只记日志；第一个用户是场景快捷方式的启动失败。
   - 适用场景：后台或壁纸窗口里出的事要告诉用户；新增一种后端提示；排查提示不出现、出现两遍或语言不对。
 
-## 国际化（`i18n/`）
-
-- [i18n/I18N_MIGRATION.md](i18n/I18N_MIGRATION.md)
-  - 主题：i18n 迁移约束、命名空间规范与落地状态。
-  - 适用场景：新增国际化 key、迁移旧文案、核对多语言覆盖。
-
 ## 设置（`settings/`）
 
 - [settings/SETTINGS_BACKENDS.md](settings/SETTINGS_BACKENDS.md)
@@ -567,11 +561,11 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
 ## 构建打包（`build/`）
 
 - [build/PLATFORM_SHARED_LIBS.md](build/PLATFORM_SHARED_LIBS.md)
-   - 主题：三平台动态库与 CEF 运行时打包。涵盖 `OSPlugin.bundleLibs`、`kabegame-cef-helper` 的编译方式（build 经 `tauri build -- --bin` 随主编译产出；dev 与 Windows build 由 ComponentPlugin 预构建）、主程序/helper 的 Linux rpath 差异、macOS framework/files 注入、Windows NSIS 搬运。
+   - 主题：三平台动态库与 CEF 运行时打包。涵盖 `OSPlugin.bundleLibs`、`kabegame-cef-helper` 的编译方式（build 经 `tauri build -- --bin` 随主编译产出；dev 与 Windows build 由 ComponentPlugin 预构建）、主程序/helper 的 Linux rpath 差异、macOS framework/files 注入、Windows NSIS 搬运，以及命令行薄封装 `kabegame-cli` 在三个平台装在哪（经顶层 `bins` 与 macOS `files`、deb / rpm `files` 进安装包，Windows 由 NSIS 原生装到安装根，只依赖 libc、不需要 rpath）。
   - 适用场景：新增/升级运行时动态库;排查最终用户报 `libx264.so.X: cannot open`、macOS `Library not loaded`;调整 build-ffmpeg / DLL 复制 / dmg fixup / NSIS hook 流程。
 
 - [build/LINUX_BUILD_WORKFLOW.md](build/LINUX_BUILD_WORKFLOW.md)
-  - 主题：**本机 Linux 构建工作流**——因本机 glibc 2.43 太新，出货用的 `.deb` 与 `.rpm` 在 Ubuntu 22.04 guest（glibc 2.35）里做最终链接（不重编 CEF/Chromium/V8）。核心是 **profile 隔离 + 构建属地**模型：guest 完整挂载仓库、等同一台开发机（无 `target-22`、无 `.vm/cef-prod` 侧拷贝、无 `-22`/`-web` 后缀）；host 只跑 debug（`target/debug`），**release 与 FFmpeg/x264 产物构建只在 guest**（`target/release`），由 `requireUbuntu2204()` 守卫强制（逃生阀 `KB_ALLOW_HOST_BUILD=1`），chromium/v8 构建豁免。涵盖 virtiofs 同路径挂载、`paths.ts` 的路径/target 单一来源、glibc 地板验证、guest 要装的包（含 PipeWire 开发包，22.04 的 0.3.48 头文件靠 `third-patches/pipewire-rs` 编过；补丁 21 起不再要 WebKitGTK / libsoup）、出货的 Plasma 壁纸插件对着 Qt 官方 6.6 构建（aqtinstall + `build:plasma-plugin --qt`）；以及踩坑：**预编译 `.a` 的 `__isoc23_*`（2.38 新名符号、无版本标签、易漏判）必须重编 x264+FFmpeg**、`.pc` 烧死的绝对路径、构建脚本写死 `target/release`、`package-plugin.ts` 误跑 host cli、web docker 构建会覆盖树内 Linux FFmpeg 产物；以及 **rpm 包**（同一次构建由纯 Rust 的打包器出、不需要 `rpmbuild`，依赖写库名能力 `lib*.so*()(64bit)`、文件布局同 deb、卸载后脚本与 deb 共用并认 rpm 传的 0）；以及 **GitHub Actions 的 Linux 构建**（`build-linux.yml`）（`ubuntu-22.04` runner、比虚拟机多装的包、只给 wpefont 用的 LLVM 21、预编译 CEF、FFmpeg 与 Qt 缓存、打包后的 glibc 与插件检查、缓存只有 main 存、用 `v<版本>-ci-test-<平台>.<序号>` 标签单独试跑一个平台）。
+  - 主题：**本机 Linux 构建工作流**——因本机 glibc 2.43 太新，出货用的 `.deb` 与 `.rpm` 在 Ubuntu 22.04 guest（glibc 2.35）里做最终链接（不重编 CEF/Chromium/V8）。核心是 **profile 隔离 + 构建属地**模型：guest 完整挂载仓库、等同一台开发机（无 `target-22`、无 `.vm/cef-prod` 侧拷贝、无 `-22`/`-web` 后缀）；host 只跑 debug（`target-dev/debug`），**release 与 FFmpeg/x264 产物构建只在 guest**（`target/release`），由 `requireUbuntu2204()` 守卫强制（逃生阀 `KB_ALLOW_HOST_BUILD=1`），chromium/v8 构建豁免。涵盖 virtiofs 同路径挂载、`paths.ts` 的路径/target 单一来源、glibc 地板验证、guest 里的三步构建（FFmpeg、Plasma 插件、`deno task b --release` 出 deb 与 rpm，`kabegame-cli` 随包编出、不单独构建）、guest 要装的包（含 PipeWire 开发包，22.04 的 0.3.48 头文件靠 `third-patches/pipewire-rs` 编过；补丁 21 起不再要 WebKitGTK / libsoup）、出货的 Plasma 壁纸插件对着 Qt 官方 6.6 构建（aqtinstall + `build:plasma-plugin --qt`）；以及踩坑：**预编译 `.a` 的 `__isoc23_*`（2.38 新名符号、无版本标签、易漏判）必须重编 x264+FFmpeg**、`.pc` 烧死的绝对路径、构建脚本写死 `target/release`、`package-plugin.ts` 误跑 host cli（4.7.2 起它自己打包、不再调用命令行）、web docker 构建会覆盖树内 Linux FFmpeg 产物；以及 **rpm 包**（同一次构建由纯 Rust 的打包器出、不需要 `rpmbuild`，依赖写库名能力 `lib*.so*()(64bit)`、文件布局同 deb、卸载后脚本与 deb 共用并认 rpm 传的 0）；以及 **GitHub Actions 的 Linux 构建**（`build-linux.yml`）（`ubuntu-22.04` runner、比虚拟机多装的包、只给 wpefont 用的 LLVM 21、预编译 CEF、FFmpeg 与 Qt 缓存、打包后的 glibc 与插件检查、缓存只有 main 存、用 `v<版本>-ci-test-<平台>.<序号>` 标签单独试跑一个平台）。
   - 适用场景：出货 Linux deb（标准流程）；判断某个预编译 `.a`（x264/FFmpeg/v8）能否跨 glibc 复用；排查 `version 'GLIBC_2.xx' not found`、`undefined symbol: __isoc23_*`、`.pc` prefix 失效、构建被守卫拒绝、`CARGO_TARGET_DIR` 未被某脚本尊重；复现/维护 22.04 构建 guest；出 rpm 包（Fedora 等）、改 rpm 的依赖 / 脚本、排查 rpm 装不上（依赖解析不到）或卸载后留下空目录；改 CI 的 Linux job 或排查它失败（wpefont 找不到能编 wasm 的 clang、glibc 检查不过、插件没进包）。
 
 - [../third-patches/pipewire-rs/README.md](../third-patches/pipewire-rs/README.md)

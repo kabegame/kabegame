@@ -2,18 +2,18 @@
 # Kabegame 后端测试驱动 —— 包装 `deno task test -c <crate> --skip vue -- <args...>`。
 #
 # 固定带 `--skip vue`：本 driver 只管 Rust。前端 vitest 另走
-# `deno task test -c kabegame-core --skip cargo`——混进来会让下面按
+# `deno task test -c kabegame --skip cargo`——混进来会让下面按
 # `N passed` 累加的汇总把前端用例数也算进 cargo 的账里。
 #
 # 用法（在仓库任意位置运行，脚本会自行定位仓库根）：
 #   .claude/skills/test-kabegame/driver.sh                                # cargo test -p kabegame-core（全量，lib 约 80 s；要看全部 target 加 --no-fail-fast）
 #   .claude/skills/test-kabegame/driver.sh kabegame-core --lib kgpg       # core 的 lib 单测，按名过滤
 #   .claude/skills/test-kabegame/driver.sh kabegame-core --test dsl_e2e   # core 的集成测试 target
-#   .claude/skills/test-kabegame/driver.sh kabegame-cli                   # cli crate 的测试
+#   .claude/skills/test-kabegame/driver.sh kabegame --lib cli::           # 命令行的测试（命令行在主 crate 里）
 #   .claude/skills/test-kabegame/driver.sh kabegame --lib rotator         # 主 app crate（会链 CEF，编译最重）
 #
-# 第一个参数若是 kabegame|kabegame-cli|kabegame-core 则作为 -c 组件，否则默认
-# kabegame-core。**其余参数不用自己写 `--`**——driver 统一加上 `--` 原样传给
+# 第一个参数若是 kabegame|kabegame-core 则作为 -c 组件，否则默认 kabegame-core。
+# kabegame-cli crate 已并入主程序（4.7.2），传它会直接报错并给出替代写法。**其余参数不用自己写 `--`**——driver 统一加上 `--` 原样传给
 # cargo test（可以是测试名过滤、--lib/--test <target>，或再带一个 `--` 透传给
 # 测试二进制，如 `-- --nocapture`）。
 # 完整日志落在 .kabegame/debug/test/test-<时间戳>.log（该目录已 gitignore）。
@@ -26,9 +26,14 @@ cd "$ROOT" || exit 1
 CRATE="kabegame-core"
 if [ "$#" -gt 0 ]; then
   case "$1" in
-    kabegame|kabegame-cli|kabegame-core)
+    kabegame|kabegame-core)
       CRATE="$1"
       shift
+      ;;
+    kabegame-cli)
+      echo "[test] kabegame-cli crate 已删除：命令行并入了主程序，它的测试在主 crate 里。" >&2
+      echo "[test] 改用：.claude/skills/test-kabegame/driver.sh kabegame --lib cli::" >&2
+      exit 2
       ;;
   esac
 fi
