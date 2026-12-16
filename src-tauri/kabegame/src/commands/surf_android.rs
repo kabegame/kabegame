@@ -8,7 +8,7 @@
 //! （最近任务里一张卡片）；同一站点再次打开时把已有任务带到前台，不新建。
 //!
 //! 窗口绑到哪个 Activity 分两种（[`SessionTarget`]）：在应用里打开时由这里拉起新的 `SurfActivity`；
-//! 快捷方式与从最近任务恢复时 `SurfActivity` 已经在了，经 `android_window_host` 来请求窗口
+//! 外部入口（快捷方式、打开网址、分享）与从最近任务恢复时 `SurfActivity` 已经在了，经 `android_window_host` 来请求窗口
 //! （[`request_entry`]），不需要主界面，进程里可以只有畅游。
 use super::surf_common::{
     normalize_surf_host, parse_external_url, record_for_host, record_for_url,
@@ -578,7 +578,7 @@ pub async fn surf_open_record<R: Runtime>(
 enum SessionTarget {
     /// 在应用里打开：拉起一个新的 `SurfActivity`。
     NewActivity,
-    /// 快捷方式与恢复：`SurfActivity` 已经在了（它的 wry id）。
+    /// 外部入口与恢复：`SurfActivity` 已经在了（它的 wry id）。
     Activity(i32),
 }
 
@@ -783,7 +783,7 @@ async fn open_session<R: Runtime>(
     Ok(true)
 }
 
-/// 畅游页自己来要窗口（快捷方式经跳板拉起，或从最近任务恢复），由 `android_window_host` 调用。
+/// 畅游页自己来要窗口（外部入口经跳板拉起，或从最近任务恢复），由 `android_window_host` 调用。
 ///
 /// 先登记再 spawn：随后到达的 [`entry_gone`] 一定找得到它。各个请求互不等待。
 pub(crate) fn request_entry<R: Runtime>(

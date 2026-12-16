@@ -221,6 +221,20 @@ pub struct CopyImageToPicturesResponse {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ReadContentHeadsArgs {
+    pub uris: Vec<String>,
+    pub length: usize,
+}
+
+/// 与请求的 `uris` 同序；打不开或读不出的为 `None`，其余是开头若干字节的 base64。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadContentHeadsResponse {
+    pub heads: Vec<Option<String>>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DeleteMediaUrisArgs {
     pub uris: Vec<String>,
 }

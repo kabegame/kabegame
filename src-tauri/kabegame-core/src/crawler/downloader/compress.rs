@@ -497,6 +497,24 @@ pub async fn generate_thumbnail_from_bytes(bytes: &[u8]) -> Result<Option<PathBu
     write_thumbnail_bytes(thumbnail_bytes).await.map(Some)
 }
 
+/// Android：让系统为 `content://` 图片生成缩略图（JPEG），写进 `thumbnails_dir`，返回路径。
+#[cfg(target_os = "android")]
+pub async fn generate_content_image_thumbnail(uri: &str) -> Result<PathBuf, String> {
+    let thumbnails_dir = crate::app_paths::AppPaths::global().thumbnails_dir();
+    tokio::fs::create_dir_all(&thumbnails_dir)
+        .await
+        .map_err(|e| format!("Failed to create thumbnails directory: {e}"))?;
+    let path = thumbnails_dir.join(format!("{}.jpg", uuid::Uuid::new_v4()));
+    let written = crate::crawler::content_io::get_content_io_provider()
+        .get_image_thumbnail(uri, &path.to_string_lossy())
+        .await;
+    if let Err(e) = written {
+        let _ = tokio::fs::remove_file(&path).await;
+        return Err(e);
+    }
+    Ok(path)
+}
+
 /// 图片缩略图策略：小文件直接用原图，大文件用 image crate 生成最长边 ≤ IMAGE_THUMBNAIL_MAX_DIM 的 JPEG 预览图。
 pub async fn generate_thumbnail(image_path: &Path) -> Result<Option<PathBuf>, String> {
     if !crate::media::image_type::is_image_by_path(image_path) {

@@ -255,6 +255,8 @@
   "deleteSourceFiles": "同时将源文件移入回收站",
   "deleteSourceFilesDesc": "删除数据库记录后，将对应原文件移入系统回收站（可恢复，绝不永久删除）。位于符号链接、网络盘或虚拟盘上的文件只移出图库、保留磁盘文件。",
   "deleteSourceFilesDescDesktop": "仅对本次整理中被移除的图片生效；文件移入系统回收站（可恢复）。符号链接/网络盘/虚拟盘上的文件仅移出图库、不删除磁盘文件。",
+  "deleteSourceFilesAndroid": "同时永久删除源文件",
+  "deleteSourceFilesDescAndroid": "仅对本次整理中被移除的图片生效。从手机里直接删除，不进回收站、不可恢复；不是由 Kabegame 保存的文件，系统会先弹窗确认。",
   "startOrganize": "开始整理",
   "byTimeAsc": "按时间正序",
   "byTimeDesc": "按时间倒序",

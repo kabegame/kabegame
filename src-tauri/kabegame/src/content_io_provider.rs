@@ -32,6 +32,10 @@ enum Request {
     GetMimeType(String),
     ListChildren(String),
     ReadFileBytes(String),
+    ReadHeads {
+        uris: Vec<String>,
+        length: usize,
+    },
     OpenFd(String),
     TakePersistablePermission(String),
     GetImageDimensions(String),
@@ -58,6 +62,7 @@ enum Response {
     GetMimeType(Result<Option<String>, String>),
     ListChildren(Result<Vec<ContentEntry>, String>),
     ReadFileBytes(Result<Vec<u8>, String>),
+    ReadHeads(Result<Vec<Option<Vec<u8>>>, String>),
     OpenFd(Result<i32, String>),
     TakePersistablePermission(Result<(), String>),
     GetImageDimensions(Result<(u32, u32), String>),
@@ -139,6 +144,35 @@ fn run_worker_loop<R: Runtime + 'static>(
                     base64::engine::general_purpose::STANDARD
                         .decode(&resp.data)
                         .map_err(|e| e.to_string())
+                }))
+            }
+            Request::ReadHeads { uris, length } => {
+                let p = &provider;
+                Response::ReadHeads(rt.block_on(async move {
+                    let expected = uris.len();
+                    let resp = p
+                        .app_handle
+                        .picker()
+                        .read_content_heads(uris, length)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    if resp.heads.len() != expected {
+                        return Err(format!(
+                            "检查 content URI 返回 {} 条，应为 {expected} 条",
+                            resp.heads.len()
+                        ));
+                    }
+                    resp.heads
+                        .into_iter()
+                        .map(|head| {
+                            head.map(|data| {
+                                base64::engine::general_purpose::STANDARD
+                                    .decode(&data)
+                                    .map_err(|e| e.to_string())
+                            })
+                            .transpose()
+                        })
+                        .collect()
                 }))
             }
             Request::OpenFd(uri) => {
@@ -340,6 +374,27 @@ impl ContentIoProvider for ChannelContentIoProvider {
             .map_err(|e| e.to_string())?;
         match resp_rx.await.map_err(|e| e.to_string())? {
             Response::ReadFileBytes(r) => r,
+            _ => Err("unexpected response".to_string()),
+        }
+    }
+
+    async fn read_heads(
+        &self,
+        uris: &[String],
+        length: usize,
+    ) -> Result<Vec<Option<Vec<u8>>>, String> {
+        let (resp_tx, resp_rx) = oneshot::channel();
+        self.tx
+            .send((
+                Request::ReadHeads {
+                    uris: uris.to_vec(),
+                    length,
+                },
+                resp_tx,
+            ))
+            .map_err(|e| e.to_string())?;
+        match resp_rx.await.map_err(|e| e.to_string())? {
+            Response::ReadHeads(r) => r,
             _ => Err("unexpected response".to_string()),
         }
     }

@@ -1,6 +1,7 @@
 use crate::crawler::downloader::{
     generate_thumbnail, image_needs_independent_thumbnail, image_thumbnail_dimensions_acceptable,
 };
+use crate::crawler::task_scheduler::panic_message;
 use crate::emitter::GlobalEmitter;
 use crate::ipc::events::ImageFieldPatch;
 use crate::settings::Settings;
@@ -9,6 +10,7 @@ use crate::storage::Storage;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -65,6 +67,13 @@ pub struct OrganizeScanRow {
     pub native_parser_version: Option<i64>,
 }
 
+/// 同哈希的一组记录里的一条。
+#[derive(Debug, Clone)]
+struct DuplicateRow {
+    id: i64,
+    local_path: String,
+}
+
 impl Storage {
     /// 获取整理用的分批图片数据，按 **id 游标**翻页：`id > after_id ORDER BY id ASC LIMIT limit`。
     ///
@@ -106,43 +115,48 @@ impl Storage {
         Ok(out)
     }
 
-    /// 对一批 hash，返回每个 hash 在整张表中的「胜者 id」（去重时唯一保留的那张）：
-    /// `keep_new == true` → `MAX(id)`（保留最新）；否则 `MIN(id)`（保留最旧）。
+    /// 一批 hash 里在整张表中有重复的那些：每组同哈希记录按保留的先后排好，
+    /// `keep_new == true` 最新（id 最大）的在前，否则最旧的在前。
     ///
-    /// 一条聚合查询完成整批比对，避免逐图查表。IN 占位符按 `hashes` 长度动态拼接
+    /// 没有重复的 hash 不返回。目录型 WPE 壁纸不参与去重，不算进来。IN 占位符按 `hashes` 长度动态拼接
     /// （整理批次 ≤100，占位符数量安全）；空 hash 不参与。
-    pub fn get_hash_winner_ids(
+    fn get_duplicate_groups(
         &self,
         hashes: &[String],
         keep_new: bool,
-    ) -> Result<HashMap<String, i64>, String> {
+    ) -> Result<HashMap<String, Vec<DuplicateRow>>, String> {
         if hashes.is_empty() {
             return Ok(HashMap::new());
         }
         let conn = self.db.lock().map_err(|e| format!("Lock error: {}", e))?;
-        let placeholders = std::iter::repeat("?")
-            .take(hashes.len())
-            .collect::<Vec<_>>()
-            .join(",");
-        let agg = if keep_new { "MAX(id)" } else { "MIN(id)" };
+        let placeholders = vec!["?"; hashes.len()].join(",");
+        let order = if keep_new { "DESC" } else { "ASC" };
         let sql = format!(
-            "SELECT hash, {agg} FROM images WHERE hash != '' AND hash IN ({placeholders}) GROUP BY hash"
+            "SELECT hash, id, local_path FROM images \
+             WHERE hash != '' AND hash IN ({placeholders}) AND type NOT GLOB 'x-wpe/*' \
+             ORDER BY id {order}"
         );
         let mut stmt = conn
             .prepare(&sql)
-            .map_err(|e| format!("Failed to prepare winner query: {}", e))?;
-        let params = rusqlite::params_from_iter(hashes.iter());
+            .map_err(|e| format!("Failed to prepare duplicate query: {}", e))?;
         let rows = stmt
-            .query_map(params, |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            .query_map(rusqlite::params_from_iter(hashes.iter()), |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    DuplicateRow {
+                        id: row.get(1)?,
+                        local_path: row.get(2)?,
+                    },
+                ))
             })
-            .map_err(|e| format!("Failed to query winner ids: {}", e))?;
-        let mut out = HashMap::new();
-        for r in rows {
-            let (hash, id) = r.map_err(|e| format!("winner row error: {}", e))?;
-            out.insert(hash, id);
+            .map_err(|e| format!("Failed to query duplicates: {}", e))?;
+        let mut groups: HashMap<String, Vec<DuplicateRow>> = HashMap::new();
+        for row in rows {
+            let (hash, duplicate) = row.map_err(|e| format!("duplicate row error: {}", e))?;
+            groups.entry(hash).or_default().push(duplicate);
         }
-        Ok(out)
+        groups.retain(|_, rows| rows.len() > 1);
+        Ok(groups)
     }
 
     /// 获取总图片数（用于进度计算）
@@ -234,13 +248,24 @@ impl OrganizeService {
             .clone()
     }
 
-    fn init_run_state_from_start(
+    /// 占住「正在整理」并写好初始运行状态；已经在整理时返回错误。
+    fn begin(
         &self,
         options: &OrganizeOptions,
         library_total: usize,
-    ) -> Result<(), String> {
+    ) -> Result<Arc<AtomicBool>, String> {
+        let mut running = self
+            .cancel_flag
+            .lock()
+            .map_err(|e| format!("Lock error: {}", e))?;
+        if running.is_some() {
+            return Err("整理正在进行中".to_string());
+        }
         let (range_start, range_end) = range_bounds_for_ui(options);
-        let state = OrganizeRunState {
+        *self
+            .run_state
+            .lock()
+            .map_err(|e| format!("Lock error: {}", e))? = OrganizeRunState {
             running: true,
             library_total,
             processed_global: 0,
@@ -260,12 +285,19 @@ impl OrganizeService {
             recompute_palette: options.recompute_palette,
             delete_source_files: options.delete_source_files,
         };
-        let mut g = self
-            .run_state
-            .lock()
-            .map_err(|e| format!("Lock error: {}", e))?;
-        *g = state;
-        Ok(())
+        let cancel = Arc::new(AtomicBool::new(false));
+        *running = Some(cancel.clone());
+        Ok(cancel)
+    }
+
+    /// 清掉运行状态。先重置快照、最后才放开「正在整理」：反过来的话，紧接着开始的下一次刚写好的状态会被这里冲掉。
+    fn finish(&self) {
+        if let Ok(mut state) = self.run_state.lock() {
+            *state = OrganizeRunState::default();
+        }
+        if let Ok(mut running) = self.cancel_flag.lock() {
+            *running = None;
+        }
     }
 
     fn update_run_state_progress(&self, processed_global: usize, counts: OrganizeCounts) {
@@ -278,13 +310,7 @@ impl OrganizeService {
         }
     }
 
-    fn reset_run_state(&self) {
-        if let Ok(mut g) = self.run_state.lock() {
-            *g = OrganizeRunState::default();
-        }
-    }
-
-    /// `running == false` 时返回默认空状态（`run_state.running` 由 start/reset 维护）
+    /// `running == false` 时返回默认空状态（`run_state.running` 由 begin/finish 维护）
     pub fn get_run_state(&self) -> OrganizeRunState {
         self.run_state
             .lock()
@@ -298,46 +324,30 @@ impl OrganizeService {
         storage: Arc<Storage>,
         options: OrganizeOptions,
     ) -> Result<(), String> {
-        let mut guard = self
-            .cancel_flag
-            .lock()
-            .map_err(|e| format!("Lock error: {}", e))?;
-        if guard.is_some() {
-            return Err("整理正在进行中".to_string());
-        }
-
-        let cancel = Arc::new(AtomicBool::new(false));
-        *guard = Some(cancel.clone());
-        drop(guard);
-
+        // 先统计再占位：统计失败时什么都没占住，不会留下一个永远「正在进行」的整理。
         let library_total = storage.get_images_total_count()?;
-        self.init_run_state_from_start(&options, library_total)?;
+        let cancel = self.begin(&options, library_total)?;
         GlobalEmitter::global().emit_busy_tasks_change("organize");
 
         let handle = tokio::runtime::Handle::current();
-        let svc = Arc::clone(&self);
-
         tokio::task::spawn_blocking(move || {
             tracing::info!("开始整理 {:?}", options);
-            let res = run_organize(&handle, storage, options, cancel);
-            if let Err(e) = res {
-                let state = svc.get_run_state();
-                emit_organize_finished(
-                    OrganizeCounts {
-                        removed: state.removed,
-                        regenerated: state.regenerated,
-                        backfilled: state.backfilled,
-                        palettes_updated: state.palettes_updated,
-                    },
-                    false,
-                    Some(e.clone()),
-                );
-                tracing::warn!("任务失败: {}", e);
-            }
-
-            // 清理运行状态
-            svc.clear_running();
-            svc.reset_run_state();
+            let mut counts = OrganizeCounts::default();
+            // 解码第三方文件时可能 panic。不接住的话下面的收尾都不会执行，重启前再也不能整理。
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                run_organize(&self, &handle, &storage, &options, &cancel, &mut counts)
+            }))
+            .unwrap_or_else(|payload| Err(format!("整理异常中断: {}", panic_message(&*payload))));
+            let (canceled, error) = match outcome {
+                Ok(canceled) => (canceled, None),
+                Err(error) => {
+                    tracing::warn!("整理失败: {error}");
+                    (false, Some(error))
+                }
+            };
+            // 先清状态再通知：前端收到完成事件会立刻重新拉取快照，用户也可能马上再开始一次。
+            self.finish();
+            emit_organize_finished(counts, canceled, error);
         });
 
         Ok(())
@@ -355,12 +365,6 @@ impl OrganizeService {
             Ok(false)
         }
     }
-
-    fn clear_running(&self) {
-        if let Ok(mut g) = self.cancel_flag.lock() {
-            *g = None;
-        }
-    }
 }
 
 fn range_bounds_for_ui(options: &OrganizeOptions) -> (Option<usize>, Option<usize>) {
@@ -368,10 +372,6 @@ fn range_bounds_for_ui(options: &OrganizeOptions) -> (Option<usize>, Option<usiz
         (Some(o), Some(l)) => (Some(o), Some(o + l)),
         _ => (None, None),
     }
-}
-
-fn push_organize_progress(processed_global: usize, counts: OrganizeCounts) {
-    OrganizeService::global().update_run_state_progress(processed_global, counts);
 }
 
 fn emit_organize_finished(counts: OrganizeCounts, canceled: bool, error: Option<String>) {
@@ -406,11 +406,155 @@ fn row_in_organize_range(idx: usize, offset: Option<usize>, limit: Option<usize>
     }
 }
 
+/// 本批里落在整理范围内的那一段（范围按全表序号算，`first_index` 是本批第一行的序号）。
+fn rows_in_range<'a>(
+    batch: &'a [OrganizeScanRow],
+    first_index: usize,
+    options: &OrganizeOptions,
+) -> &'a [OrganizeScanRow] {
+    let end = organize_range_upper_bound(options.offset, options.limit)
+        .map_or(batch.len(), |upper| upper.saturating_sub(first_index))
+        .min(batch.len());
+    let start = options
+        .offset
+        .unwrap_or(0)
+        .saturating_sub(first_index)
+        .min(end);
+    &batch[start..end]
+}
+
+/// 源文件此刻的状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceState {
+    Usable,
+    /// 不存在；安卓的 `content://` 打不开（已删除、没有权限）也算，反正显示不了。
+    Missing,
+    /// 在，但认不出是支持的媒体（读不了的文件也认不出）。只在要求识别时才会给出。
+    Unrecognized,
+}
+
+/// 识别类型时读的文件头长度，与 `infer::get_from_path` 一致。
+#[cfg(target_os = "android")]
+const SOURCE_HEAD_BYTES: usize = 8192;
+
+fn is_content_uri(path: &str) -> bool {
+    path.starts_with("content://")
+}
+
+/// 检查一批源文件，结果与 `sources`（路径，是否目录型 WPE 壁纸）同序。`recognize` 时顺带按内容识别类型。
+///
+/// 返回 `Err` 是检查本身没做成（安卓的内容提供方不可用等）：整理要中止，不能当成文件没了。
+#[cfg_attr(not(target_os = "android"), allow(unused_variables))]
+fn check_sources(
+    handle: &tokio::runtime::Handle,
+    sources: &[(&str, bool)],
+    recognize: bool,
+) -> Result<Vec<SourceState>, String> {
+    #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+    let mut states: Vec<SourceState> = sources
+        .iter()
+        .map(|(path, is_wpe)| check_local_source(Path::new(path), recognize && !is_wpe))
+        .collect();
+
+    #[cfg(target_os = "android")]
+    {
+        let (positions, uris): (Vec<usize>, Vec<String>) = sources
+            .iter()
+            .enumerate()
+            .filter(|(_, (path, _))| is_content_uri(path))
+            .map(|(index, (path, _))| (index, path.to_string()))
+            .unzip();
+        if !uris.is_empty() {
+            let length = if recognize { SOURCE_HEAD_BYTES } else { 0 };
+            let heads = handle.block_on(
+                crate::crawler::content_io::get_content_io_provider().read_heads(&uris, length),
+            )?;
+            for (index, head) in positions.into_iter().zip(heads) {
+                states[index] = match head {
+                    None => SourceState::Missing,
+                    Some(head)
+                        if recognize
+                            && crate::media::image_type::mime_type_from_bytes(&head).is_none() =>
+                    {
+                        SourceState::Unrecognized
+                    }
+                    Some(_) => SourceState::Usable,
+                };
+            }
+        }
+    }
+    Ok(states)
+}
+
+fn check_local_source(path: &Path, recognize: bool) -> SourceState {
+    if !path.exists() {
+        SourceState::Missing
+    } else if recognize && crate::media::image_type::mime_type_from_path(path).is_none() {
+        SourceState::Unrecognized
+    } else {
+        SourceState::Usable
+    }
+}
+
+/// 去重时每组同哈希记录留哪条：按保留的先后（最新 / 最旧）取第一条源文件还能用的。
+///
+/// 在整张表里挑，所以跨批次、跨范围都稳定；无效的记录不会赢，免得为了一条马上要被清掉的记录删掉好的那条。
+/// 整组都无效时取第一条。没有重复的 hash 不在返回值里。
+fn pick_dedupe_winners(
+    handle: &tokio::runtime::Handle,
+    storage: &Storage,
+    rows: &[OrganizeScanRow],
+    options: &OrganizeOptions,
+) -> Result<HashMap<String, i64>, String> {
+    let mut hashes: Vec<String> = rows
+        .iter()
+        .filter(|row| !row.hash.is_empty() && !is_wpe_row(row))
+        .map(|row| row.hash.clone())
+        .collect();
+    hashes.sort();
+    hashes.dedup();
+
+    let mut winners = HashMap::new();
+    for (hash, group) in storage.get_duplicate_groups(&hashes, options.dedupe_keep_new)? {
+        let mut winner = group[0].id;
+        // 通常第一条就能用，逐条查到为止
+        for row in &group {
+            let state = check_sources(
+                handle,
+                &[(row.local_path.as_str(), false)],
+                options.remove_unrecognized,
+            )?;
+            if state[0] == SourceState::Usable {
+                winner = row.id;
+                break;
+            }
+        }
+        winners.insert(hash, winner);
+    }
+    Ok(winners)
+}
+
 #[derive(Debug, Clone)]
 enum ThumbnailRefreshAction {
-    UseOriginal { id: i64, local_path: String },
-    Regenerate { id: i64, local_path: String },
-    RegenerateVideo { id: i64, local_path: String },
+    UseOriginal {
+        id: i64,
+        local_path: String,
+    },
+    Regenerate {
+        id: i64,
+        local_path: String,
+    },
+    RegenerateVideo {
+        id: i64,
+        local_path: String,
+    },
+    /// 安卓的 `content://` 图片：要先问到大小才知道是直接用原图还是另做缩略图，留到执行时决定。
+    ContentImage {
+        id: i64,
+        local_path: String,
+        format_key: String,
+        uses_original: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -435,25 +579,17 @@ fn thumbnail_refresh_action(row: &OrganizeScanRow) -> Option<ThumbnailRefreshAct
         return None;
     }
 
+    if cfg!(target_os = "android") && is_content_uri(local_path) {
+        return content_thumbnail_action(row, local_path);
+    }
+
     let local = Path::new(local_path);
     if !local.exists() {
         return None;
     }
 
     if crate::media::image_type::is_video_by_path(local) {
-        let thumb = row.thumbnail_path.trim();
-        // 旧形态（mp4 短片 / gif 动图）也重做成首帧静图
-        if thumb.is_empty()
-            || thumb == local_path
-            || !Path::new(thumb).exists()
-            || !crate::crawler::downloader::compress::is_current_video_thumbnail(thumb)
-        {
-            return Some(ThumbnailRefreshAction::RegenerateVideo {
-                id: row.id,
-                local_path: local_path.to_string(),
-            });
-        }
-        return None;
+        return video_thumbnail_action(row, local_path);
     }
 
     if !crate::media::image_type::is_image_by_path(local) {
@@ -473,22 +609,101 @@ fn thumbnail_refresh_action(row: &OrganizeScanRow) -> Option<ThumbnailRefreshAct
         return None;
     }
 
-    // 按尺寸判断：最长边超过上限（或读不出尺寸/已损坏）才重生成；与生成策略一致，避免无谓重生成。
-    let needs_regen = thumbnail_path.is_empty()
-        || thumbnail_path == local_path
-        || !Path::new(thumbnail_path).exists()
-        || image::image_dimensions(thumbnail_path)
-            .map(|(w, h)| !image_thumbnail_dimensions_acceptable(w, h))
-            .unwrap_or(true);
-
-    if needs_regen {
+    if is_acceptable_image_thumbnail(thumbnail_path, local_path) {
+        None
+    } else {
         Some(ThumbnailRefreshAction::Regenerate {
             id: row.id,
             local_path: local_path.to_string(),
         })
-    } else {
-        None
     }
+}
+
+/// 独立的图片缩略图是否还能用。按尺寸判断：最长边超过上限（或读不出尺寸/已损坏）才要重生成；
+/// 与生成策略一致，避免无谓重生成。
+fn is_acceptable_image_thumbnail(thumbnail_path: &str, local_path: &str) -> bool {
+    !thumbnail_path.is_empty()
+        && thumbnail_path != local_path
+        && Path::new(thumbnail_path).exists()
+        && image::image_dimensions(thumbnail_path)
+            .is_ok_and(|(w, h)| image_thumbnail_dimensions_acceptable(w, h))
+}
+
+fn video_thumbnail_action(
+    row: &OrganizeScanRow,
+    local_path: &str,
+) -> Option<ThumbnailRefreshAction> {
+    let thumb = row.thumbnail_path.trim();
+    // 旧形态（桌面的 mp4 短片 / gif 动图）也重做成当前形态
+    let stale = thumb.is_empty()
+        || thumb == local_path
+        || !Path::new(thumb).exists()
+        || !crate::crawler::downloader::compress::is_current_video_thumbnail(thumb);
+    stale.then(|| ThumbnailRefreshAction::RegenerateVideo {
+        id: row.id,
+        local_path: local_path.to_string(),
+    })
+}
+
+/// 安卓的 `content://` 行：没有扩展名也不能当文件读，类型看 `images.type`。
+fn content_thumbnail_action(
+    row: &OrganizeScanRow,
+    local_path: &str,
+) -> Option<ThumbnailRefreshAction> {
+    if crate::media::image_type::is_video_like_type(row.format_key.as_deref()) {
+        return video_thumbnail_action(row, local_path);
+    }
+    let thumb = row.thumbnail_path.trim();
+    if is_acceptable_image_thumbnail(thumb, local_path) {
+        return None;
+    }
+    Some(ThumbnailRefreshAction::ContentImage {
+        id: row.id,
+        local_path: local_path.to_string(),
+        format_key: row.format_key.clone().unwrap_or_default(),
+        uses_original: thumb == local_path,
+    })
+}
+
+/// 为 `content://` 图片做缩略图；小文件且网页能直接显示时返回 `None`，直接用原图（规则同入库）。
+#[cfg(target_os = "android")]
+async fn content_image_thumbnail(uri: &str, format_key: &str) -> Result<Option<PathBuf>, String> {
+    let size = crate::crawler::content_io::get_content_io_provider()
+        .get_content_size(uri)
+        .await?;
+    if crate::media::image_type::image_mime_browser_safe(format_key)
+        && !image_needs_independent_thumbnail(size)
+    {
+        return Ok(None);
+    }
+    crate::crawler::downloader::compress::generate_content_image_thumbnail(uri)
+        .await
+        .map(Some)
+}
+
+#[cfg(not(target_os = "android"))]
+async fn content_image_thumbnail(_uri: &str, _format_key: &str) -> Result<Option<PathBuf>, String> {
+    Err("content:// 只在安卓上可用".to_string())
+}
+
+/// 写入新的缩略图路径，并记下补丁与计数。
+fn store_thumbnail(
+    storage: &Storage,
+    id: i64,
+    thumbnail_path: &str,
+    patches: &mut Vec<ImageFieldPatch>,
+    counts: &mut OrganizeCounts,
+) -> Result<(), String> {
+    storage.replace_image_thumbnail_path(&id.to_string(), thumbnail_path)?;
+    patches.push(ImageFieldPatch {
+        id: id.to_string(),
+        fields: serde_json::json!({ "thumbnailPath": thumbnail_path })
+            .as_object()
+            .unwrap()
+            .clone(),
+    });
+    counts.regenerated += 1;
+    Ok(())
 }
 
 /// 删除已由新兼容副本替代的文件。只允许删除 `AppPaths::compatibles_dir()` 内的常规文件，
@@ -524,6 +739,8 @@ fn remove_replaced_compatible_file(previous_path: &str, replacement_path: &str) 
 struct BatchPlan {
     remove_ids: Vec<String>,
     should_remove: HashSet<i64>,
+    /// 被删记录里源文件还在的那些，勾了删除源文件时处理
+    removed_sources: Vec<String>,
     refresh_list: Vec<ThumbnailRefreshAction>,
     #[cfg(not(target_os = "android"))]
     compat_list: Vec<(i64, String, String)>,
@@ -535,9 +752,12 @@ struct BatchPlan {
 }
 
 /// 逐行决定本批要做什么，推进 `row_index`（全表序号，用于 offset / limit 区间）与 `last_id`（id 游标）。
+///
+/// 删除先看源文件是否有效（`states`，没检查过的行不在里面），剩下的再去重（`winner_ids`，见 [`pick_dedupe_winners`]）。
 fn plan_batch(
     batch: &[OrganizeScanRow],
     options: &OrganizeOptions,
+    states: &HashMap<i64, SourceState>,
     winner_ids: &HashMap<String, i64>,
     row_index: &mut usize,
     last_id: &mut i64,
@@ -561,47 +781,41 @@ fn plan_batch(
             continue;
         }
 
-        // 1. 去重判断：非胜者 id 即重复项，移除。
+        // 1. 失效（文件不在）与无法识别的。
+        // WPE 行的 local_path 是目录，check_sources 不对它做识别，不会把整张壁纸判成「无法识别」。
+        let state = states.get(&row.id).copied();
+        let invalid = match state {
+            Some(SourceState::Missing) => options.remove_missing,
+            Some(SourceState::Unrecognized) => options.remove_unrecognized,
+            Some(SourceState::Usable) | None => false,
+        };
+
+        // 2. 去重：同哈希里不是留下的那条就移除。
         // 目录型 WPE 壁纸不参与哈希去重：删掉目录型记录会静默丢失壁纸来源，
         // 且入口视频的哈希与普通视频相同并不代表二者可互相替代。
-        if options.dedupe && !row.hash.is_empty() && !is_wpe_row(row) {
-            if let Some(&winner) = winner_ids.get(&row.hash) {
-                if row.id != winner {
-                    plan.remove_ids.push(row.id.to_string());
-                    plan.should_remove.insert(row.id);
-                }
+        let duplicate = options.dedupe
+            && !is_wpe_row(row)
+            && winner_ids
+                .get(&row.hash)
+                .is_some_and(|winner| *winner != row.id);
+
+        if invalid || duplicate {
+            plan.remove_ids.push(row.id.to_string());
+            plan.should_remove.insert(row.id);
+            let path = row.local_path.trim();
+            if state != Some(SourceState::Missing) && !path.is_empty() {
+                plan.removed_sources.push(path.to_string());
             }
         }
 
-        // 2. 清除失效图片判断
-        if options.remove_missing
-            && !plan.should_remove.contains(&row.id)
-            && !Path::new(&row.local_path).exists()
-        {
-            plan.remove_ids.push(row.id.to_string());
-            plan.should_remove.insert(row.id);
-        }
-
-        // 3. 移除磁盘存在但 infer 无法在支持 MIME 列表中识别的媒体
-        // WPE 行的 local_path 是目录，infer 必然失败；不能据此把整张壁纸判成「无法识别」。
-        if options.remove_unrecognized
-            && !plan.should_remove.contains(&row.id)
-            && !is_wpe_row(row)
-            && Path::new(&row.local_path).exists()
-            && crate::media::image_type::mime_type_from_path(Path::new(&row.local_path)).is_none()
-        {
-            plan.remove_ids.push(row.id.to_string());
-            plan.should_remove.insert(row.id);
-        }
-
-        // 4. 补充缩略图判断
+        // 3. 补充缩略图判断
         if options.regen_thumbnails && !plan.should_remove.contains(&row.id) {
             if let Some(action) = thumbnail_refresh_action(row) {
                 plan.refresh_list.push(action);
             }
         }
 
-        // 5. 补充兼容格式。仅在缺失 compatible_path 时生成；已有兼容副本不做平台迁移式重建。
+        // 4. 补充兼容格式。仅在缺失 compatible_path 时生成；已有兼容副本不做平台迁移式重建。
         #[cfg(not(target_os = "android"))]
         {
             let compatible_path = row.compatible_path.trim();
@@ -618,7 +832,7 @@ fn plan_batch(
             }
         }
 
-        // 6. 补充原生元数据。即将删除的图片不处理；版本不符的图片逐张解析。
+        // 5. 补充原生元数据。即将删除的图片不处理；版本不符的图片逐张解析。
         if options.backfill_native_metadata && !plan.should_remove.contains(&row.id) {
             let format_key = row.format_key.as_deref().unwrap_or("").to_string();
             if let Some(expected_version) =
@@ -631,7 +845,7 @@ fn plan_batch(
             }
         }
 
-        // 7. 重新计算代表色：不管现在有没有色盘都重算；即将删除的图片不处理。
+        // 6. 重新计算代表色：不管现在有没有色盘都重算；即将删除的图片不处理。
         if options.recompute_palette && !plan.should_remove.contains(&row.id) {
             plan.palette_ids.push(row.id);
         }
@@ -676,14 +890,40 @@ fn recompute_palettes(
     Ok((updated, false))
 }
 
+/// 攒够多少个源文件才删一次。安卓删别的应用的媒体要弹系统授权框，攒到一起问，不每批弹一次。
+const PURGE_CHUNK: usize = if cfg!(target_os = "android") { 500 } else { 1 };
+
+/// 执行一次整理，返回是否被取消。
 fn run_organize(
+    service: &OrganizeService,
     handle: &tokio::runtime::Handle,
-    storage: Arc<Storage>,
-    options: OrganizeOptions,
-    cancel: Arc<AtomicBool>,
-) -> Result<(), String> {
+    storage: &Storage,
+    options: &OrganizeOptions,
+    cancel: &AtomicBool,
+    counts: &mut OrganizeCounts,
+) -> Result<bool, String> {
+    let mut purge = Vec::new();
+    let outcome = run_batches(
+        service, handle, storage, options, cancel, counts, &mut purge,
+    );
+    // 取消或出错时，记录已经删掉的那些源文件照样要删
+    if !purge.is_empty() {
+        handle.block_on(crate::storage::source_purge::purge_source_files(&purge));
+    }
+    outcome
+}
+
+/// 逐批处理。`purge` 是记录已删、还没删的源文件，剩下的由调用方收尾。
+fn run_batches(
+    service: &OrganizeService,
+    handle: &tokio::runtime::Handle,
+    storage: &Storage,
+    options: &OrganizeOptions,
+    cancel: &AtomicBool,
+    counts: &mut OrganizeCounts,
+    purge: &mut Vec<String>,
+) -> Result<bool, String> {
     let mut row_index: usize = 0;
-    let mut counts = OrganizeCounts::default();
     // id 游标：上一批处理到的最大 id。用游标分页而非 OFFSET，避免边扫边删导致漏扫。
     let mut last_id: i64 = 0;
 
@@ -700,8 +940,7 @@ fn run_organize(
 
     loop {
         if cancel.load(Ordering::Relaxed) {
-            emit_organize_finished(counts, true, None);
-            return Ok(());
+            return Ok(true);
         }
 
         let batch = storage.get_organize_batch_after(last_id, batch_size)?;
@@ -709,25 +948,35 @@ fn run_organize(
             break;
         }
 
-        // 去重：每批一条聚合查询拿到每个 hash 在整张表的「胜者 id」。
-        // 胜者（保新=MAX / 保旧=MIN）永不被删，故跨批次稳定；批内同 hash 也只留胜者。
-        let winner_ids: HashMap<String, i64> = if options.dedupe {
-            let mut hashes: Vec<String> = batch
-                .iter()
-                .filter(|r| !r.hash.is_empty())
-                .map(|r| r.hash.clone())
-                .collect();
-            hashes.sort();
-            hashes.dedup();
-            storage.get_hash_winner_ids(&hashes, options.dedupe_keep_new)?
+        let rows = rows_in_range(&batch, row_index, options);
+        let states: HashMap<i64, SourceState> =
+            if options.remove_missing || options.remove_unrecognized || options.delete_source_files
+            {
+                let sources: Vec<(&str, bool)> = rows
+                    .iter()
+                    .map(|row| (row.local_path.as_str(), is_wpe_row(row)))
+                    .collect();
+                let states = check_sources(handle, &sources, options.remove_unrecognized)?;
+                rows.iter().map(|row| row.id).zip(states).collect()
+            } else {
+                HashMap::new()
+            };
+        let winner_ids = if options.dedupe {
+            pick_dedupe_winners(handle, storage, rows, options)?
         } else {
             HashMap::new()
         };
 
-        let plan = plan_batch(&batch, &options, &winner_ids, &mut row_index, &mut last_id);
+        let plan = plan_batch(
+            &batch,
+            options,
+            &states,
+            &winner_ids,
+            &mut row_index,
+            &mut last_id,
+        );
         let mut changed_image_patches: Vec<ImageFieldPatch> = Vec::new();
         let remove_ids = plan.remove_ids;
-        let should_remove = plan.should_remove;
 
         // 执行删除
         if !remove_ids.is_empty() {
@@ -742,13 +991,11 @@ fn run_organize(
             counts.removed += remove_ids.len();
 
             if options.delete_source_files {
-                let paths: Vec<String> = batch
-                    .iter()
-                    .filter(|r| should_remove.contains(&r.id))
-                    .map(|r| r.local_path.trim().to_string())
-                    .filter(|p| !p.is_empty())
-                    .collect();
-                handle.block_on(crate::storage::source_purge::purge_source_files(&paths));
+                purge.extend(plan.removed_sources);
+                if purge.len() >= PURGE_CHUNK {
+                    handle.block_on(crate::storage::source_purge::purge_source_files(purge));
+                    purge.clear();
+                }
             }
         }
 
@@ -756,74 +1003,60 @@ fn run_organize(
         for action in plan.refresh_list {
             if cancel.load(Ordering::Relaxed) {
                 emit_organize_images_change(&mut changed_image_patches);
-                emit_organize_finished(counts, true, None);
-                return Ok(());
+                return Ok(true);
             }
-            match action {
-                ThumbnailRefreshAction::UseOriginal { id, local_path } => {
-                    // 写库失败会中止整理：先把本批已写入的补丁发出，前端不停留在旧路径
-                    storage
-                        .replace_image_thumbnail_path(&id.to_string(), &local_path)
-                        .inspect_err(|_| emit_organize_images_change(&mut changed_image_patches))?;
-                    changed_image_patches.push(ImageFieldPatch {
-                        id: id.to_string(),
-                        fields: serde_json::json!({ "thumbnailPath": local_path })
-                            .as_object()
-                            .unwrap()
-                            .clone(),
-                    });
-                    counts.regenerated += 1;
-                }
+            // 这张图的新缩略图路径；`None` 表示没做成或不用换
+            let (id, thumbnail) = match action {
+                ThumbnailRefreshAction::UseOriginal { id, local_path } => (id, Some(local_path)),
                 ThumbnailRefreshAction::Regenerate { id, local_path } => {
-                    let thumbnail_result =
-                        handle.block_on(async { generate_thumbnail(Path::new(&local_path)).await });
-
-                    if let Ok(thumbnail_path) = thumbnail_result {
-                        let thumb_str = thumbnail_path
-                            .map(|path| path.to_string_lossy().to_string())
-                            .unwrap_or_else(|| local_path.clone());
-                        storage
-                            .replace_image_thumbnail_path(&id.to_string(), &thumb_str)
-                            .inspect_err(|_| {
-                                emit_organize_images_change(&mut changed_image_patches)
-                            })?;
-                        changed_image_patches.push(ImageFieldPatch {
-                            id: id.to_string(),
-                            fields: serde_json::json!({ "thumbnailPath": thumb_str })
-                                .as_object()
-                                .unwrap()
-                                .clone(),
+                    let thumbnail = handle
+                        .block_on(generate_thumbnail(Path::new(&local_path)))
+                        .inspect_err(|e| {
+                            tracing::warn!("thumbnail generation failed for {id}: {e}")
                         });
-                        counts.regenerated += 1;
-                    }
+                    let path = thumbnail.ok().map(|path| {
+                        path.map(|path| path.to_string_lossy().to_string())
+                            .unwrap_or(local_path)
+                    });
+                    (id, path)
                 }
                 ThumbnailRefreshAction::RegenerateVideo { id, local_path } => {
-                    let preview = handle.block_on(async {
-                        crate::crawler::downloader::compress::generate_video_thumbnail(&local_path)
-                            .await
-                    });
-                    match preview {
-                        Ok(preview_path) => {
-                            let preview_path_str = preview_path.to_string_lossy().to_string();
-                            storage
-                                .replace_image_thumbnail_path(&id.to_string(), &preview_path_str)
-                                .inspect_err(|_| {
-                                    emit_organize_images_change(&mut changed_image_patches)
-                                })?;
-                            changed_image_patches.push(ImageFieldPatch {
-                                id: id.to_string(),
-                                fields: serde_json::json!({ "thumbnailPath": preview_path_str })
-                                    .as_object()
-                                    .unwrap()
-                                    .clone(),
-                            });
-                            counts.regenerated += 1;
-                        }
-                        Err(e) => {
-                            tracing::warn!("video thumbnail generation failed for {id}: {e}");
-                        }
-                    }
+                    let preview = handle
+                        .block_on(
+                            crate::crawler::downloader::compress::generate_video_thumbnail(
+                                &local_path,
+                            ),
+                        )
+                        .inspect_err(|e| {
+                            tracing::warn!("video thumbnail generation failed for {id}: {e}")
+                        });
+                    (
+                        id,
+                        preview.ok().map(|path| path.to_string_lossy().to_string()),
+                    )
                 }
+                ThumbnailRefreshAction::ContentImage {
+                    id,
+                    local_path,
+                    format_key,
+                    uses_original,
+                } => {
+                    let path =
+                        match handle.block_on(content_image_thumbnail(&local_path, &format_key)) {
+                            Ok(Some(path)) => Some(path.to_string_lossy().to_string()),
+                            Ok(None) => (!uses_original).then_some(local_path),
+                            Err(e) => {
+                                tracing::warn!("content thumbnail failed for {id}: {e}");
+                                None
+                            }
+                        };
+                    (id, path)
+                }
+            };
+            if let Some(path) = thumbnail {
+                // 写库失败会中止整理：先把本批已写入的补丁发出，前端不停留在旧路径
+                store_thumbnail(storage, id, &path, &mut changed_image_patches, counts)
+                    .inspect_err(|_| emit_organize_images_change(&mut changed_image_patches))?;
             }
         }
 
@@ -832,8 +1065,7 @@ fn run_organize(
         for (id, local_path, previous_compatible_path) in plan.compat_list {
             if cancel.load(Ordering::Relaxed) {
                 emit_organize_images_change(&mut changed_image_patches);
-                emit_organize_finished(counts, true, None);
-                return Ok(());
+                return Ok(true);
             }
             let local = Path::new(&local_path);
             let is_video = crate::media::image_type::is_video_by_path(local);
@@ -940,8 +1172,7 @@ fn run_organize(
             };
             if cancel.load(Ordering::Relaxed) {
                 emit_organize_images_change(&mut changed_image_patches);
-                emit_organize_finished(counts, true, None);
-                return Ok(());
+                return Ok(true);
             }
 
             let image_id = id.to_string();
@@ -984,31 +1215,29 @@ fn run_organize(
         // 重新计算代表色。读行失败会中止整理：先把本批已写入的补丁发出
         let (palettes_updated, canceled) = recompute_palettes(
             handle,
-            &storage,
+            storage,
             &plan.palette_ids,
-            &cancel,
+            cancel,
             &mut changed_image_patches,
         )
         .inspect_err(|_| emit_organize_images_change(&mut changed_image_patches))?;
         counts.palettes_updated += palettes_updated;
         if canceled {
             emit_organize_images_change(&mut changed_image_patches);
-            emit_organize_finished(counts, true, None);
-            return Ok(());
+            return Ok(true);
         }
 
         emit_organize_images_change(&mut changed_image_patches);
 
         // 本批（扫描 + 删除 + 缩略图 + 兼容格式 + 原生元数据 + 色盘）完成后发送进度
-        push_organize_progress(row_index, counts);
+        service.update_run_state_progress(row_index, *counts);
 
         if plan.finish {
             break;
         }
     }
 
-    emit_organize_finished(counts, false, None);
-    Ok(())
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -1195,6 +1424,19 @@ mod tests {
         }
     }
 
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Runtime::new().unwrap()
+    }
+
+    fn states_of(batch: &[OrganizeScanRow], recognize: bool) -> HashMap<i64, SourceState> {
+        let sources: Vec<(&str, bool)> = batch
+            .iter()
+            .map(|row| (row.local_path.as_str(), is_wpe_row(row)))
+            .collect();
+        let states = check_sources(runtime().handle(), &sources, recognize).unwrap();
+        batch.iter().map(|row| row.id).zip(states).collect()
+    }
+
     /// 范围内、不在本批删除之列的每一张都重算，不管现在有没有色盘；范围外与要删的不算。
     #[test]
     fn plan_recomputes_palettes_in_range_except_rows_being_removed() {
@@ -1212,7 +1454,15 @@ mod tests {
         opts.offset = Some(1);
         opts.limit = Some(4);
         let (mut row_index, mut last_id) = (0, 0);
-        let plan = plan_batch(&batch, &opts, &HashMap::new(), &mut row_index, &mut last_id);
+        let states = states_of(&batch, false);
+        let plan = plan_batch(
+            &batch,
+            &opts,
+            &states,
+            &HashMap::new(),
+            &mut row_index,
+            &mut last_id,
+        );
         assert_eq!(plan.palette_ids, vec![2, 4, 5]);
         assert_eq!(plan.remove_ids, vec!["3".to_string()]);
         assert!(plan.finish, "走到区间上界");
@@ -1228,7 +1478,14 @@ mod tests {
         opts.dedupe = true;
         let winners = HashMap::from([("same".to_string(), 2)]);
         let (mut row_index, mut last_id) = (0, 0);
-        let plan = plan_batch(&batch, &opts, &winners, &mut row_index, &mut last_id);
+        let plan = plan_batch(
+            &batch,
+            &opts,
+            &HashMap::new(),
+            &winners,
+            &mut row_index,
+            &mut last_id,
+        );
         assert_eq!(plan.palette_ids, vec![2, 3]);
         assert!(!plan.finish);
 
@@ -1237,11 +1494,237 @@ mod tests {
         let plan = plan_batch(
             &batch,
             &options(false),
+            &HashMap::new(),
             &winners,
             &mut row_index,
             &mut last_id,
         );
         assert!(plan.palette_ids.is_empty());
+    }
+
+    // ---------- 先清无效、再去重 ----------
+
+    fn memory_storage() -> Storage {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::storage::migrations::init::create_all_tables(&conn);
+        Storage::from_test_connection(conn)
+    }
+
+    fn insert_image(storage: &Storage, path: &Path, hash: &str, media_type: &str) -> i64 {
+        let conn = storage.db.lock().unwrap();
+        conn.execute(
+            "INSERT INTO images (local_path, thumbnail_path, crawled_at, hash, type)
+             VALUES (?1, ?1, 1, ?2, ?3)",
+            params![path.to_string_lossy(), hash, media_type],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    /// 整批走一遍「检查 → 挑留下的 → 计划」，返回 (要删的 id, 要删的源文件)。
+    fn plan_removals(storage: &Storage, options: &OrganizeOptions) -> (Vec<i64>, Vec<String>) {
+        let runtime = runtime();
+        let batch = storage.get_organize_batch_after(0, 100).unwrap();
+        let rows = rows_in_range(&batch, 0, options);
+        let states = states_of(rows, options.remove_unrecognized);
+        let winners = pick_dedupe_winners(runtime.handle(), storage, rows, options).unwrap();
+        let (mut row_index, mut last_id) = (0, 0);
+        let plan = plan_batch(
+            &batch,
+            options,
+            &states,
+            &winners,
+            &mut row_index,
+            &mut last_id,
+        );
+        let ids = plan.remove_ids.iter().map(|id| id.parse().unwrap());
+        (ids.collect(), plan.removed_sources)
+    }
+
+    fn dedupe_options(keep_new: bool) -> OrganizeOptions {
+        OrganizeOptions {
+            dedupe: true,
+            dedupe_keep_new: keep_new,
+            remove_missing: true,
+            ..options(false)
+        }
+    }
+
+    /// 该留的那条文件没了：删它，留下还能用的，不能两条都删。
+    #[test]
+    fn dedupe_never_keeps_a_missing_source_over_a_usable_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        for name in ["oldest.png", "middle.png"] {
+            std::fs::write(path(name), [1u8; 16]).unwrap();
+        }
+        let storage = memory_storage();
+        let oldest = insert_image(&storage, &path("oldest.png"), "same", "image/png");
+        let middle = insert_image(&storage, &path("middle.png"), "same", "image/png");
+        let newest = insert_image(&storage, &path("newest-gone.png"), "same", "image/png");
+
+        let (removed, sources) = plan_removals(&storage, &dedupe_options(true));
+        assert_eq!(removed, vec![oldest, newest], "留下最新的、还在的 {middle}");
+        assert_eq!(
+            sources,
+            vec![path("oldest.png").to_string_lossy().to_string()],
+            "失效的那条没有源文件可删"
+        );
+
+        let (removed, _) = plan_removals(&storage, &dedupe_options(false));
+        assert_eq!(removed, vec![middle, newest]);
+
+        // 不清失效：照样留还能用的
+        let mut only_dedupe = dedupe_options(true);
+        only_dedupe.remove_missing = false;
+        let (removed, _) = plan_removals(&storage, &only_dedupe);
+        assert_eq!(removed, vec![oldest, newest]);
+    }
+
+    /// 范围外的那条失效时，范围内还能用的不能因为它被当成重复删掉。
+    #[test]
+    fn dedupe_winner_outside_range_must_be_usable() {
+        let dir = tempfile::tempdir().unwrap();
+        let present = dir.path().join("present.png");
+        std::fs::write(&present, [1u8; 16]).unwrap();
+        let storage = memory_storage();
+        insert_image(&storage, &present, "same", "image/png");
+        insert_image(&storage, &dir.path().join("gone.png"), "same", "image/png");
+
+        let mut opts = dedupe_options(true);
+        (opts.offset, opts.limit) = (Some(0), Some(1));
+        assert!(plan_removals(&storage, &opts).0.is_empty());
+    }
+
+    /// 整组都失效：清失效时全删；只去重时留一条。
+    #[test]
+    fn dedupe_group_without_usable_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = memory_storage();
+        let a = insert_image(&storage, &dir.path().join("a.png"), "same", "image/png");
+        let b = insert_image(&storage, &dir.path().join("b.png"), "same", "image/png");
+        assert_eq!(plan_removals(&storage, &dedupe_options(true)).0, vec![a, b]);
+        let mut only_dedupe = dedupe_options(true);
+        only_dedupe.remove_missing = false;
+        assert_eq!(plan_removals(&storage, &only_dedupe).0, vec![a]);
+    }
+
+    /// 目录型 WPE 壁纸不去重，也不会因为同哈希而让普通图被当成重复。
+    #[test]
+    fn dedupe_ignores_wpe_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.mp4");
+        std::fs::write(&file, [1u8; 16]).unwrap();
+        let wallpaper = dir.path().join("wallpaper");
+        std::fs::create_dir(&wallpaper).unwrap();
+        let storage = memory_storage();
+        insert_image(&storage, &file, "same", "video/mp4");
+        insert_image(&storage, &wallpaper, "same", "x-wpe/video");
+        assert!(plan_removals(&storage, &dedupe_options(true)).0.is_empty());
+    }
+
+    /// 认不出类型的只在勾了「移除无法识别」时删；目录型 WPE 壁纸不算。
+    #[test]
+    fn unrecognized_sources_are_removed_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let junk = dir.path().join("junk.png");
+        std::fs::write(&junk, b"not an image").unwrap();
+        let good = dir.path().join("good.png");
+        image::RgbImage::new(4, 4).save(&good).unwrap();
+        let wallpaper = dir.path().join("wallpaper");
+        std::fs::create_dir(&wallpaper).unwrap();
+        let storage = memory_storage();
+        let junk_id = insert_image(&storage, &junk, "", "image/png");
+        insert_image(&storage, &good, "", "image/png");
+        insert_image(&storage, &wallpaper, "", "x-wpe/web");
+
+        let mut opts = options(false);
+        opts.remove_missing = true;
+        assert!(plan_removals(&storage, &opts).0.is_empty());
+        opts.remove_unrecognized = true;
+        assert_eq!(plan_removals(&storage, &opts).0, vec![junk_id]);
+    }
+
+    #[test]
+    fn rows_in_range_matches_global_index() {
+        let path = Path::new("x");
+        let batch: Vec<OrganizeScanRow> = (1..=5).map(|id| row(id, path, path)).collect();
+        let ids = |first_index: usize, offset: Option<usize>, limit: Option<usize>| -> Vec<i64> {
+            let opts = OrganizeOptions {
+                offset,
+                limit,
+                ..options(false)
+            };
+            let rows = rows_in_range(&batch, first_index, &opts);
+            // 与逐行判断一致
+            for (index, row) in batch.iter().enumerate() {
+                assert_eq!(
+                    rows.iter().any(|r| r.id == row.id),
+                    row_in_organize_range(first_index + index, offset, limit)
+                );
+            }
+            rows.iter().map(|row| row.id).collect()
+        };
+        assert_eq!(ids(0, None, None), vec![1, 2, 3, 4, 5]);
+        assert_eq!(ids(0, Some(1), Some(2)), vec![2, 3]);
+        assert_eq!(ids(10, Some(12), Some(100)), vec![3, 4, 5]);
+        assert!(ids(10, Some(0), Some(5)).is_empty());
+        assert!(ids(0, Some(50), Some(5)).is_empty());
+    }
+
+    /// 安卓 `content://` 行：类型看 `images.type`，缩略图还能用的不动。
+    #[test]
+    fn content_thumbnail_action_by_media_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let thumb = dir.path().join("thumb.jpg");
+        image::RgbImage::new(64, 64).save(&thumb).unwrap();
+        let uri = "content://media/external/images/media/1";
+        let action = |media_type: &str, thumbnail: &Path| {
+            let row = OrganizeScanRow {
+                format_key: Some(media_type.to_string()),
+                ..row(1, Path::new(uri), thumbnail)
+            };
+            content_thumbnail_action(&row, uri)
+        };
+        assert!(action("image/png", &thumb).is_none());
+        assert!(matches!(
+            action("image/png", Path::new("")),
+            Some(ThumbnailRefreshAction::ContentImage {
+                uses_original: false,
+                ..
+            })
+        ));
+        assert!(matches!(
+            action("image/png", Path::new(uri)),
+            Some(ThumbnailRefreshAction::ContentImage {
+                uses_original: true,
+                ..
+            })
+        ));
+        assert!(matches!(
+            action("video/mp4", Path::new("")),
+            Some(ThumbnailRefreshAction::RegenerateVideo { .. })
+        ));
+    }
+
+    // ---------- 运行状态 ----------
+
+    #[test]
+    fn run_state_is_released_for_the_next_run() {
+        let service = OrganizeService::new();
+        let opts = dedupe_options(true);
+        service.begin(&opts, 10).unwrap();
+        assert!(service.get_run_state().running);
+        assert!(service.begin(&opts, 10).is_err(), "同时只能有一次");
+        assert!(service.cancel().unwrap());
+
+        service.finish();
+        assert!(!service.get_run_state().running);
+        assert!(!service.cancel().unwrap());
+
+        let cancel = service.begin(&opts, 20).unwrap();
+        assert!(!cancel.load(Ordering::Relaxed), "上一次的取消不带到下一次");
+        assert_eq!(service.get_run_state().library_total, 20);
     }
 
     mod palette_recompute {

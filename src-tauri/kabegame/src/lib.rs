@@ -1131,11 +1131,8 @@ pub(crate) fn configure_app(
             #[cfg(target_os = "android")]
             get_http_server_base_url,
             commands::plugin::read_plugin_file,
-            #[cfg(not(target_os = "android"))]
             start_organize,
-            #[cfg(not(target_os = "android"))]
             get_organize_total_count,
-            #[cfg(not(target_os = "android"))]
             cancel_organize,
             start_hidden_cleanup,
             cancel_hidden_cleanup,

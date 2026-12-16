@@ -1,7 +1,7 @@
 //! 安卓上由系统拉起的 Activity 自己来要 Tauri 窗口，这里按它的 wry id 建出来（`WebviewWindowBuilder::activity_id`）。
 //!
 //! - `MainActivity` 每次真正新建（冷启动、主界面结束后再起来；配置变化重建除外）都请求 `main`。
-//! - `SurfActivity` 自己当入口（桌面快捷方式）或从最近任务恢复时请求畅游窗口，交给 `surf_android`。
+//! - `SurfActivity` 自己当入口（桌面快捷方式、打开网址、分享）或从最近任务恢复时请求畅游窗口，交给 `surf_android`。
 //!   在应用里打开的畅游由 Rust 按 `activity_name` 拉起，窗口在拉起时就绑好了，不经过这里。
 //!
 //! 主界面结束时只有 `main` 随之销毁：Tauri 只在窗口表空了时才退出（`tauri-runtime-wry` 的

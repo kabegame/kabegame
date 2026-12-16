@@ -1,5 +1,4 @@
 use kabegame_core::storage::hidden_cleanup::HiddenCleanupService;
-#[cfg(not(target_os = "android"))]
 use kabegame_core::storage::organize::OrganizeService;
 use kabegame_core::storage::startup_state::{self, StartupPhase};
 use kabegame_core::{
@@ -119,8 +118,7 @@ pub fn init_heavy_globals() -> Result<(), String> {
 
     tracing::info!("ProviderRuntime deferred until kgpg plugin init");
 
-    // OrganizeService 在 local 和 web 模式下均需要（非 Android）
-    #[cfg(not(target_os = "android"))]
+    // 两个服务各平台都要：忙碌任务快照会读它们的运行状态
     OrganizeService::init_global(Arc::new(OrganizeService::new()))?;
     HiddenCleanupService::init_global(Arc::new(HiddenCleanupService::new()))?;
 

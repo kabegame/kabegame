@@ -1239,6 +1239,10 @@ pub async fn open_entry<R: Runtime>(app: AppHandle<R>, activity_id: i32, host: S
 
 ### 9h — 打开网址与分享链接（依赖 9e–9g）
 
+> 已实现（2026-12-17）。和下面不同的一处：filter 挂在指向跳板的 `activity-alias` `.SurfLinkEntry` 上，不直接写在跳板里。
+> tauri-build 会在每个 activity 结束标签前写入 `.kgpg` 文件关联，跳板有了子节点就会多出一份。另外加了分享里没有网址时的
+> Toast、「在浏览器打开」在自己是默认浏览器时排除自己。
+
 - **新增**：跳板的 intent-filter。
 ```xml
 <activity android:name=".SurfEntryActivity" ...>
@@ -1284,7 +1288,8 @@ pub async fn open_entry<R: Runtime>(app: AppHandle<R>, activity_id: i32, host: S
   那个，旧卡片消失。
 - 补测：没有记录的站点被拒绝、不留空白卡片，之后打开主界面正常；由畅游启动、那一页关掉之后，电池优化插件的三个命令与
   选择器都可用；划掉主界面再打开（点 4 的 E1）不换进程、0.08 s 建好 `main`，畅游还在。
-- F9（打开网址、分享）随 9h 做。
+- F9（2026-12-17）：通过。冷启动分享（网址夹在中文里）、站点已开时再分享、`VIEW`、没有网址的文字、从 Chrome 的分享面板进来都
+  符合预期；ColorOS 从分享面板打开时是浮窗，返回露出 Chrome。设成默认浏览器的情况没有测。
 
 ### 不做
 

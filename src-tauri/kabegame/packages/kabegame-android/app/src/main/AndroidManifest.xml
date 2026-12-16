@@ -82,7 +82,7 @@
             android:windowSoftInputMode="adjustResize" />
 
         <!--
-            畅游的外部入口（桌面快捷方式）的跳板：解析 intent、拉起 SurfActivity 后立刻结束，没有界面。
+            畅游的外部入口（桌面快捷方式、别的应用打开网址与分享链接）的跳板：解析 intent、拉起 SurfActivity 后立刻结束，没有界面。
             taskAffinity 为空、不进最近任务、不留历史：点快捷方式时不会把主界面的任务带到前台。
             普通 Activity，不加载 Rust 库。
             documentLaunchMode=always：不同站点的入口 intent 只差 extra，系统当成同一个；冷启动时连点两个，
@@ -96,6 +96,31 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay" />
+
+        <!--
+            跳板对外的两种用法：打开网址、分享链接。任务归属等属性跟随跳板。
+            不直接写在跳板里：tauri-build 会往每个带结束标签的 activity 里写一份 .kgpg 文件关联，
+            跳板有了子节点就会多出一个打不开 .kgpg 的「Kabegame」。
+        -->
+        <activity-alias
+            android:name=".SurfLinkEntry"
+            android:targetActivity=".SurfEntryActivity"
+            android:exported="true">
+            <!-- Android 12 起普通链接直接交给默认浏览器，这里对应「用其他应用打开」与设成默认浏览器。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+            <!-- 网址在分享的文字里。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
 
         <!--
             WebView 爬虫宿主：只当 wry 的宿主，页面由 CrawlerHost 停靠到主界面下，Activity 自己

@@ -189,6 +189,22 @@ Rust → Kotlin 侧：`attach`（含工具栏文案、`desktopUserAgent`、`desk
   且没有回调。因此请求发出后统一弹系统 Toast 提示去设置里开启（Android 12+ Toast 最多两行，文案要短）；`supported=false` / `requested=false`
   才作为错误返回（前端 `ElMessage`、工具栏入口走页内 toast）。
 
+## 打开网址与分享链接
+
+别的应用可以把网址交给畅游，同样经跳板（manifest 里的 `SurfLinkEntry`，指向 `SurfEntryActivity` 的 `activity-alias`）：
+
+- **两种 intent**：`VIEW` 的 http / https 地址，`SEND` 的 `text/plain`。都按地址打开，同在输入框里输入：没有记录就建一条，
+  站点已经开着时切过去并导航。任何应用都能这样打开一个网址，和把它交给浏览器一样。
+- **分享是主要入口**。Android 12 起普通网页链接直接交给默认浏览器，`VIEW` 只在「用其他应用打开」和把 Kabegame 设成默认浏览器
+  时用得上。
+- **分享文字**里取第一个网址（`SurfEntry.firstHttpUrl`）：只收 URL 允许的 ASCII 字符，遇到中文或全角标点就停，再去掉末尾的
+  标点和没有配对的右括号。没有网址时弹系统 Toast；这时 Rust 没有加载，文案在 `res/values*`，跟系统语言而不是应用内的语言。
+- **filter 不能直接写在 `SurfEntryActivity` 里**：tauri-build 每次构建会在 manifest 的每一个 activity 结束标签前写入 `.kgpg`
+  文件关联，跳板有了子节点就会多出一个打不开 `.kgpg` 的 Kabegame。alias 的结束标签不匹配，不受影响。
+- **「在浏览器打开」不绕回自己**：Kabegame 是默认浏览器（`RoleManager.ROLE_BROWSER`）时改用选择器并排除 `SurfLinkEntry`。
+- 部分系统（实测 ColorOS）从分享面板打开的应用是浮窗，畅游页照常工作，返回或关闭后露出原来的应用。
+- 分享出来的短链接（`b23.tv`、`xhslink.com`、`t.co` 等）按短链接的域名建记录与会话，跳转后的页面仍属于那个会话。
+
 ## 进程回收后的恢复
 
 应用退到后台、进程被系统回收后，最近任务里的畅游卡片还在。点卡片时系统新起进程，只恢复这一个 `SurfActivity`（ActivityRecord
@@ -405,7 +421,7 @@ WebView。
 - `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfUaMode.kt`（桌面 / 移动 UA、Client Hints、视口）
 - `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfTheme.kt`（工具栏与弹窗共用配色）
 - `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfPlugin.kt`
-- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfEntryActivity.kt`、`SurfEntry.kt`（外部入口的跳板与入口请求）
+- `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/SurfEntryActivity.kt`、`SurfEntry.kt`（外部入口的跳板与入口请求；单测 `app/src/test/java/app/kabegame/SurfEntryTest.kt`）
 - `src-tauri/kabegame/packages/kabegame-android/app/src/main/java/app/kabegame/WindowHost.kt`、`WryIds.kt`（窗口请求与 wry id）
 - `src-tauri/kabegame-core/src/plugin/v8/ops.rs`（`android_desktop_user_agent`、`requireCookie` 的 UA 替换）
 - `src-tauri/kabegame-core/src/storage/migrations/v042_surf_record_desktop_mode.rs`

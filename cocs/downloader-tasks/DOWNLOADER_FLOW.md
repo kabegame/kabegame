@@ -439,7 +439,8 @@ Android 下载池也走 `postprocess_downloaded_image`：
 启动时写好运行态并发送 `busy-tasks-change` 唤醒事件；每批只更新内存快照，前端通过
 `get_busy_tasks_snapshot` 每 500ms 读取进度。正常完成、取消或失败仍发一次
 `hidden-cleanup-finished`（`removed / keptFiles / canceled / error`），只负责 toast 与错误记录；快照中的
-`running=false` 才是卡片收尾的权威。由于删除会同时移除 `album_images` 行，循环无需游标；连续两次
+`running=false` 才是卡片收尾的权威。事件总在状态清掉之后才发，panic 也按失败收尾（写法同整理，见
+[storage/ORGANIZE.md](../storage/ORGANIZE.md)「运行状态」）。由于删除会同时移除 `album_images` 行，循环无需游标；连续两次
 读到相同 id 集合时会按错误停止，防止异常数据导致死循环。
 
 ---

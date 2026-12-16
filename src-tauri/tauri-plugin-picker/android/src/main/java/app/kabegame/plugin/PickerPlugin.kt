@@ -764,6 +764,86 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @InvokeArg
+    class ReadContentHeadsArgs {
+        var uris: List<String> = emptyList()
+        var length: Int = 0
+    }
+
+    /**
+     * 逐个打开一批 content:// URI，返回各自开头最多 `length` 字节（base64），与 `uris` 同序。
+     * 打不开或读不出的（已删除、没有权限等）为 null；`length` 为 0 时只看能不能打开。
+     */
+    @Command
+    fun readContentHeads(invoke: Invoke) {
+        val args = invoke.parseArgs(ReadContentHeadsArgs::class.java)
+        resolveOnIo(invoke, "检查 content URI 失败") {
+            val heads = JSONArray()
+            for (uri in args.uris) {
+                heads.put(readContentHead(Uri.parse(uri), args.length) ?: JSONObject.NULL)
+            }
+            JSObject().apply { put("heads", heads) }
+        }
+    }
+
+    private fun readContentHead(uri: Uri, length: Int): String? {
+        val stream = try {
+            activity.contentResolver.openInputStream(uri)
+        } catch (e: Exception) {
+            Log.d(TAG, "content URI 打不开: $uri — ${e.message}")
+            return null
+        }
+        // 返回 null 是提供方刚崩溃（见 ContentResolver.openInputStream），不代表文件没了：整批报错，不能当成失效。
+        checkNotNull(stream) { "内容提供方暂时不可用: $uri" }
+        return try {
+            stream.use {
+                val buffer = ByteArray(length)
+                var read = 0
+                while (read < length) {
+                    val count = it.read(buffer, read, length - read)
+                    if (count < 0) break
+                    read += count
+                }
+                Base64.encodeToString(buffer, 0, read, Base64.NO_WRAP)
+            }
+        } catch (e: IOException) {
+            Log.d(TAG, "content URI 读不出: $uri — ${e.message}")
+            null
+        }
+    }
+
+    /** 最长边缩到 `maxDim` 以内，不放大；缩过的话回收原图。 */
+    private fun scaleDown(source: android.graphics.Bitmap, maxDim: Int): android.graphics.Bitmap {
+        val longest = maxOf(source.width, source.height)
+        if (longest <= maxDim) return source
+        val scaled = android.graphics.Bitmap.createScaledBitmap(
+            source,
+            maxOf(1, source.width * maxDim / longest),
+            maxOf(1, source.height * maxDim / longest),
+            true,
+        )
+        source.recycle()
+        return scaled
+    }
+
+    /**
+     * 命令在主线程被调用；读写文件、解码的放到 IO 线程，免得整理逐张处理时卡住界面。
+     * 没有返回值的命令让 `block` 返回 null：Rust 侧按 `()` 解析，收到 `{}` 会当成失败。
+     */
+    private fun resolveOnIo(invoke: Invoke, failure: String, block: () -> JSObject?) {
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val result = block()
+                withContext(Dispatchers.Main) {
+                    if (result == null) invoke.resolve() else invoke.resolve(result)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, failure, e)
+                withContext(Dispatchers.Main) { invoke.reject("$failure: ${e.message}", e) }
+            }
+        }
+    }
+
+    @InvokeArg
     class ReadFileBytesArgs {
         var uri: String = ""
     }
@@ -776,25 +856,18 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("uri 不能为空")
             return
         }
-        try {
-            val uri = Uri.parse(uriStr)
-            if (uri.scheme != "content") {
-                invoke.reject("仅支持 content:// URI")
-                return
-            }
+        val uri = Uri.parse(uriStr)
+        if (uri.scheme != "content") {
+            invoke.reject("仅支持 content:// URI")
+            return
+        }
+        resolveOnIo(invoke, "读取 content URI 失败") {
             val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: run {
-                    invoke.reject("无法读取 content URI")
-                    return
-                }
-            val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-            val result = JSObject()
-            result.put("data", base64)
-            result.put("size", bytes.size.toLong())
-            invoke.resolve(result)
-        } catch (e: Exception) {
-            Log.e("PickerPlugin", "readFileBytes failed", e)
-            invoke.reject("读取 content URI 失败: ${e.message}", e)
+                ?: throw IOException("无法打开 URI: $uriStr")
+            JSObject().apply {
+                put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                put("size", bytes.size.toLong())
+            }
         }
     }
 
@@ -826,7 +899,7 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             currentActivity().startActivity(intent)
-            invoke.resolve(JSObject())
+            invoke.resolve()
         } catch (e: android.content.ActivityNotFoundException) {
             invoke.reject("没有可打开视频的应用")
         } catch (e: Exception) {
@@ -853,7 +926,7 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             currentActivity().startActivity(intent)
-            invoke.resolve(JSObject())
+            invoke.resolve()
         } catch (e: android.content.ActivityNotFoundException) {
             invoke.reject("没有可打开图片的应用")
         } catch (e: Exception) {
@@ -889,7 +962,7 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
             } catch (e: SecurityException) {
                 // 不支持持久授权（如单文档 URI），静默忽略
             }
-            invoke.resolve(JSObject())
+            invoke.resolve()
         } catch (e: Exception) {
             Log.e("PickerPlugin", "takePersistablePermission failed", e)
             invoke.reject("请求持久权限失败: ${e.message}", e)
@@ -995,9 +1068,9 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("uri/outputPath 不能为空")
             return
         }
-        try {
+        resolveOnIo(invoke, "获取图片缩略图失败") {
             val uri = Uri.parse(uriStr)
-            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 activity.contentResolver.loadThumbnail(uri, android.util.Size(512, 512), null)
             } else {
                 val opts = android.graphics.BitmapFactory.Options().apply {
@@ -1012,21 +1085,18 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
                 }
                 activity.contentResolver.openInputStream(uri)?.use {
                     android.graphics.BitmapFactory.decodeStream(it, null, finalOpts)
-                } ?: run {
-                    invoke.reject("无法打开 URI: $uriStr")
-                    return
-                }
+                } ?: throw IOException("无法打开 URI: $uriStr")
             }
+            // loadThumbnail 的尺寸只是参考（实测要 512 给了 800×600），采样解码也只能缩到大约：
+            // 超过 Rust 的 IMAGE_THUMBNAIL_MAX_DIM 会被整理当成不合格，每次都重做。
+            val bitmap = scaleDown(decoded, 512)
             val outputFile = File(outputPath)
             outputFile.parentFile?.mkdirs()
             outputFile.outputStream().use { out ->
                 bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
             }
             bitmap.recycle()
-            invoke.resolve(JSObject())
-        } catch (e: Exception) {
-            Log.e("PickerPlugin", "getImageThumbnail failed", e)
-            invoke.reject("获取图片缩略图失败: ${e.message}", e)
+            null
         }
     }
 

@@ -1,9 +1,12 @@
 package app.kabegame
 
 import android.app.ActivityManager
+import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.view.View
@@ -419,13 +422,34 @@ class SurfActivity : TauriActivity() {
     }
   }
 
-  /** 外部浏览器开在它自己的任务里（`NEW_TASK`），不被压进畅游的任务。 */
+  /**
+   * 外部浏览器开在它自己的任务里（`NEW_TASK`），不被压进畅游的任务。
+   * Kabegame 自己是默认浏览器时，直接打开会绕回畅游：改成让用户从别的浏览器里选。
+   */
   private fun openInBrowser(url: String) {
     if (url.isBlank()) return
     runCatching {
-      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+      val target = if (isDefaultBrowser(view)) {
+        Intent.createChooser(view, null).putExtra(
+          Intent.EXTRA_EXCLUDE_COMPONENTS,
+          // manifest 里接收网址的 activity-alias。
+          arrayOf(ComponentName(this, "app.kabegame.SurfLinkEntry")),
+        )
+      } else {
+        view
+      }
+      startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
   }
+
+  private fun isDefaultBrowser(view: Intent): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      // 不用 resolveActivity：Android 11 起看不到别的浏览器，会误以为只有自己能打开。
+      getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_BROWSER) == true
+    } else {
+      view.resolveActivity(packageManager)?.packageName == packageName
+    }
 
   /**
    * 「更多 → 回到 Kabegame」：主界面是 `singleTask`，系统把它的任务带到前台并走 `onNewIntent`；

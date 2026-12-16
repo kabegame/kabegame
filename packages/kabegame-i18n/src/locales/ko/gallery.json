@@ -255,6 +255,8 @@
   "deleteSourceFiles": "원본 파일도 휴지통으로 이동",
   "deleteSourceFilesDesc": "DB 레코드를 제거한 뒤 해당 원본 파일을 시스템 휴지통으로 이동합니다(복구 가능, 영구 삭제하지 않음). 심볼릭 링크·네트워크 드라이브·가상 드라이브의 파일은 라이브러리에서만 제거하고 디스크에는 보존합니다.",
   "deleteSourceFilesDescDesktop": "이번 정리에서 제거된 이미지에만 적용되며, 파일은 시스템 휴지통으로 이동됩니다(복구 가능). 심볼릭 링크/네트워크/가상 드라이브의 파일은 라이브러리에서만 제거하고 삭제하지 않습니다.",
+  "deleteSourceFilesAndroid": "원본 파일도 영구 삭제",
+  "deleteSourceFilesDescAndroid": "이번 정리에서 제거된 이미지에만 적용됩니다. 휴대폰에서 바로 삭제되며 휴지통으로 가지 않고 복구할 수 없습니다. Kabegame이 저장하지 않은 파일은 시스템이 먼저 확인을 요청합니다.",
   "startOrganize": "정리 시작",
   "byTimeAsc": "시간순 (오름차순)",
   "byTimeDesc": "시간순 (내림차순)",
