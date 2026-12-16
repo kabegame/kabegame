@@ -1,0 +1,159 @@
+diff --git a/crates/tauri/mobile/android/src/main/java/app/tauri/AppPlugin.kt b/crates/tauri/mobile/android/src/main/java/app/tauri/AppPlugin.kt
+index 7bbd09ab4af1471bfa719a6654c49f63501005e3..0b808778a940626c452b7d7ba9f3f07186b0410a 100644
+--- a/crates/tauri/mobile/android/src/main/java/app/tauri/AppPlugin.kt
++++ b/crates/tauri/mobile/android/src/main/java/app/tauri/AppPlugin.kt
+@@ -5,45 +5,31 @@
+ package app.tauri
+ 
+ import android.app.Activity
+-import android.webkit.WebView
+-import androidx.activity.OnBackPressedCallback
+-import androidx.appcompat.app.AppCompatActivity
+ import app.tauri.annotation.Command
+ import app.tauri.annotation.TauriPlugin
+ import app.tauri.plugin.Plugin
+ import app.tauri.plugin.Invoke
+ import app.tauri.plugin.JSObject
++import app.tauri.plugin.PluginManager
+ 
+ @TauriPlugin
+ class AppPlugin(private val activity: Activity): Plugin(activity) {
+   private val BACK_BUTTON_EVENT = "back-button"
+ 
+-  private var webView: WebView? = null
+-
+-  override fun load(webView: WebView) {
+-    this.webView = webView
+-  }
+-
+   init {
+-    val callback = object : OnBackPressedCallback(true) {
+-      override fun handleOnBackPressed() {
+-        if (!hasListener(BACK_BUTTON_EVENT)) {
+-          if (this@AppPlugin.webView?.canGoBack() == true) {
+-            this@AppPlugin.webView!!.goBack()
+-          } else {
+-            this.isEnabled = false
+-            this@AppPlugin.activity.onBackPressed()
+-            this.isEnabled = true
+-          }
+-        } else {
+-          val data = JSObject().apply {
+-            put("canGoBack", this@AppPlugin.webView?.canGoBack() ?: false)
+-          }
+-          trigger(BACK_BUTTON_EVENT, data)
+-        }
++    // The plugin is created once, with whichever activity happened to be first, but the process
++    // can hold several and outlive that one. The plugin manager owns the callbacks, one for each
++    // activity, and only the handling lives here.
++    PluginManager.backPressHandler = PluginManager.BackPressHandler { webView ->
++      val canGoBack = webView?.canGoBack() == true
++      if (hasListener(BACK_BUTTON_EVENT)) {
++        trigger(BACK_BUTTON_EVENT, JSObject().apply { put("canGoBack", canGoBack) })
++        true
++      } else {
++        if (canGoBack) webView?.goBack()
++        canGoBack
+       }
+     }
+-    (activity as AppCompatActivity).onBackPressedDispatcher.addCallback(activity, callback)
+   }
+ 
+   // Called by the Rust side when the app exits so the activity (and any other activity
+@@ -51,6 +37,7 @@ class AppPlugin(private val activity: Activity): Plugin(activity) {
+   @Command
+   fun exit(invoke: Invoke) {
+     invoke.resolve()
+-    activity.finishAffinity()
++    // Not the activity this plugin was created with, which may be another window or already gone.
++    (PluginManager.activity ?: activity).finishAffinity()
+   }
+ }
+diff --git a/crates/tauri/mobile/android/src/main/java/app/tauri/plugin/PluginManager.kt b/crates/tauri/mobile/android/src/main/java/app/tauri/plugin/PluginManager.kt
+index 367fd8e9d24561152657b01785344ec974b600d2..320c03600a96b929fa0e208e527dafb510641e88 100644
+--- a/crates/tauri/mobile/android/src/main/java/app/tauri/plugin/PluginManager.kt
++++ b/crates/tauri/mobile/android/src/main/java/app/tauri/plugin/PluginManager.kt
+@@ -6,8 +6,10 @@ package app.tauri.plugin
+ 
+ import android.content.res.Configuration
+ import android.content.Context
++import android.content.ContextWrapper
+ import android.content.Intent
+ import android.webkit.WebView
++import androidx.activity.OnBackPressedCallback
+ import androidx.activity.result.ActivityResult
+ import androidx.activity.result.ActivityResultLauncher
+ import androidx.activity.result.IntentSenderRequest
+@@ -35,6 +37,11 @@ object PluginManager {
+     fun onResult(result: ActivityResult)
+   }
+ 
++  /** Handles a back press with the webview of the pressed activity; false leaves it to the system. */
++  internal fun interface BackPressHandler {
++    fun onBackPressed(webView: WebView?): Boolean
++  }
++
+   /** The result launchers belonging to one activity. */
+   private class ResultLaunchers(
+     val startActivityForResult: ActivityResultLauncher<Intent>,
+@@ -46,6 +53,8 @@ object PluginManager {
+   // surviving one rather than an arbitrary member of a hash set.
+   private val launchers: LinkedHashMap<AppCompatActivity, ResultLaunchers> = LinkedHashMap()
+   var activity: AppCompatActivity? = null
++  internal var backPressHandler: BackPressHandler? = null
++  private val webViews: HashMap<AppCompatActivity, WebView> = HashMap()
+   private val plugins: HashMap<String, PluginHandle> = HashMap()
+   private var requestPermissionsCallback: RequestPermissionsCallback? = null
+   private var startActivityForResultCallback: ActivityResultCallback? = null
+@@ -72,11 +81,35 @@ object PluginManager {
+     // be called before its owner reaches STARTED, so an activity that is already running can
+     // never be given launchers later.
+     launchers[activity] = registerResultLaunchers(activity)
++    registerBackCallback(activity)
+     if (this.activity == null) {
+       this.activity = activity
+     }
+   }
+ 
++  // The dispatcher asks the most recently added callback first. This one is added while the
++  // activity is being created, so any callback the activity adds itself takes precedence.
++  private fun registerBackCallback(activity: AppCompatActivity) {
++    activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
++      override fun handleOnBackPressed() {
++        if (backPressHandler?.onBackPressed(webViews[activity]) != true) {
++          isEnabled = false
++          activity.onBackPressedDispatcher.onBackPressed()
++          isEnabled = true
++        }
++      }
++    })
++  }
++
++  private fun activityOf(webView: WebView): AppCompatActivity? {
++    var context: Context? = webView.context
++    while (context is ContextWrapper) {
++      if (context is AppCompatActivity) return context
++      context = context.baseContext
++    }
++    return null
++  }
++
+   private fun registerResultLaunchers(activity: AppCompatActivity): ResultLaunchers =
+     ResultLaunchers(
+       activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()
+@@ -134,6 +167,7 @@ object PluginManager {
+       plugin.instance.triggerOnDestroy(activity)
+     }
+ 
++    webViews.remove(activity)
+     launchers.remove(activity)
+     if (this.activity == activity) {
+       // Whatever is left already holds its own launchers, registered when it was created. Moving
+@@ -169,6 +203,7 @@ object PluginManager {
+ 
+   @JniMethod
+   fun onWebViewCreated(webView: WebView) {
++    activityOf(webView)?.let { webViews[it] = webView }
+     for ((_, plugin) in plugins) {
+       if (!plugin.loaded) {
+         plugin.load(webView)

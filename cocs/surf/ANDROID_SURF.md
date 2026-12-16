@@ -80,12 +80,17 @@ Tauri 自己的初始化脚本不经这层守卫，第二次执行时会在控�
 不用改；`autoRemoveFromRecents` + 各处一律 `finishAndRemoveTask()` 让结束时卡片一起消失，`persistableMode="persistNever"`
 不跨重启保留。卡片用 `setTaskDescription` 标站点名与 favicon，改名或抓到 favicon 后由 `refresh_site_appearance` 更新。
 
-- 同站点再开：`focus` 命令用 `AppTask.moveToFront()` 把已有任务带到前台，再按入口决定要不要导航。按地址打开
-  （`surf_start_session`）导航，快捷方式与恢复不导航。任务已经不在时删掉旧条目、新建会话。`OpeningGuard` 按 host 挡住
+- 同站点再开：`focus` 命令用 `AppTask.moveToFront()` 把已有任务带到前台，再按入口决定要不要导航（桌面同一套规则）。按地址打开
+  （`surf_start_session(url)`：输入地址、插件候选、外部链接）导航；按记录打开（`surf_open_record(host)`：记录的箭头、历史候选、
+  站点图片页）以及快捷方式与恢复只切过去，不动正在看的页面。任务已经不在时删掉旧条目、新建会话。`OpeningGuard` 按 host 挡住
   还在打开途中的重复请求。
 - 划掉卡片：系统 finish 这个任务，`onDestroy`（`isFinishing`）照常发 `closed`，Rust 删掉会话。ColorOS 一打开最近任务就
   冻结应用，`onDestroy` 会拖到下次解冻才执行，会话状态也到那时才更新。
 - 返回键退到头：结束会话，系统恢复紧挨着的下一个任务。从主界面打开的回主界面，从桌面或最近任务切进来的回到原处。
+- 返回键按 Activity 各管各的（tauri 补丁 24）：`PluginManager.onCreate` 给每个 Activity 挂一个回调，主界面靠它收到
+  前端的 `back-button` 事件。它在 `super.onCreate` 里登记，Activity 自己后加的回调（畅游、爬虫宿主、主界面收起爬虫页面）
+  先被问到，所以畅游页的返回键不会转给主界面。上游只挂在进程里的第一个 Activity 上：从快捷方式冷启动时那是畅游页，
+  主界面没人接返回键、一按就被系统结束，畅游页的返回键反而去操作主界面。
 
 **主界面与畅游各自独立，同一个进程持有。** 主界面结束时只有 `main` 窗口随之销毁，Tauri 只在窗口表空了才退出进程，畅游
 照常可用；主界面再起来时重建 `main`（见下节）。不要在主界面结束时顺手关掉畅游：ColorOS 上主界面的 `onDestroy` 往往拖到
@@ -134,7 +139,7 @@ Rust 用 `WebviewWindowBuilder::activity_id(id)` 把窗口绑过来**（tao 补�
 
 ## 命令与事件流
 
-Vue 继续使用桌面命令名：`surf_start_session`、`surf_close_session`、`surf_get_session_status`。
+Vue 继续使用桌面命令名：`surf_start_session`、`surf_open_record`、`surf_close_session`、`surf_get_session_status`。
 导航（后退 / 前进 / 刷新 / 地址跳转）不再有 Rust 命令，由原生工具栏直接操作 WebView。
 
 Kotlin 通过 Rust 创建的 `tauri::ipc::Channel` 上报六类消息：

@@ -741,6 +741,10 @@ unlistenSession = await listen<{ activeHosts?: string[] }>("surf-session-changed
 
 ## 点 7 — 按记录打开与按地址打开（桌面、安卓、前端共用）
 
+> **已实现**（2026-12-17，安卓真机通过、桌面只过了编译）。没有用下面的 `SurfReuse` 枚举：点 9 已经把安卓的主体抽成带
+> `navigate: bool` 的 `open_session`，桌面照样拆；取记录与记访问的三个函数放进 `surf_common.rs` 共用。另外，只是切过去时
+> 不提示「已启动畅游会话」，桌面窗口最小化时先还原。
+
 这一点修的是桌面上现成的 bug，不依赖点 1–5，可以先单独落地；安卓这边在点 2 的 `start_session` 里用同一个参数。
 
 - **新增**

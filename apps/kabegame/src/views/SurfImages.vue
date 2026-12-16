@@ -171,8 +171,9 @@ const handleOpenSurf = async () => {
   const r = record.value;
   if (!r) return;
   try {
-    await surfStore.startSession(r.rootUrl);
-    kameMessage.success(t("surf.sessionStartSuccess"));
+    const wasActive = surfStore.isSessionActive(r.host);
+    await surfStore.openRecord(r.host);
+    if (!wasActive) kameMessage.success(t("surf.sessionStartSuccess"));
   } catch (e: any) {
     kameMessage.error(e?.message || String(e) || t("surf.sessionStartFailed"));
   }

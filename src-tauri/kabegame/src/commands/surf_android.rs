@@ -11,8 +11,8 @@
 //! 快捷方式与从最近任务恢复时 `SurfActivity` 已经在了，经 `android_window_host` 来请求窗口
 //! （[`request_entry`]），不需要主界面，进程里可以只有畅游。
 use super::surf_common::{
-    normalize_surf_host, parse_external_url, resolve_root_url, surf_initialization_scripts,
-    surf_toast_for_host, SurfSessionStatus,
+    normalize_surf_host, parse_external_url, record_for_host, record_for_url,
+    surf_initialization_scripts, surf_toast_for_host, touch_record, SurfSessionStatus,
 };
 use kabegame_core::crawler::favicon::fetch_favicon;
 use kabegame_core::media::image_type;
@@ -561,22 +561,16 @@ pub async fn surf_start_session<R: Runtime>(
     serde_json::to_value(record).map_err(|e| e.to_string())
 }
 
-/// 按地址打开时的站点记录（没有就建一条）与起始地址。
-fn record_for_url(url: &str) -> Result<(SurfRecord, Url), String> {
-    let parsed = parse_external_url(url.trim())?;
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| "URL 缺少 host".to_string())?
-        .to_lowercase();
-    let record = Storage::global().get_or_create_surf_record(&host, &resolve_root_url(&parsed))?;
-    Ok((touch_record(record)?, parsed))
-}
-
-/// 记一次访问，返回更新后的记录。
-fn touch_record(record: SurfRecord) -> Result<SurfRecord, String> {
-    let storage = Storage::global();
-    storage.update_surf_record_visit(&record.id)?;
-    Ok(storage.get_surf_record(&record.id)?.unwrap_or(record))
+/// 按记录打开：站点已经开着就只把它的任务带到前台，不动正在看的页面；没开着从记录的 `rootUrl` 开始。
+#[tauri::command]
+pub async fn surf_open_record<R: Runtime>(
+    app: AppHandle<R>,
+    host: String,
+) -> Result<serde_json::Value, String> {
+    let record = touch_record(record_for_host(&host)?)?;
+    let start_url = parse_external_url(&record.root_url)?;
+    open_session(&app, &record, start_url, false, SessionTarget::NewActivity).await?;
+    serde_json::to_value(record).map_err(|e| e.to_string())
 }
 
 /// 会话窗口绑到哪个 Activity。
@@ -862,9 +856,7 @@ async fn open_entry<R: Runtime>(
         // 快捷方式与恢复：只认已有记录，站点已经开着时不导航。记录已删除时快捷方式本该被禁用；
         // 外部应用伪造的 intent 同样在这里止步。
         _ => {
-            let record = Storage::global()
-                .get_surf_record_by_host(&normalize_surf_host(host))?
-                .ok_or_else(|| "畅游记录不存在".to_string())?;
+            let record = record_for_host(host)?;
             // 恢复到原来的页面；它不在本站（跳去了登录站之类）时从记录的根地址开始，会话仍属于这个站点。
             let page = url
                 .and_then(|url| parse_external_url(url).ok())

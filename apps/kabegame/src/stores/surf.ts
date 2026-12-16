@@ -210,10 +210,19 @@ export const useSurfStore = defineStore("surf", () => {
     return initPromise;
   }
 
+  /** 按地址打开：站点已经开着就切过去并导航到这个地址。 */
   async function startSession(url: string) {
     await init();
     // 会话状态不在这里改：后端在命令返回前已广播 `surf-session-changed`。
     const record = await invoke<SurfRecord>("surf_start_session", { url });
+    upsertRecordRaw(record);
+    return record;
+  }
+
+  /** 按记录打开：站点已经开着就只切过去，不动正在看的页面；没开着从记录的 rootUrl 开始。 */
+  async function openRecord(host: string) {
+    await init();
+    const record = await invoke<SurfRecord>("surf_open_record", { host: normalizeHost(host) });
     upsertRecordRaw(record);
     return record;
   }
@@ -269,6 +278,7 @@ export const useSurfStore = defineStore("surf", () => {
     ensureRecordByHost,
     getRecord,
     startSession,
+    openRecord,
     closeSession,
     pinShortcut,
     deleteRecord,

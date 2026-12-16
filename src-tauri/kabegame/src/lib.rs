@@ -795,6 +795,7 @@ pub(crate) fn configure_app(
             delete_task_failed_image,
             get_active_downloads,
             surf_start_session,
+            surf_open_record,
             surf_close_session,
             surf_get_session_status,
             #[cfg(target_os = "android")]

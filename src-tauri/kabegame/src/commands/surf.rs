@@ -1,12 +1,12 @@
 use super::surf_common::SurfSessionStatus;
 pub(crate) use super::surf_common::{
     encode_query_value, host_from_surf_label, is_surf_content_label, normalize_surf_host,
-    parse_external_url, resolve_root_url, surf_initialization_scripts, surf_label,
-    surf_navbar_label,
+    parse_external_url, record_for_host, record_for_url, resolve_root_url,
+    surf_initialization_scripts, surf_label, surf_navbar_label, touch_record,
 };
 use kabegame_core::crawler::favicon::fetch_favicon;
 use kabegame_core::crawler::TaskScheduler;
-use kabegame_core::storage::Storage;
+use kabegame_core::storage::{Storage, SurfRecord};
 use std::collections::HashMap;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::Emitter;
@@ -14,6 +14,7 @@ use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, Webview, WebviewUrl,
     WebviewWindowBuilder,
 };
+use url::Url;
 
 /// 畅游窗口图标的边长上限（像素）。favicon 多数不超过 128；更大的缩到这个尺寸，
 /// X11 上图标的像素整张写进窗口属性，不必带更大的。
@@ -196,35 +197,54 @@ fn save_surf_session_cookies_for_host<R: Runtime>(app: &AppHandle<R>, host: &str
     let _ = Storage::global().update_surf_record_cookie(&record.id, &cookie_string);
 }
 
+/// 按地址打开：站点的窗口已经开着就切过去并导航到这个地址，否则新开窗口。
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn surf_start_session<R: Runtime>(
     app: AppHandle<R>,
     url: String,
 ) -> Result<serde_json::Value, String> {
-    let parsed = parse_external_url(url.trim())?;
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| "URL 缺少 host".to_string())?
-        .to_lowercase();
-    let root_url = resolve_root_url(&parsed);
+    let (record, start_url) = record_for_url(&url)?;
+    open_session(&app, &record, start_url, true)?;
+    serde_json::to_value(record).map_err(|e| e.to_string())
+}
 
-    let storage = Storage::global();
-    let mut record = storage.get_or_create_surf_record(&host, &root_url)?;
-    storage.update_surf_record_visit(&record.id)?;
-    if let Some(updated) = storage.get_surf_record(&record.id)? {
-        record = updated;
-    }
+/// 按记录打开：站点的窗口已经开着就只切过去，不动正在看的页面；没开着从记录的 `rootUrl` 开始。
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn surf_open_record<R: Runtime>(
+    app: AppHandle<R>,
+    host: String,
+) -> Result<serde_json::Value, String> {
+    let record = touch_record(record_for_host(&host)?)?;
+    let start_url = parse_external_url(&record.root_url)?;
+    open_session(&app, &record, start_url, false)?;
+    serde_json::to_value(record).map_err(|e| e.to_string())
+}
 
+/// 打开会话的主体。每个站点一个窗口：已经开着就切过去，`navigate` 时再导航到 `start_url`。
+#[cfg(not(target_os = "android"))]
+fn open_session<R: Runtime>(
+    app: &AppHandle<R>,
+    record: &SurfRecord,
+    start_url: Url,
+    navigate: bool,
+) -> Result<(), String> {
+    let host = normalize_surf_host(&record.host);
+    let root_url = resolve_root_url(&start_url);
     let label = surf_label(&host);
     // surf 窗口含 navbar 子 webview,不是 WebviewWindow;按窗口 label 查 Window。
     if let Some(win) = app.get_window(&label) {
+        if win.is_minimized().unwrap_or(false) {
+            let _ = win.unminimize();
+        }
         let _ = win.show();
         let _ = win.set_focus();
-        // 复用窗口时导航到本次请求的 URL,否则传入的 url 被静默丢弃。
-        if let Ok(webview) = surf_content_webview(&app, Some(&host)) {
-            if let Err(error) = webview.navigate(parsed) {
-                tracing::warn!("复用畅游窗口导航失败: {error}");
+        if navigate {
+            if let Ok(webview) = surf_content_webview(app, Some(&host)) {
+                if let Err(error) = webview.navigate(start_url) {
+                    tracing::warn!("复用畅游窗口导航失败: {error}");
+                }
             }
         }
     } else {
@@ -233,7 +253,7 @@ pub async fn surf_start_session<R: Runtime>(
         let navbar_label = surf_navbar_label(&host);
         let title_kind = crate::window_title::WebPageWindow::Surf { host: host.clone() };
         // 注入脚本的单一来源（安卓同一份，只是多一层顶层守卫、少一段 URL 上报）。
-        let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed))
+        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(start_url))
             .title(crate::window_title::initial_title(&title_kind))
             .on_document_title_changed(move |window, title| {
                 crate::window_title::on_page_title(&window, title_kind.clone(), title);
@@ -438,7 +458,7 @@ pub async fn surf_start_session<R: Runtime>(
     }
 
     // 新窗口在 build() 返回时已登记进窗口表，列表里含本站点；复用窗口时列表不变，照发一次无妨。
-    emit_surf_session_changed(&app, None);
+    emit_surf_session_changed(app, None);
 
     let record_id_for_icon = record.id.clone();
     let host_for_icon = host.clone();
@@ -462,7 +482,7 @@ pub async fn surf_start_session<R: Runtime>(
         }
     });
 
-    serde_json::to_value(record).map_err(|e| e.to_string())
+    Ok(())
 }
 
 /// 当前全部畅游站点的 host（一个站点一个窗口），排序后去重。

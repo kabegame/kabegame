@@ -276,6 +276,15 @@ the frame that made the call. Design and app usage: the "子 frame IPC" section 
   also skips the automatic `created_by_activity_name` lookup in `build_internal`, which queries the
   manager window and would fail the build if that window is gone. Not available from
   `tauri.conf.json`. Re-check on bump: upstream's `activity_name` in the same five files.
+- `24-tauri-android-back-press-per-activity.patch` — Android only. Upstream's `AppPlugin` registers
+  its one back callback on the activity it was created with. That activity can be another window (the
+  app was started through a surf shortcut: the surf page's back press was forwarded to the main page,
+  while the main activity had no callback and was finished by the system) or already gone (the main
+  activity was closed or recreated while another kept the process alive). `PluginManager.onCreate`
+  now registers a callback on every activity; it runs `AppPlugin`'s handling (`back-button` event, or
+  webview history) with that activity's own webview. It is added during `super.onCreate`, so callbacks
+  an activity adds itself are asked first. `AppPlugin.exit` finishes `PluginManager.activity` instead
+  of the original activity. Re-check on bump: `AppPlugin.kt`, `PluginManager.kt`.
 
 The CEF runtime side of 18–19 (not a patch): `protocol::attach_request_frame` also inserts
 `SubframeId(frame.identifier())` for subframes, `ipc::post_message_request` carries it and accepts

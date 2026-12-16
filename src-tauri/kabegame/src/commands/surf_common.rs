@@ -1,6 +1,7 @@
-use kabegame_core::storage::{RangedSurfRecords, SurfRecord};
+use kabegame_core::storage::{RangedSurfRecords, Storage, SurfRecord};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_opener::OpenerExt;
+use url::Url;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,6 +225,31 @@ pub(crate) fn encode_query_value(value: &str) -> String {
 
 pub(crate) fn normalize_surf_host(host: &str) -> String {
     host.trim().to_lowercase()
+}
+
+/// 按地址打开时的站点记录（没有就建一条）与起始地址。
+pub(crate) fn record_for_url(url: &str) -> Result<(SurfRecord, Url), String> {
+    let parsed = parse_external_url(url.trim())?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "URL 缺少 host".to_string())?
+        .to_lowercase();
+    let record = Storage::global().get_or_create_surf_record(&host, &resolve_root_url(&parsed))?;
+    Ok((touch_record(record)?, parsed))
+}
+
+/// 按记录打开时的站点记录。
+pub(crate) fn record_for_host(host: &str) -> Result<SurfRecord, String> {
+    Storage::global()
+        .get_surf_record_by_host(&normalize_surf_host(host))?
+        .ok_or_else(|| "畅游记录不存在".to_string())
+}
+
+/// 记一次访问，返回更新后的记录。
+pub(crate) fn touch_record(record: SurfRecord) -> Result<SurfRecord, String> {
+    let storage = Storage::global();
+    storage.update_surf_record_visit(&record.id)?;
+    Ok(storage.get_surf_record(&record.id)?.unwrap_or(record))
 }
 
 /// 与 `host` 对应的畅游记录 host 候选：先精确匹配，再试 `www.` 前缀的有无
