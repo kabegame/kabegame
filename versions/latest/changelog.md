@@ -4,6 +4,8 @@
 
 ### Added
 
+- Android：可以同时打开多个畅游站点，每个站点在最近任务里有自己的卡片，标题和图标是站点的。划掉卡片就关闭这个站点；划掉 Kabegame 主界面，开着的畅游不受影响。畅游的「更多」菜单加了「回到 Kabegame」。
+- Android：点畅游站点的桌面快捷方式直接打开网站，不再先经过主界面。以前添加的快捷方式打开一次应用后自动更新。
 - 中文界面下，窗口右上角 GitHub 图标左边多了 QQ 群按钮：点开显示群二维码，遇到问题可以加群快速解决。
 - 桌面三个平台的任务栏显示任务进度（同 Chrome 下载文件时）：Windows 的任务栏按钮、Linux 的启动器图标（KDE Plasma、Ubuntu Dock 等）、macOS 的 Dock 图标上显示开始最早、还没结束的那个任务的进度；任务还没报过进度时 Windows 显示走马灯。Linux / macOS 另在图标上显示在跑的任务数，只有一个时不显示。
 
@@ -19,7 +21,9 @@
 
 ### Fixed
 
-- Android：畅游开着时应用被系统回收，再从最近任务点开，主界面会出现在畅游的工具栏里、点 × 后整个应用退出，选文件也可能失效；现在会重新启动应用并自动重开这个站点。
+- Android：畅游开着时应用被系统回收，再从最近任务点开，主界面会出现在畅游的工具栏里、点 × 后整个应用退出，选文件也可能失效；现在会直接回到原来的页面。
+- Android：关掉的畅游页有时一直留在内存里。
+- 同时开着几个畅游站点时，只有一个站点显示「关闭畅游」；现在开着的都显示。
 - Linux：NVIDIA 独显 + 核显的笔记本上，场景壁纸用开关绕过门控之后十几秒内设备丢失、退回预览图。Kabegame 启动时按合成器的主显示设备设 `MESA_VK_DEVICE_SELECT`，让 Chromium 的 Vulkan 设备与 GL 在同一块卡上。
 - Linux：AMD 显卡（Mesa ≥ 22）与 NVIDIA 混合显卡上场景壁纸默认拿不到 WebGPU 适配器、只显示预览图（`webgpu:no-adapter`）。自编 CEF 先认出在渲染的显卡再记驱动版本，并对 AMD + Mesa 放行 Vulkan 与 GL 互通。
 - Linux 插件模式（Plasma）：共享纹理离屏采集第一帧就分配不到缓冲时桌面一直是黑的。开始推流 5 秒内一帧都没收到，就改走共享内存并重建壁纸窗口。
@@ -41,6 +45,7 @@
 
 ### Changed
 
+- 安卓的 `main` 窗口不再来自 `tauri.conf`：主界面、从快捷方式或最近任务进来的畅游页各自带 wry id 请求窗口（Kotlin `WindowHost` → Rust `android_window_host.rs`），Rust 用 `WebviewWindowBuilder::activity_id` 绑定。`surf-session-changed` 与 `surf_get_session_status` 的形状改成 `{ activeHosts: string[] }`（桌面、安卓一致）。见 `cocs/surf/ANDROID_SURF.md`「窗口请求」。
 - 合成器主显示设备的探测从插件模式推流（`pipewire/device.rs`）挪到 `linux_gpu.rs`，进程内只探测一次，启动时对齐 Vulkan 设备与推流共用。
 - CEF 补丁 17–19：17 搬上游 CL 8605410（先认 active GPU 再记 GL 驱动版本，升到 Chromium 159 时删）；18 给软件渲染黑名单第 186 条加 AMD + Mesa ≥ 22 的例外；19 把离屏采集帧池的分配失败从 `DLOG` 改成 `LOG`，带上尺寸、格式与用途。
 - `release.yml` 的 gate 查三个子仓库：`packages/kabegame-types`、`packages/kabegame-plugin-sdk` 记录的提交上要有 `v<应用版本>` tag，`src-crawler-plugins` 记录的提交上要有 tag，缺了当场失败、不构建。

@@ -399,28 +399,40 @@ npm 上没有 `package.json` 的版本，就预检、用 npm trusted publishing�
 | [ ] | NP15 发版 gate 通过 | GitHub Actions | 主仓库更新三个子模块指针后合进 `main` | gate 三项 `ok`，进入构建 | 未测，要等 4.7.2 发版 |
 | [ ] | NP16 模板装得上依赖 | 本机 | 发布后用 `kabegame-cli plugin new` 生成 V8 插件，`npm i && npm run build` | 装到两个包的 4.7.2，构建通过 | 未测 |
 
-## Android：进程回收后点畅游卡片
+## Android：每个畅游站点一个任务，畅游页能自己当入口
 
-2026-12-12。畅游开着时应用被系统回收，从最近任务点卡片，系统只恢复栈顶的 `SurfActivity`：Rust 在它身上起来，
-`main` 窗口与全部安卓插件绑到它身上（主界面出现在畅游工具栏里），点工具栏的 × 整个应用退出。改为孤儿在
-`super.onCreate` 之前经 `:restore` 跳板换一个干净的进程，主界面冷启动后带 host 重开这个站点；进程还活着时
-（令牌对不上）直接交给主界面。见 `cocs/surf/ANDROID_SURF.md`「进程回收后的畅游页（孤儿）」。
+2026-12-16。`SurfActivity` 单独成任务、按站点可以同时开多个；主界面与畅游互相独立；系统拉起的 Activity 带着 wry id 请求窗口，
+Rust 按 id 绑定（tao 补丁 01、tauri 补丁 23），快捷方式直接进畅游，进程回收后的卡片原地恢复（取代 2026-12-12 换进程重启的做法）；
+tao 补丁 02 根治 JNI 局部引用残留。见 `cocs/surf/ANDROID_SURF.md`，方案与实验记录见 `.claude/plans/android-surf-tasks/README.md`。
 
-模拟回收：打开畅游 → Home → `adb shell run-as app.kabegame.dev kill -9 $(adb shell pidof app.kabegame.dev)`
-（`am kill` 在进程还不是 cached 时杀不掉）→ 最近任务里点 Kabegame 卡片。
+没有图标可点时用命令模拟快捷方式：`adb shell am start -n app.kabegame.dev/app.kabegame.SurfEntryActivity -a app.kabegame.action.OPEN_SURF
+--es host <站点>`。模拟回收：打开畅游 → Home → `adb shell run-as app.kabegame.dev kill -9 $(adb shell pidof app.kabegame.dev)`
+（`am kill` 在进程还不是 cached 时杀不掉）→ 最近任务里点卡片。「真机」均为 ColorOS、dev 包。
 
 | 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| [x] | OR0 修之前的表现 | Android（ColorOS），dev | 按上面模拟回收后点卡片，再点畅游工具栏的 × | 主界面出现在畅游工具栏里（地址栏 `tauri.localhost/gallery`）；点 × 后整个应用退出、任务消失 | 2026-12-12 Claude：复现，logcat `onTaskVanished` |
-| [x] | OR1 编译 | 本机 | `./gradlew --offline :app:compileUniversalDebugKotlin`、`:app:processUniversalDebugMainManifest` | 通过；合并后的 manifest 里 `SurfRestoreActivity` 在 `:restore` 进程、`Theme.NoDisplay` | 2026-12-12 Claude：通过 |
-| [x] | OR2 重开站点 | Android（ColorOS），dev | 按上面模拟回收后点卡片 | 短暂空白后主界面冷启动，随后自动打开原站点的畅游；畅游工具栏里不会出现主界面；logcat 有 `Surf page restored without its process` | 2026-12-12 Claude：通过。点卡片到重开约 0.8 s；同栈下孤儿不是任务根，`finishAndRemoveTask` 只结束它自己，主界面那条记录被跳板以 `singleTask` 带 saved state 重建、`OPEN_SURF` 经 `onNewIntent` 送到；`surf_get_session_status` 为 `example.com` |
-| [x] | OR3 重开后关掉畅游 | Android（ColorOS），dev | OR2 之后点畅游工具栏的 × | 回到主界面，应用不退出 | 2026-12-12 Claude：通过，回到画廊，进程不变，会话清空 |
-| [x] | OR4 插件绑对了 | Android（ColorOS），dev | OR2 之后在主界面调 `plugin:picker\|pick_kgpg_file`，按返回取消 | 系统文件选择器弹出；取消后返回「用户取消了选择」，不是「Activity 未实现 PickerLauncherHost」 | 2026-12-12 Claude：通过。通知权限（`TaskNotificationPlugin`）同一个构造路径，没有单独测 |
-| [x] | OR5 正常打开不误判 | Android（ColorOS），dev | 不回收进程，打开畅游 | 和以前一样，logcat 没有孤儿日志 | 2026-12-12 Claude：通过（经 `surf_start_session` 打开，会话 active）；一键下载、桌面版网站没有逐个点 |
-| [x] | OR6 配置变化重建 | Android（ColorOS），dev | 畅游开着时 `adb shell settings put system font_scale 1.15`，测完改回 1.0 | 重建后畅游照常可用，不跳回主界面 | 2026-12-12 Claude：通过，logcat `hookShouldRelaunchLocked … CONFIG_FONT_SCALE` 与 `finishDrawing of relaunch`，没有孤儿日志 |
-| [x] | OR7 `:restore` 进程退出 | Android（ColorOS），dev | OR2 之后 `adb shell ps -A \| grep kabegame` | 只有主进程，没有 `app.kabegame.dev:restore` 残留 | 2026-12-12 Claude：通过，`:restore` 在拉起主界面后约 20 ms 退出 |
-| [x] | OR8 国产系统 | Android（ColorOS） | 同 OR2 | 自杀后拉起主界面没有被「关联启动」拦截 | 2026-12-12 Claude：通过，两次启动都是 `BAL_ALLOW_VISIBLE_WINDOW` |
-| [ ] | OR9 进程里已有主界面时的孤儿 | Android，dev | 畅游单独成栈后，残留的畅游卡片在应用活着时被点开 | 不杀进程，交给主界面重开站点，残留卡片消失 | 未测：同一个任务栈下碰不到，等畅游单独成栈（`.claude/plans/android-surf-tasks` 点 1）后再测 |
+| [x] | ST1 编译 | 本机 | `deno task check -c kabegame`（桌面、`--mode android`）；Gradle `:app:compileUniversalDebugKotlin`、`:app:processUniversalDebugMainManifest`；`deno task patch tao --check`、`tauri --check` | 全过 | 2026-12-16 Claude：通过 |
+| [x] | ST2 各自一张卡片 | 真机 | 打开两个站点，看最近任务 | 各有一张卡片，标题是站点名；改名后标题跟着变 | 2026-12-12 Claude：通过，字体缩放重建后标题还在 |
+| [ ] | ST3 卡片图标 | 真机 | 打开能抓到 favicon 的站点 | 卡片图标是站点图标 | 未测：测试时设备上抓不到 favicon |
+| [x] | ST4 划掉畅游卡片 | 真机 | 开两个站点，划掉一个 | 只关掉这个，前端的「关闭畅游」消失，另一个不受影响 | 2026-12-12 Claude：通过；ColorOS 打开最近任务就冻结应用，状态到解冻后才更新 |
+| [x] | ST5 返回键 | 真机 | 从主界面打开畅游，退到头；从最近任务切进去再退到头 | 卡片消失；前者回主界面，后者回桌面 | 2026-12-12 Claude：通过 |
+| [x] | ST6 回到 Kabegame | 真机 | 畅游「更多 → 回到 Kabegame」 | 主界面到前台，畅游卡片还在 | 2026-12-12 Claude：通过 |
+| [x] | ST7 划掉主界面再打开 | 真机 | 畅游开着时划掉主界面，从桌面打开应用 | 主界面很快出来，畅游的卡片和会话都在 | 2026-12-16 Claude：通过，进程不换、0.08 s 建好 `main`（早先「主界面结束就关掉畅游」的写法要等约 10 s） |
+| [x] | ST8 冷启动点快捷方式 | 真机 | 应用没在跑时点 | 直接进畅游，不出主界面 | 2026-12-16 Claude：通过，命令模拟，约 1.4 s 出页面 |
+| [x] | ST9 站点已开时点快捷方式 | 真机 | 在站点里进到子页面，切走后点它的快捷方式 | 切过去，页面不动，不多卡片 | 2026-12-16 Claude：通过，命令模拟 |
+| [x] | ST10 冷启动连点两个站点 | 真机 | 应用没在跑时快速连点两个站点的快捷方式 | 两张卡片，切过去各是各的站点 | 2026-12-16 Claude：跳板加 `documentLaunchMode="always"` 后通过，之前第二个会丢 |
+| [x] | ST11 没有记录的站点 | 真机 | 用命令打开一个没有记录的 host | 一闪而过，不留空白卡片，日志有 warn | 2026-12-16 Claude：通过，之后打开主界面正常 |
+| [x] | ST12 旧快捷方式 | 真机 | 装过旧版本、桌面上有它的快捷方式；打开一次应用再点 | 只出畅游；名称与图标不变 | 2026-12-16 Claude：系统记录里已改指跳板，名称与图标文件都在；发旧 intent 能打开。没有用手点过图标，Android 10 及以下未测 |
+| [x] | ST13 回收后点卡片 | 真机 | 停在子页面，按上面模拟回收后点卡片 | 原地回到那个子页面，不出主界面 | 2026-12-16 Claude：通过，约 1.4 s |
+| [x] | ST14 回收后混用 | 真机 | 回收后恢复一个、再打开主界面、再从快捷方式开另一个，最后点另一个的旧卡片 | 各自正确；旧卡片切到已开的那个后消失 | 2026-12-16 Claude：通过 |
+| [x] | ST15 由畅游启动后的插件 | 真机 | 从快捷方式冷启动，再打开主界面、关掉那个畅游，试选文件、分享、电池优化 | 都能用 | 2026-12-16 Claude：通过。通知权限没有单独测 |
+| [x] | ST16 关掉最后一个畅游后马上打开应用 | 真机 | 只开着一个畅游，退出后 0.05–2 s 内打开主界面 | 主界面马上出来，没有长时间停顿 | 2026-12-16 Claude：扫了 15 种间隔，最慢约 0.5 s 建好 `main` |
+| [x] | ST17 配置变化重建 | 真机 | 主界面与畅游开着时改 `font_scale` 再改回 1.0 | 都照常可用，会话还在，没有多出窗口 | 2026-12-16 Claude：通过 |
+| [x] | ST18 内存残留 | 真机 | 开关畅游 9 次，强制 GC 后看 `dumpsys meminfo` 的 Activities；再让主界面重建几次 | 只剩主界面 1 个；重建后固定多 1 个，不增长 | 2026-12-16 Claude：通过 |
+| [x] | ST19 外部冒充 | 真机 | `adb shell am start -n app.kabegame.dev/app.kabegame.SurfActivity --ei __wryActivityId 5` | 系统拒绝 | 2026-12-16 Claude：通过，`SecurityException` |
+| [ ] | ST20 WebView 爬虫 | 真机 | 主界面开着时跑一个 WebView 后端的任务 | 和以前一样能跑完，结束后没有残留的 Activity | 未测（爬虫宿主也经过 tao 补丁） |
+| [ ] | ST21 两个站点的下载互不串 | 真机 | 两个站点各做一键下载、页面下载、切换桌面版网站 | 各自生效 | 未测 |
+| [ ] | ST22 桌面同时开两个站点 | 桌面 | 开两个畅游窗口，看站点列表；关掉一个 | 两条都显示「关闭畅游」，关掉一个后另一个仍显示 | 未测 |
 
 ## Linux 场景壁纸的 WebGPU：选卡对齐、AMD 放行与插件模式黑屏
 

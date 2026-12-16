@@ -63,7 +63,8 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
   - 主题：Android 畅游架构（Phase 1 + Phase 2 + Phase 3）。涵盖内容页作为 `SurfActivity` 的 Tauri
     主 webview（label `surf-<host>:<n>`，与桌面共用注入脚本与按 label 认会话的命令）、原生 Kotlin
     工具栏（导航状态置灰、真实加载进度、「更多」菜单）、`SurfRegistry` 双向会合与 `ipcAvailable`
-    回传、Rust 单会话权威状态、移动插件命令与 Channel 事件、
+    回传、每个站点一个会话一个任务（按 host 的会话表、最近任务里各自一张卡片、主界面与畅游互相独立）、
+    系统拉起的 Activity 按 wry id 请求窗口（`WindowHost` → `android_window_host`，主界面的 `main`、外部入口与恢复的畅游页）、移动插件命令与 Channel 事件、
     wry `addJavascriptInterface` 换成只收主框架消息的 `addWebMessageListener`、注入脚本顶层守卫、
     多窗口与 OAuth 弹窗覆盖层（链接回内容页、脚本开窗走普通 WebView、最多一个、返回键顺序、
     `SurfChromeClient` 转发清单）、按站点的桌面版网站与 UA 配对（`surf_records.desktop_mode`、
@@ -72,14 +73,14 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
     提前拒绝不解压、raw body 的安卓形态（分块写走 `{ base64 }`、MSE 分片合并、数字数组兼容）、
     关闭与配置变化重建时手动释放内容 WebView（主界面同理）、重建后 binding 交接、应用内 WebView
     共用渲染进程须各自处理 `onRenderProcessGone`、Cookie 合并保存与系统 WebView 默认 UA 登记、
-    安全边界、桌面快捷方式（intent 经 `MainActivity` + 只带 host、冷启动 Channel 收件箱、重放保护、
-    favicon 自适应图标与删除后禁用、国产 ROM 静默拦截）、进程回收后从最近任务恢复出来的畅游页（孤儿：主界面写进程令牌、孤儿是进程入口时在 `super.onCreate` 之前经 `:restore` 跳板换进程、已有主界面时交给主界面，带 host 重开站点）、已知 Channel 生命周期（tauri 补丁 10）与 tao JNI 局部引用残留。
+    安全边界、桌面快捷方式（intent 经跳板 `SurfEntryActivity` 直接进畅游 + 只带 host、旧快捷方式迁移、
+    favicon 自适应图标与删除后禁用、国产 ROM 静默拦截）、进程回收后从最近任务原地恢复、已知 Channel 生命周期（tauri 补丁 10）与 JNI 局部引用残留（tao 补丁 02 根治）。
   - 适用场景：新增或排查 Android 畅游启动/关闭、原生工具栏地址 / 一键下载状态 / 后退前进置灰 /
     加载进度、返回键、登录态保存、第三方登录弹窗无反应或弹窗不关闭、`target=_blank` 被误弹覆盖层、
     插件请求的 Cookie/UA 配对（403、`cefUserAgent()` 为 `null`、桌面模式下仍 403）、站点强制跳应用
     商店或下 apk、页面下载被拒或类型误判、`blob:` / MSE 分块写失败或很慢、关闭畅游后页面仍在后台运行
     或内存不回落、用 CDP 测试时页面下载回调不触发、Activity 重建后出现两个主界面页面、旧页面 `invoke`
-    挂起或工具栏失效、外部页面崩溃连带应用闪退、外部页面意外获得 IPC，或桌面快捷方式不出现 / 点开没进畅游 / 旋转后重复打开；排查进程被回收后点最近任务的卡片时主界面出现在畅游工具栏里、关掉后整个应用退出、选文件或通知权限失效，或点卡片后没有重开原来的站点。
+    挂起或工具栏失效、外部页面崩溃连带应用闪退、外部页面意外获得 IPC，或桌面快捷方式不出现 / 点开没进畅游 / 旋转后重复打开；排查主界面或畅游页白屏（没有请求窗口、`no available activity`、两个 Activity 的 wry id 相同）、留下空白的畅游卡片、点最近任务的卡片没有恢复到原来的页面、划掉主界面后再打开要等很久、选文件 / 分享 / 通知权限在主界面重建后失效；新增由系统拉起、需要 Tauri 窗口的 Activity 或新的外部入口。
 
 ## 画廊与查询（`gallery/`）
 
