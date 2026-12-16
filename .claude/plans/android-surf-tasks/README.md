@@ -39,13 +39,23 @@ favicon，在最近任务里能认出是哪个站。
   把已有站点的任务带到前台，以及清掉进程重启后残留的卡片。
 
 进程活着的时候，Rust 的会话表与任务一一对应，不会失步。唯一要兜底的是**进程被系统回收**：Rust
-的状态随进程消失，卡片却还在最近任务里。新进程从主界面启动时，把残留的畅游卡片全部清掉；用户直接
-点残留卡片的情况见点 5。
+的状态随进程消失，卡片却还在最近任务里。用户点开这样的卡片时，畅游页在新进程里原地向 Rust 要窗口，
+重开原来的站点与页面（点 9）。在此之前的做法是换一个进程、经主界面重开（点 5 的 D），点 9 落地后删除。
 
-**主界面是应用本体**。`MainActivity` 真正结束时（划掉主界面卡片，不是配置变化），全部畅游任务
-跟着关掉。原因有两个：Tauri 的 `main` 窗口随 `MainActivity` 销毁、之后不会重建，留下来的畅游
-没有主界面可回；tao 建畅游窗口也要依托主界面的 Activity（`created_by_activity_name`）。
-Android 12 起，主界面在根上按返回只是退到后台、不会 finish，不受影响。
+**主界面与畅游各自独立，由同一个进程持有**（2026-12-12 改定，见点 4）。主界面结束（划掉它的卡片；
+Android 12 以下在根上按返回）时，畅游不关，进程也不退出：Tauri 只在窗口表空了时才退出，还有畅游窗口就留着。
+主界面再起来时，Kotlin 通知 Rust，Rust 重新建 `main` 窗口，绑到新的 `MainActivity` 上。冷启动走同一条路：
+安卓的 `tauri.conf` 不再配窗口，`main` 只在 `MainActivity` 通知之后才建，所以只会绑到主界面上（点 9 起
+通知里带上主界面的 wry id，Rust 按 id 绑定，不再依赖 tao「取 id 最小的 Activity」）。
+最初的写法是主界面结束时关掉全部畅游（`closeAll`），实测在 ColorOS 上会让下次打开应用卡约 10 秒，已放弃。
+
+**需要窗口的 Activity 自己请求，Rust 按 id 绑定**（2026-12-16 定，见点 9）。tao 已 vendor 进 `third/tao`，
+补丁让建窗口时能指定绑到哪个已经存在的 Activity（它的 wry id）。于是凡是由系统拉起、又需要 Tauri 窗口的
+Activity 都走同一条路：`onCreate` 里把自己的 id 交给 Rust，Rust 按 id 建窗口。主界面这样建 `main`；畅游页
+也能自己当入口：桌面快捷方式、别的应用打开的网址与分享过来的链接，都经无界面的跳板 `SurfEntryActivity`
+直接拉起 `SurfActivity`，不经过主界面，进程里可以只有畅游；进程回收后被点开的残留卡片同样原地请求窗口。
+在主界面里打开畅游仍由 Rust 按 `activity_name` 拉起 `SurfActivity`，tao 建 Activity 时就已绑好，不用请求。
+tao 的另一个补丁根治 JNI 局部引用残留，主界面不必再把 wry id 钉成最小。
 
 **回到 Kabegame**：工具栏「更多」菜单的第一项「回到 Kabegame」直接 `startActivity(MainActivity)`。
 `MainActivity` 是 `singleTask`，系统把主界面任务带到前台，畅游任务留在最近任务里。系统自带的入口
@@ -222,14 +232,152 @@ await useSurfStore().startSession(url);
 ```
 安卓桌面快捷方式在 Rust 里按 host 取记录后调 `surf_start_session(record.root_url)`（`open_from_shortcut`）。
 
+**j. 安卓的 `main` 窗口只来自配置**（`src-tauri/kabegame/tauri.conf.json.handlebars`、`third/tauri/crates/tauri/src/app.rs` 的 `setup`）
+```handlebars
+{{#if isAndroid}}
+{{!-- 注意：安卓必须有 windows 配置，否则白屏 --}}
+"windows": [ { "label": "main", "visible": true, "fullscreen": false, "resizable": true, "title": "Kabegame", "devtools": {{isDev}} } ],
+{{else}}
+"windows": [],
+{{/if}}
+```
+```rust
+// 现状：Ready 时只建配置里的窗口；Kabegame 的 startup::create_main_window 带 #[cfg(not(target_os = "android"))]，
+// 所以安卓上配置一空就没有任何代码建 main，MainActivity 没有内容视图，只剩主题的白底（「白屏」）。
+fn setup<R: Runtime>(app: &mut App<R>) -> crate::Result<()> {
+  for window_config in app.config().app.windows.iter().filter(|w| w.create) {
+    WebviewWindowBuilder::from_config(app.handle(), window_config)?.build()?;
+  }
+  // ...
+}
+```
+安卓插件在 `Builder::build` 的 `initialize_plugins` 里注册，早于任何窗口，注册时 webview 为 `null`；Kotlin
+`PluginManager.load(webView: WebView?, …)` 接受 `null`，等第一个 webview 建好时由 `onWebViewCreated` 补 `load`。
+
+**k. 窗口销毁与退出**（`third/tauri/crates/tauri/src/app.rs`、`tauri-runtime-wry/src/lib.rs`）
+```rust
+// 现状：Destroyed 时管理器删掉窗口与 webview，label 空出来，可以再建同名窗口
+if let RuntimeRunEvent::WindowEvent { label, event: RuntimeWindowEvent::Destroyed } = &event {
+  manager.on_window_close(label);
+}
+// 现状：只有窗口表空了才请求退出
+TaoWindowEvent::Destroyed => {
+  let removed = windows.0.borrow_mut().remove(&window_id).is_some();
+  if removed && windows.0.borrow().is_empty() { callback(RunEvent::ExitRequested { code: None, tx }); /* … */ }
+}
+```
+tao 的 `onDestroy`（非配置变化）删掉这个 Activity 的上下文并发 `WindowEvent::Destroyed`；wry 同时删掉它的
+webview 参数与 Activity 代理。新 Activity 起来时 wry 只在登记过参数时才建 webview。tao 没有「新 Activity 起来了」
+的应用级事件（`Resume` 按窗口发、忽略第一次）。
+
+**l. 插件的「当前 Activity」与构造时抓住的 Activity**（`third/tauri/crates/tauri/mobile/android/…/PluginManager.kt`、各插件）
+```kotlin
+// 现状：新 Activity 只在字段为空时接手；当前的销毁时交给最早登记、还活着的那个。
+// 主界面没了、畅游还开着时，当前 Activity 变成畅游页，新主界面起来后也抢不回来。
+fun onCreate(activity: AppCompatActivity) {
+  launchers[activity] = registerResultLaunchers(activity)
+  if (this.activity == null) this.activity = activity
+}
+fun onDestroy(activity: AppCompatActivity) {
+  // …
+  if (this.activity == activity) this.activity = launchers.keys.firstOrNull()
+}
+// 现状：插件构造时把 activity 定死（PickerPlugin / TaskNotificationPlugin 同理；SharePlugin 用 activity.startActivity）
+private val launcherHost: PickerLauncherHost? = activity as? PickerLauncherHost
+```
+
 **i. Tauri 主窗口绑到哪个 Activity**（tao 0.37.1 `platform_impl/android/ndk_glue.rs`）
 ```rust
-// 现状：不带 activity_name 的窗口（安卓上来自 tauri.conf 的 main）绑到第一个还没有窗口的 Activity。
-// main 窗口在进程里第一个 Activity 的 onCreate 拉起 Rust 之后创建。
+// 现状：不带 activity_name 的窗口绑到 window_created 为假、id 最小的已登记 Activity。
+// 但 window_created 在 tao 里从来没被置为 true（登记时写 false，之后没人改），过滤形同虚设，
+// 实际取的就是 id 最小的那个（2026-12-16 读 vendor 的源码确认，见锚点 m）。
 pub fn next_available_activity() -> Option<(ActivityId, AndroidContext)> {
   CONTEXTS.lock().unwrap().iter().filter(|(_, ctx)| !ctx.window_created).next()
     .map(|(id, ctx)| (*id, ctx.clone()))
 }
+```
+
+**m. tao 建窗口时选 Activity 的规则**（`third/tao/src/platform_impl/android/mod.rs` 的 `Window::new`、`ndk_glue.rs` 的 `onCreate`）
+```rust
+// 现状：只有两条路，都不能说「绑到这个已经存在的 Activity」
+pub struct PlatformSpecificWindowBuilderAttributes {
+  pub activity_id: Option<ActivityId>,        // 现状：声明了，没有任何代码读写，也没有 with_ 方法
+  pub activity_name: Option<String>,
+  pub created_by_activity_name: Option<String>,
+}
+
+let (activity_id, activity_name) = match pl_attrs.activity_name {
+  // 带 activity_name：在 created_by 指定的 Activity（没指定就是 id 最小的）上 startActivity 新建一个，
+  // 等它的 onCreate 登记（最多 5 s），拿到新 id
+  Some(activity_name) => { /* ctx.create_activity(&activity_name) */ }
+  // 不带：next_available_activity()，即 id 最小的已登记 Activity（锚点 i）
+  None => ndk_glue::next_available_activity()/* … */,
+};
+
+// onCreate：每次都以 window_created: false 登记，配置变化重建（同一个 id）也一样
+CONTEXTS.lock().unwrap().insert(activity_id, AndroidContext { /* … */ window_created: false });
+```
+tao 安卓的 `Window` 没有 `Drop`；Activity 非配置变化销毁时 `onDestroy` 删掉整个上下文。
+
+**n. wry 给 Activity 取 id**（`generated/WryActivity.kt:113`，生成物，不能改）
+```kotlin
+// 现状：Bundle.getInt 找不到键时返回 0 而不是 null。intent 带了任何 extra（快捷方式的 host、分享的文本）
+// 却没有 ACTIVITY_ID_KEY 时 id 是 0，extras 为空才落到 hashCode()。两个这样拉起的 Activity 撞同一个 id，
+// tao 的上下文表、wry 的代理表、Tauri 的窗口表都按这个 id 存。
+id = savedInstanceState?.getInt(ACTIVITY_ID_KEY) ?: intent.extras?.getInt(ACTIVITY_ID_KEY) ?: hashCode()
+```
+tao 拉起的子 Activity 由 `startActivity(cls)` 写入 `Random.nextInt()`（锚点 c）；主界面的 id 由 `pinMainActivityId`
+在 `super.onCreate` 前写进 intent（锚点 p）。重建时 wry 从自己的 `onSaveInstanceState` 取回 id，不看 intent。
+
+**o. 窗口尺寸与 JNI 局部引用**（`third/tao/src/platform_impl/android/mod.rs`）
+```rust
+// 现状：窗口尺寸不看本窗口，取 id 最小的 Activity 的 window manager；在永不返回 Java 的事件循环线程上
+// 调 JNI，WindowMetrics 等局部引用一直不释放，经 ContextImpl 钉住那个 Activity
+pub fn outer_size(&self) -> PhysicalSize<u32> {
+  MonitorHandle.size()
+}
+impl MonitorHandle {
+  pub fn size(&self) -> PhysicalSize<u32> {
+    let window_manager = ndk_glue::main_window_manager();
+    // …取 JavaVM、attach_current_thread …
+    let metrics_size = if sdk_int >= 30 {
+      current_window_metrics_size(&mut env, window_manager)   // getCurrentWindowMetrics → getBounds → width / height
+    } else {
+      legacy_display_metrics_size(&mut env, window_manager)   // getDefaultDisplay → getRealMetrics
+    };
+    // …
+  }
+}
+```
+Tauri 每建一个 webview 都经 `inner_size()` 调一次。`cocs/surf/ANDROID_SURF.md` 已知限制里记着它的触发链与
+「仍残留」：主界面重建时旧实例可能被钉住。
+
+**p. Kabegame 现在的绕法**
+```kotlin
+// MainActivity：wry id 钉成 Int.MIN_VALUE + 代数，让 tao「取 id 最小的」落在主界面上（锚点 i、o）
+private fun pinMainActivityId() {
+  intent.putExtra(WRY_ACTIVITY_ID_KEY, Int.MIN_VALUE + MainActivityState.generation++)
+}
+// MainWindowHost：请求不带任何信息，Rust 建一个不指定 Activity 的 main，靠「id 最小」落到主界面
+fun request() { val channel = listener; if (channel == null) pending = true else channel.send(JSObject()) }
+
+// SurfActivity：新进程的第一个 Activity 是畅游页时在 super.onCreate 前换进程（点 5 的 D）；
+// 令牌对不上但进程里已有主界面时交给主界面重开
+override fun onCreate(savedInstanceState: Bundle?) {
+  val restoredHost = savedInstanceState?.getString(SurfOrphan.STATE_HOST)
+  if (!SurfOrphan.mainCreated) SurfOrphan.restartProcess(this, restoredHost)
+  if (SurfOrphan.isForeign(intent)) { orphan = true; super.onCreate(savedInstanceState); SurfOrphan.reopenInProcess(this, restoredHost); return }
+  // …
+}
+
+// SurfShortcuts：快捷方式指向 MainActivity，host 经 Channel 交给 Rust 的 open_from_shortcut
+val intent = Intent(context, MainActivity::class.java).apply { action = ACTION_OPEN_SURF; putExtra(EXTRA_HOST, host) }
+```
+```rust
+// surf_android.rs 的 start_session：建畅游窗口必须有主窗口，取它的 Activity 名当 created_by
+let creator_activity = app.get_webview_window("main").ok_or_else(|| "主窗口不存在".to_string())?
+    .activity_name().map_err(|e| format!("读取主窗口 Activity 名失败: {e}"))?;
+// open_from_shortcut：先等启动完成，再等 main 出现（最多 5 s）才开
 ```
 
 ## 点 0 — 真机先验（不改代码，先确认四件事）
@@ -433,24 +581,68 @@ runCatching {
 ```
   - `onDestroy` 不变：`isFinishing` 下发 `closed`。划掉卡片、Rust 关闭、页内关闭都经过它。
 
-## 点 4 — 主界面结束时关掉全部畅游（`MainActivity.kt`、`SurfPlugin.kt` 的 `SurfRegistry`）
+## 点 4 — 主界面与畅游独立：主界面结束不关畅游，再起来时重建 `main` 窗口
 
+主界面结束时只有 `main` 窗口随之销毁，畅游窗口还在，进程不退出（锚点 k）；新的 `MainActivity` 起来时经
+Channel 通知 Rust，Rust 等 `main` 这个 label 空出来再建一个，tao 把它绑到 id 最小、还没有窗口的 Activity，
+也就是新主界面（锚点 i）。冷启动同一条路，安卓的 `tauri.conf` 不再配窗口（锚点 j）。
+
+- **弃用的写法**（2026-12-12 实现、实测后放弃）：`SurfRegistry.closeAll()` 在主界面真正结束时关掉全部畅游。
+  ColorOS 打开最近任务就冻结应用，划掉主界面后它的 `onDestroy` 拖到下次解冻才执行，而下次解冻往往就是用户
+  再次打开应用：系统先把新主界面排进这个进程，接着旧主界面的 `onDestroy` 关掉畅游、窗口清空、Tauri 退出进程，
+  新主界面死在启动途中，约 10 秒后系统才重开进程（实测 20:28:18.082 排进、18.429 进程退出、28.109 才重开）。
 - **新增**
-  - `SurfRegistry.closeAll()`：对登记的每个 `SurfActivity` 调 `finishAndRemoveTask()`，各自的 `closed` 照常回到 Rust。
-- **修改**
-  - `MainActivity.onDestroy`：真正结束（不是配置变化）时关掉全部畅游。
+  - Kotlin `MainWindowHost`（新文件，收件箱写法同 `SurfShortcuts`）：Rust 注册 Channel 前到达的请求先暂存。
 ```kotlin
-override fun onDestroy() {
-  // 新增：主界面是应用本体。它结束后 Tauri 的 main 窗口不会重建，留下的畅游没有主界面可回。
-  // Android 12 起在根上按返回只是退到后台，不走这里；这里只有划掉主界面卡片等真正结束的情况。
-  if (isFinishing && !isChangingConfigurations) SurfRegistry.closeAll()
-  // ... 现状 ...
+object MainWindowHost {
+  private var listener: Channel? = null
+  private var pending = false
+  /** 由 MainActivity.onCreate 调用（配置变化重建除外：那时 wry 自己重建 webview，main 窗口没断）。 */
+  fun request() { val c = listener; if (c == null) pending = true else c.send(JSObject()) }
+  fun listen(channel: Channel) { listener = channel; if (pending) { pending = false; channel.send(JSObject()) } }
 }
 ```
+  - Rust `android_main_window.rs` + Kotlin 插件命令 `listenMainWindow`：setup 里注册 Channel；收到请求后最多等 5 s
+    让旧的 `main` 走完 `Destroyed`（label 空出来），再建：
+```rust
+WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
+    .devtools(cfg!(debug_assertions))
+    .build()?;
+```
+- **修改**
+  - `MainActivity.pinMainActivityId`：每次真正新建（不是配置变化重建）用 `Int.MIN_VALUE + 代数`，不再固定
+    `Int.MIN_VALUE`。新旧主界面同 id 时，旧窗口的 `Destroyed` 若晚于新窗口处理，会按同一个 tao `WindowId`
+    把新窗口删掉；换 id 之后两者互不相干，主界面的 id 仍远小于畅游 / 爬虫的随机 id（tao 选窗口与 JNI 泄漏的
+    绕法都还成立）。
+  - `MainActivity.onCreate`：`super.onCreate` 之后 `getPluginManager().activity = this`，并在不是配置变化重建时
+    `MainWindowHost.request()`。
+  - `PickerPlugin`（`launcherHost`、`startActivity`）、`TaskNotificationPlugin`（权限 host）、`SharePlugin`
+    （`startActivity`）：要活的主界面的地方改取 `PluginManager.activity`（为空再退回构造时的 activity）；
+    其余用法（`contentResolver`、`cacheDir`、`runOnUiThread`、`getSystemService` 等）在已销毁的 Activity 上照样
+    能用，不改。
+  - `tauri.conf.json.handlebars`：安卓分支的 `windows` 改成 `[]`，删掉「必须有 windows 配置，否则白屏」的注释。
+- **删除**
+  - `SurfRegistry.closeAll()` 与 `MainActivity.onDestroy` 里对它的调用。
+- **实验**（2026-12-12 ColorOS 真机，dev 包；以上改动全部按最终形态实现后测）
+  - E2 冷启动不配窗口：通过。`main` 在 Rust 启动后约 5 ms 建好（`已为主界面建 main 窗口（等旧窗口 4 ms）`），
+    早于 `Startup ready`；截图里 0.9 s 是系统启动窗口的白底，1.7 s 出页面框架，2.5 s 出内容，没有多出来的白屏。
+  - E1 畅游开着时划掉主界面、再从桌面图标打开：通过。应用在最近任务里被冻结，主界面的销毁照样拖到解冻；
+    解冻后旧 `main` 先销毁、新 `main` 再建（`等旧窗口 2 ms`），**进程不换**、1.5 s 内出主界面，没有 10 秒停顿；
+    畅游任务与会话都还在（`activeHosts: ["example.com"]`）。同 id 竞态这次没碰上（旧窗口先销毁），换代后无论
+    先后都不会误删。
+  - E3 重建后的插件：选择器通过（系统文件选择器开在新主界面的任务里，取消后返回「用户取消了选择」），分享通过
+    （系统分享面板开在新主界面的任务里）。通知权限这台手机已经授予，`requestPermission` 直接返回、碰不到 host；
+    要测得先撤销权限，而撤销会让系统杀掉进程，没测。它和选择器走同一条取当前 Activity 的路径。
+  - E4 重建后的主界面再开畅游：通过，新开 example.org，旧的 example.com 仍在，`activeHosts` 两个都在。
+  - 补测：新主界面配置变化重建两次（字体缩放），没有再请求建 `main`、没有告警，主界面与两个畅游照常。
 
 ## 点 5 — 进程被回收后残留的卡片
 
-- **新增**
+> 2026-12-16：点 9 落地后取代本点。残留卡片被点开时在原地请求窗口、重开原来的页面（9f），D 的换进程与
+> `SurfRestoreActivity` 删除。下面的「清掉残留卡片」一直没有实现：D 先落地，残留卡片被点开时由它处理；点 9 之后
+> 残留卡片能原地恢复，也不再需要清。
+
+- **新增**（未实现，见上）
   - 新进程第一次建 `MainActivity` 时，清掉最近任务里的全部畅游卡片。合法的畅游都要靠主界面拉起，
     这时进程里还不可能有，凡是畅游卡片都是上一个进程留下的。
 ```kotlin
@@ -623,6 +815,485 @@ async function openRecord(host: string) {
     快捷方式一节的「返回与任务栈」改写（`singleTask` 不再清掉畅游）；已知限制补点 5。
   - `cocs/README.md` 的 `surf/ANDROID_SURF.md` 条目同步主题与适用场景。
   - `versions/latest/regression.md` 加下面的回归项，`versions/latest/changelog.md` 加一行。
+  - 点 9：`cocs/surf/ANDROID_SURF.md` 新增「入口」一节（跳板、外部入口、按 id 请求窗口、wry id 为 0 的坑），
+    「进程回收后的畅游页（孤儿）」改写成原地恢复，快捷方式一节改写，已知限制删掉 JNI 局部引用「仍残留」；
+    `third-patches/tao/README.md` 写补丁 01、02，`third-patches/tauri/README.md` 写补丁 23；
+    `cocs/README.md` 的 tao 与畅游条目同步。
+
+## 点 9 — 窗口按 Activity id 绑定（vendor tao），畅游页自己当入口
+
+现在每个「由系统拉起、需要 Tauri 窗口」的 Activity 都在绕：主界面把 wry id 钉成最小，经 `MainWindowHost`
+请求 Rust 建一个不指定 Activity 的 `main`，靠 tao「取 id 最小的」落到主界面（锚点 i、m、p）；畅游页不能自己当
+入口，快捷方式先拉起主界面，进程回收后恢复出来的畅游页要换一个进程（点 5 的 D）。根子是 tao 建窗口时没法说
+「绑到这个 Activity」。tao 已经 vendor 进 `third/tao`（`tao-v0.37.1`，补丁系列 `third-patches/tao`），
+这一点把它补上，再把上面几处换成同一条路：**需要窗口的 Activity 自己请求，请求里带它的 wry id，Rust 按 id 建窗口**。
+
+| Activity | 什么时候请求 | Rust 做什么 |
+|---|---|---|
+| `MainActivity` | 每次真正新建（配置变化重建不请求） | 等旧 `main` 销毁，按 id 建 `main` |
+| `SurfActivity`（外部入口） | 经跳板 `SurfEntryActivity` 拉起：快捷方式、打开网址、分享链接 | 同站点已开：带到前台（网址入口再导航），结束这个新页；没开：按 id 建畅游窗口，之后的 attach 不变 |
+| `SurfActivity`（恢复） | 带 saved state 起来、本进程里它的 id 没有窗口（进程回收后点残留卡片） | 同上，按保存的站点与页面地址 |
+| `SurfActivity`（Rust 拉起） | 不请求：Rust 按 `activity_name` 建窗口，tao 建 Activity 时就绑好了 | 不变 |
+| `CrawlerActivity` | 不请求 | 不变 |
+
+请求仍走 Kotlin 插件的 Channel（现在的 `MainWindowHost` 泛化），不让 tao 发「新 Activity 起来了」的事件，理由见
+本点末尾「不做」。
+
+### 9a — tao 补丁 01：窗口绑到指定的 Activity（`third-patches/tao/01-android-window-activity-id.patch`）
+
+- **新增**
+  - `WindowBuilderExtAndroid::with_activity_id`：用上 `PlatformSpecificWindowBuilderAttributes` 里声明了却没用的
+    `activity_id`。设了它时 `activity_name` / `created_by_activity_name` 不起作用。
+  - `ndk_glue::claim_activity`：Activity 必须已登记、还没有窗口，置位后返回登记的类名。
+```rust
+// third/tao/src/platform/android.rs
+pub trait WindowBuilderExtAndroid {
+  fn with_activity_name(self, activity_name: String) -> Self;
+  fn with_created_by_activity_name(self, created_by_activity_name: String) -> Self;
+  /// 新增：绑到一个已经存在、还没有窗口的 Activity（它的 wry id），不新建 Activity。
+  fn with_activity_id(self, activity_id: ActivityId) -> Self;
+}
+
+// third/tao/src/platform_impl/android/ndk_glue.rs，新增
+pub fn claim_activity(activity_id: ActivityId) -> Option<String> {
+  let mut contexts = CONTEXTS.lock().unwrap();
+  let ctx = contexts.get_mut(&activity_id).filter(|ctx| !ctx.window_created)?;
+  ctx.window_created = true;
+  Some(ctx.activity_name.clone())
+}
+```
+- **修改**
+  - `Window::new`：`activity_id` 优先；`activity_name` 新建出来的 Activity 也置位。已有窗口的 Activity 不再绑第二个
+    （tao 的 `WindowId` 就是 Activity id，tauri-runtime-wry 按它找窗口，后建的会顶掉先建的）。
+  - `next_available_activity`：选中时置位，过滤从此真正生效（锚点 i）。
+  - `onCreate`：同一个 id 再登记时保留 `window_created`（配置变化重建，窗口还在）。
+  - 不复位：Activity 非配置变化销毁时上下文整个删掉；Rust 先于 Activity 销毁窗口的情况 Kabegame 没有（关畅游都是
+    Kotlin 结束 Activity），tao 安卓的 `Window` 也没有 `Drop`。
+```rust
+// third/tao/src/platform_impl/android/mod.rs，Window::new
+let (activity_id, activity_name) = if let Some(activity_id) = pl_attrs.activity_id {
+  // 新增：绑到指定的 Activity
+  let activity_name = ndk_glue::claim_activity(activity_id)
+    .ok_or_else(|| os_error!(OsError::NoAvailableActivity))?;
+  (activity_id, activity_name)
+} else {
+  match pl_attrs.activity_name {
+    Some(activity_name) => {
+      // …找 created_by 的上下文，原样
+      let activity_id = ctx.create_activity(&activity_name).map_err(/* 原样 */)?;
+      ndk_glue::claim_activity(activity_id); // 新增：新建的 Activity 也标成有窗口
+      (activity_id, activity_name)
+    }
+    None => /* 原样，next_available_activity 现在会置位 */,
+  }
+};
+
+// ndk_glue.rs，修改
+pub fn next_available_activity() -> Option<(ActivityId, AndroidContext)> {
+  let mut contexts = CONTEXTS.lock().unwrap();
+  let (id, ctx) = contexts.iter_mut().find(|(_, ctx)| !ctx.window_created)?;
+  ctx.window_created = true; // 新增
+  Some((*id, ctx.clone()))
+}
+
+// onCreate，修改
+let window_created = contexts.get(&activity_id).is_some_and(|ctx| ctx.window_created); // 新增
+contexts.insert(activity_id, AndroidContext { /* … */ window_created });               // 原来恒为 false
+```
+
+### 9b — tao 补丁 02：窗口尺寸用本窗口的 window manager，JNI 局部引用不再残留（`02-android-window-size-local-frame.patch`）
+
+- **修改**
+  - `Window::outer_size` 取本窗口 Activity 的 window manager；`MonitorHandle::size` 没有窗口可依，仍取 id 最小的。
+  - 两者共用 `window_metrics_size`：JNI 调用包在 `with_local_frame` 里，出来时 `WindowMetrics`、`Rect`、`Display`、
+    `DisplayMetrics`、类引用一并释放（锚点 o）。
+```rust
+// third/tao/src/platform_impl/android/mod.rs
+pub fn outer_size(&self) -> PhysicalSize<u32> {
+  window_metrics_size(ndk_glue::activity_window_manager(self.activity_id)) // 修改：原来是 MonitorHandle.size()
+}
+impl MonitorHandle {
+  pub fn size(&self) -> PhysicalSize<u32> {
+    window_metrics_size(ndk_glue::main_window_manager()) // 修改：主体挪进 window_metrics_size
+  }
+}
+
+/// 新增：事件循环线程永不返回 Java，局部引用只能自己用 local frame 收回。
+fn window_metrics_size(window_manager: Option<ndk_glue::GlobalRef>) -> PhysicalSize<u32> {
+  let zero = PhysicalSize::new(0, 0);
+  let (Some(w), Some(ctx)) = (window_manager, ndk_glue::main_android_context()) else { return zero };
+  let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.java_vm.cast()) }) else { return zero };
+  let Ok(mut env) = vm.attach_current_thread() else { return zero };
+  env
+    .with_local_frame(16, |env| -> jni::errors::Result<_> {
+      let sdk_int = env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()?;
+      let size = if sdk_int >= 30 {
+        current_window_metrics_size(env, w.as_obj())
+      } else {
+        legacy_display_metrics_size(env, w.as_obj())
+      };
+      if size.is_none() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+      }
+      Ok(size)
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(zero)
+}
+```
+
+### 9c — tauri 补丁 23：`WebviewWindowBuilder::activity_id`（`third-patches/tauri/23-tauri-android-window-activity-id.patch`）
+
+- **新增**：四处，照 `activity_name` 的写法一路传到 tao。
+```rust
+// crates/tauri-runtime/src/window.rs，WindowBuilder trait
+/// Binds the window to an Activity that already exists (its wry id) instead of starting one.
+#[cfg(target_os = "android")]
+fn activity_id(self, activity_id: i32) -> Self;
+
+// crates/tauri-runtime-wry/src/lib.rs，WindowBuilderWrapper
+#[cfg(target_os = "android")]
+fn activity_id(mut self, activity_id: i32) -> Self {
+  self.inner = self.inner.with_activity_id(activity_id);
+  self
+}
+
+// crates/tauri/src/window/mod.rs 与 crates/tauri/src/webview/webview_window.rs 的 android impl 块
+pub fn activity_id(mut self, activity_id: i32) -> Self {
+  self.window_builder = self.window_builder.activity_id(activity_id);
+  self
+}
+// crates/tauri/src/test/mock_runtime.rs：同名空实现
+```
+
+> **9a–9c 已实现**（2026-12-16，编译通过、未上真机），与上面的写法不同之处：
+> - tao 的 `onDestroy` 改成先注销 Activity、再发 `Destroyed`。上游顺序相反，事件循环处理完 `Destroyed` 之后、注销之前，
+>   按 id 的建窗请求仍能认领这个 Activity，那个窗口就再也收不到销毁。
+> - 挂起的 Java 异常在 `with_local_frame` 返回之后统一清，闭包里 `?` 提前返回的也清得到。
+> - tauri 的 `activity_id` 顺带跳过 `created_by_activity_name` 的自动查找（不拉起 Activity，用不到创建者）。
+> - 行为变化：Activity 已经没了的窗口尺寸是 0×0；窗口建好但 webview 创建失败时同一个 Activity 不能再绑，只能结束它重来。
+
+### 9d — Kotlin：wry id 与窗口请求
+
+- **新增**
+  - `WryIds.kt`：给不是 tao 拉起的 WryActivity 写 id，避开 wry 取到 0（锚点 n）。主界面与外部入口共用；不再要求
+    主界面最小（9b 之后没有谁依赖这一点）。和 wry 的 `startActivity(cls)` 一样取随机数，**不能用进程内递增**：id 存在
+    saved state 里，进程回收后恢复的 Activity 带着上个进程的 id 回来，新进程的计数器从头数会撞上它。
+```kotlin
+object WryIds {
+  /** wry 生成的 `WryActivity.kt` 里私有常量 `ACTIVITY_ID_KEY` 的值，升级 wry 时核对。 */
+  const val KEY = "__wryActivityId"
+  fun next(): Int = Random.nextInt()
+  /** super.onCreate 之前调用：intent 里还没有 id 才写（重建时 wry 从 saved state 取回，不看 intent）。 */
+  fun assign(intent: Intent) {
+    if (!intent.hasExtra(KEY)) intent.putExtra(KEY, next())
+  }
+}
+```
+- **修改**
+  - `MainWindowHost` 改名 `WindowHost`、文件改名 `WindowHost.kt`：请求带上种类与 Activity 的 id，暂存改成队列
+    （冷启动时可能同时有主界面与畅游的请求）。插件 `MainWindowPlugin` / 命令 `listenMainWindow` 随之改名
+    `WindowHostPlugin` / `listenWindowRequests`。
+```kotlin
+object WindowHost {
+  private var listener: Channel? = null
+  private val pending = ArrayDeque<JSObject>()
+
+  fun requestMain(activity: WryActivity) =
+    request(JSObject().put("kind", "main").put("activityId", activity.id))
+
+  fun requestSurf(activity: WryActivity, entry: SurfEntry) =
+    request(entry.toJson().put("kind", "surf").put("activityId", activity.id))
+
+  private fun request(message: JSObject) {
+    val channel = listener
+    if (channel == null) pending.addLast(message) else channel.send(message)
+  }
+
+  fun listen(channel: Channel) {
+    listener = channel
+    while (pending.isNotEmpty()) channel.send(pending.removeFirst())
+  }
+}
+```
+  - `MainActivity.onCreate`：
+```kotlin
+enableEdgeToEdge()
+WryIds.assign(intent)                          // 修改：原 pinMainActivityId()
+super.onCreate(savedInstanceState)
+getPluginManager().activity = this
+if (!recreating) WindowHost.requestMain(this)  // 修改：原 MainWindowHost.request()，现在带上自己的 id
+if (savedInstanceState == null) handleIntent(intent)
+```
+- **删除**
+  - `MainActivity.pinMainActivityId`、`WRY_ACTIVITY_ID_KEY`、`MainActivityState.generation`（`recreating` 保留）。
+
+### 9e — 外部入口：跳板 `SurfEntryActivity` 与快捷方式
+
+外部 intent 只在跳板里解析；`SurfActivity` 不导出，它收到的 intent 都来自本进程（不导出的理由见「不做」）。
+
+- **新增**
+  - `SurfEntryActivity.kt`：普通 `Activity`，不加载 Rust。解析成 `SurfEntry`，写好 wry id 拉起 `SurfActivity`，结束自己。
+  - `SurfEntry.kt`：一次入口请求。`url` 是没开着时从哪里开（空就是记录的 `rootUrl`），`navigate` 是已经开着时
+    要不要导航（点 7 的两种入口）。
+```kotlin
+class SurfEntryActivity : Activity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    SurfEntry.parse(intent)?.let { entry ->
+      startActivity(Intent(this, SurfActivity::class.java).apply {
+        putExtra(WryIds.KEY, WryIds.next())   // 否则 wry 取到 0（锚点 n）
+        entry.writeTo(this)                   // 内部 extra，不设 action：tao 的 handle_intent 不会当成打开链接
+      })
+    }
+    finish()
+  }
+}
+
+data class SurfEntry(val host: String, val url: String?, val navigate: Boolean) {
+  companion object {
+    fun parse(intent: Intent): SurfEntry? = when (intent.action) {
+      // 快捷方式：只带 host，开哪个地址由 Rust 按已有记录决定（外部伪造也只能开已有记录）
+      SurfShortcuts.ACTION_OPEN_SURF ->
+        intent.getStringExtra(SurfShortcuts.EXTRA_HOST)?.takeIf { it.isNotBlank() }?.let { SurfEntry(it, null, false) }
+      Intent.ACTION_VIEW -> httpUrl(intent.dataString)?.let { SurfEntry(it.host!!, it.toString(), true) }       // 9h
+      Intent.ACTION_SEND -> firstHttpUrl(intent.getStringExtra(Intent.EXTRA_TEXT))?.let { SurfEntry(it.host!!, it.toString(), true) } // 9h
+      else -> null
+    }
+    // from(intent)：读跳板写的内部 extra；restore(state)：读 onSaveInstanceState 存的站点与页面
+  }
+}
+```
+```xml
+<!-- AndroidManifest.xml，新增：taskAffinity 为空、不进最近任务、不留历史，不会把主界面的任务带到前台
+     （同原 SurfRestoreActivity 的写法，那套属性已在真机上验证） -->
+<activity
+    android:name=".SurfEntryActivity"
+    android:exported="true"
+    android:documentLaunchMode="always"
+    android:taskAffinity=""
+    android:excludeFromRecents="true"
+    android:noHistory="true"
+    android:theme="@android:style/Theme.NoDisplay" />
+```
+  `documentLaunchMode="always"` 是 F11 实测后加的：不同站点的入口 intent 只差 extra，系统当成同一个，冷启动时连点两个，
+  第二个被送给还没结束的第一个跳板而丢掉。
+- **修改**
+  - `SurfShortcuts.build`：快捷方式改指跳板（`Intent(context, SurfEntryActivity::class.java)`，action 与 extra 不变）。
+  - `SurfShortcuts.migrate`（新增函数）：旧版本钉在桌面上的快捷方式仍指向 `MainActivity`，`MainActivity.onCreate`
+    每个进程调一次，同 id 重新设 intent（`updateShortcuts` 只改给出的字段，图标不变，F10 实测）。
+```kotlin
+fun migrate(context: Context) {
+  val stale = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
+    .filter { it.id.startsWith(ID_PREFIX) && it.intent.component?.className == MainActivity::class.java.name }
+  if (stale.isEmpty()) return
+  ShortcutManagerCompat.updateShortcuts(context, stale.map { old ->
+    ShortcutInfoCompat.Builder(context, old.id)
+      .setShortLabel(old.shortLabel)
+      .setIntent(Intent(old.intent).setClass(context, SurfEntryActivity::class.java))
+      .build()
+  })
+}
+```
+  - `MainActivity.handleIntent`：迁移之前点了旧快捷方式时，把 intent 转给跳板（主界面照旧出现，和现在一样）。
+```kotlin
+if (SurfShortcuts.ACTION_OPEN_SURF == action) {
+  val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+  if (!fromHistory) startActivity(Intent(intent).setClass(this, SurfEntryActivity::class.java)) // 修改：原 SurfShortcuts.deliver(host)
+  return
+}
+```
+- **删除**
+  - `SurfShortcuts.listen` / `deliver` 与暂存字段，`SurfPlugin.listenShortcuts` 与 `SurfShortcutListenArgs`；Rust 的
+    快捷方式 Channel 注册与 `open_from_shortcut`（9g）。
+
+### 9f — `SurfActivity`：外部入口与原地恢复
+
+- **修改**
+  - `onCreate`：`super.onCreate` 之后按下表决定要不要请求；`SurfRegistry` 记两样东西：`live`（本进程里有窗口或
+    已请求的 id）与 `entries`（id → 等窗口的页，Rust 拒绝时按 id 结束它）。
+```kotlin
+override fun onCreate(savedInstanceState: Bundle?) {
+  enableEdgeToEdge()
+  super.onCreate(savedInstanceState)
+  // …返回键回调原样
+  val entry = when {
+    // 配置变化重建：窗口还在，wry 在本实例里重建 webview
+    savedInstanceState != null && SurfRegistry.isLive(id) -> null
+    // 进程回收后（或本进程里这一页被系统回收后）从最近任务恢复：按保存的站点与页面重开；什么都没存就关掉
+    savedInstanceState != null -> SurfEntry.restore(savedInstanceState) ?: run { finishAndRemoveTask(); return }
+    // 经跳板来的外部入口
+    else -> SurfEntry.from(intent)
+  }
+  SurfRegistry.markLive(id)            // Rust 拉起的（entry == null 且没有 saved state）同样记上
+  if (entry != null) {
+    SurfRegistry.entries[id] = this
+    WindowHost.requestSurf(this, entry)
+  }
+}
+
+override fun onSaveInstanceState(outState: Bundle) {
+  super.onSaveInstanceState(outState)
+  binding?.let { outState.putString(STATE_HOST, it.host) }                      // 原 SurfOrphan.STATE_HOST
+  if (::content.isInitialized) content.url?.let { outState.putString(STATE_URL, it) } // 新增：恢复到原来的页面
+}
+// onDestroy：!isChangingConfigurations 时 SurfRegistry.forget(id)（live 与 entries 一起删）
+```
+  - 等窗口期间（外部入口、恢复）页面是主题底色，webview 到了才在 `setContentView` 里搭工具栏，和 Rust 拉起时一样；
+    冷启动时 Rust 自己很快（点 4 的 E2：bootstrap 到 `Startup ready` 约 10 ms），主要等的是系统拉起进程与
+    WebView 加载页面（E2 里主界面 1.7 s 出页面框架），F1 实测畅游的数字。
+- **删除**
+  - `SurfOrphan.kt`、`SurfRestoreActivity.kt` 与 manifest 里的 `:restore` 条目；`MainActivity` 的 `startActivity` 覆写
+    （写进程令牌）与 `SurfOrphan.markMainCreated()`；`SurfActivity` 的 `orphan` 字段与 `setContentView` 里的孤儿分支。
+
+### 9g — Rust：按 id 建窗口
+
+- **修改**
+  - `android_main_window.rs` 改名 `android_window_host.rs`，按请求种类分派。主界面的请求串行（等旧 `main` 销毁）；
+    畅游的各自 spawn（要等启动完成，不能挡住主界面）。请求方的 Activity 已经没了时 `claim_activity` 失败、`build`
+    报 `no available activity`，记一行 warn 丢掉。
+```rust
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+enum WindowRequest {
+    Main { activity_id: i32 },
+    Surf { activity_id: i32, host: String, url: Option<String>, navigate: bool },
+}
+
+async fn create_main<R: Runtime>(app: &AppHandle<R>, activity_id: i32) -> Result<(), String> {
+    wait_label_free(app, MAIN_LABEL).await?;                // 原 create_when_free 的等待，原样
+    WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
+        .activity_id(activity_id)                           // 新增：按 id 绑定，不再依赖「id 最小」
+        .title("Kabegame")
+        .devtools(cfg!(debug_assertions))
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+```
+  - `surf_android.rs`：`start_session` 的主体抽成 `open_session(app, record, start_url, navigate, target)`。`target` 决定
+    窗口怎么建；同站点已开时带到前台（`navigate` 才导航），target 是已有 Activity 时再结束这个入口页。
+```rust
+enum SessionTarget {
+    /// 主界面里打开：Rust 按 activity_name 拉起 SurfActivity
+    NewActivity,
+    /// 外部入口与恢复：SurfActivity 已经在了
+    Activity(i32),
+}
+
+let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(start_url.clone()));
+let builder = match target {
+    SessionTarget::NewActivity => {
+        let builder = builder.activity_name("SurfActivity");
+        // 修改：主窗口在就从它那里拉起；不在（进程里只有畅游）就交给 tao 取任一 Activity。原来要求主窗口必须在
+        match app.get_webview_window("main").and_then(|w| w.activity_name().ok()) {
+            Some(creator) => builder.created_by_activity_name(creator),
+            None => builder,
+        }
+    }
+    SessionTarget::Activity(id) => builder.activity_id(id), // 新增
+};
+// …注入脚本、UA、on_navigation、on_page_load、build、attach，原样
+```
+- **新增**
+  - `open_entry`：外部入口与恢复的入口。先等启动完成（原 `open_from_shortcut` 的等待），再取记录：快捷方式与恢复只认
+    已有记录，网址没有就建（同输入地址）；恢复的 `url` 要是同站点的 http(s)，否则退回 `rootUrl`。失败或被拒时调
+    Kotlin `finishEntry` 结束这一页。
+```rust
+pub async fn open_entry<R: Runtime>(app: AppHandle<R>, activity_id: i32, host: String, url: Option<String>, navigate: bool) {
+    if !wait_startup_ready().await {
+        finish_entry(&app, activity_id).await;
+        return;
+    }
+    let opened = match url {
+        Some(url) => open_url_entry(&app, &host, &url, navigate, activity_id).await,   // 网址、分享、带页面的恢复
+        None => open_record_entry(&app, &host, activity_id).await,                     // 快捷方式、只有站点的恢复
+    };
+    if let Err(error) = opened {
+        tracing::warn!("畅游入口 {host} 没能打开: {error}");
+        finish_entry(&app, activity_id).await;
+    }
+}
+```
+  - Kotlin `SurfPlugin.finishEntry(activityId)`：`SurfRegistry.entries.remove(id)?.finishAndRemoveTask()`。
+- **删除**
+  - `open_from_shortcut` 与快捷方式 Channel 的注册。
+
+> **9d–9g 已实现**（2026-12-16，安卓 / 桌面检查与 Kotlin 编译通过、未上真机），与上面的写法不同之处：
+> - 恢复的页（主界面、畅游）在 `super.onCreate` 前把 saved state 里的 id 换成新的（`WryIds.renew`）。沿用旧 id 时，只有
+>   这一页被系统回收、进程还在的情况下，旧窗口迟到的 `Destroyed` 会按同一个 id 删掉新窗口。
+> - `SurfShortcuts.migrate` 直接用系统的 `ShortcutManager`、只给 intent：compat 版在 API 29 及以下会剔除没有图标的条目。
+> - 多一条消息 `surfGone`：等窗口的页被用户先关掉时告诉 Rust 放弃。进程里可能已经没有 Activity，这时再调插件，
+>   wry 的 `dispatch` 会 panic。`attach` 也带上 `activityId`，页已关时立即拒绝，不等 10 秒超时。
+> - 带 `LAUNCHED_FROM_HISTORY`、没有 saved state 也没有入口信息的页（系统重放 Rust 当初的 intent）直接结束。
+> - 还没绑上就被回收的页，saved state 里存的是原来的请求。
+>
+> 已知限制：进程由畅游入口启动时，安卓插件构造时拿到的是第一个畅游页（选择器、分享、通知已改取当前 Activity，第三方的
+> 电池优化插件没改，待真机确认），那个页的 Java 对象也会一直被插件引用；入口页没得到窗口就关掉、又没有别的窗口时，
+> 进程空留；按 id 认领之后、wry 建 webview 之前页面恰好被销毁，wry 会 panic（现有行为）。
+
+### 9h — 打开网址与分享链接（依赖 9e–9g）
+
+- **新增**：跳板的 intent-filter。
+```xml
+<activity android:name=".SurfEntryActivity" ...>
+    <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="http" />
+        <data android:scheme="https" />
+    </intent-filter>
+    <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+    </intent-filter>
+</activity>
+```
+- **说明**
+  - Android 12 起，普通网页链接只交给域名验证过的应用或默认浏览器，点链接时的选择框里不会出现 Kabegame。用得上
+    的是别的应用显式给出的「用其他应用打开」，以及用户把 Kabegame 设成默认浏览器。分享不受这个限制，是主要入口。
+  - 两种都按「按地址打开」：没有记录就建一条（同在输入框输入地址）；已开着就带到前台并导航。任何应用都能这样
+    让 Kabegame 打开一个网址（在它自己的任务里、用户看得见），和把链接交给浏览器一样。
+  - tao 的 `handle_intent` 会把 `VIEW` / `SEND` 变成 `RunEvent::Opened`，但它只在 WryActivity 的 `onCreate` 里跑，
+    跳板不是 WryActivity，转给 `SurfActivity` 的 intent 不带 action；Kabegame 在安卓上本来也不处理 `Opened`。
+
+### 实验（2026-12-16 ColorOS 真机，dev 包，9a–9g 全部按最终形态；快捷方式用 `am start` 发同样的 intent 模拟）
+
+- F1 冷启动点快捷方式：通过。进程里只有一个 `SurfActivity`，没有主界面；约 1.4 s 出页面。
+- F2 主界面开着时点：通过。新任务，主界面不动。
+- F3 同站点已开：通过。带到前台，页面停在原来的 `#sub`、没有重新加载，不多卡片。
+- F4 只有畅游时打开主界面：通过。`main` 按 id 绑定；选择器、分享开在主界面自己的任务里。
+- F5 进程被杀后点残留卡片：通过。约 1.4 s 原地回到 `#sub`，不出主界面。
+- F6 字体缩放重建畅游页与主界面：通过。没有多余的建窗请求，会话都在。
+- F7 冷启动从桌面图标：通过。
+- F8 残留：通过。在应用里开关畅游 6 次、外部入口开关 3 次后只剩主界面 1 个 Activity，不再需要钉 id。主界面重建后固定多 1 个
+  （重建 6 次仍是 1 个）：安卓插件构造时拿到的第一个 Activity 一直被它们引用，不增长。WebView 爬虫没有测。
+- F10 旧快捷方式：通过。手机上原有的一个在新版第一次启动后就改指跳板，名称与图标文件都在；发给 `MainActivity` 的旧
+  intent 也能打开。Android 10 及以下没有测。
+- F11 冷启动连点两个站点：加 `documentLaunchMode` 之后通过。被盖住的那一页系统要等用户切过去才创建，切过去后正常加载。
+- F12 外部应用直接拉起 `SurfActivity`：通过，系统以 `SecurityException` 拒绝。
+- F13 最后一个畅游关掉后马上打开主界面：通过。间隔 0.05–2 s 扫了 15 次，不换进程时 0.05 s、换进程时约 0.4 s 建好 `main`。
+- F14 进程回收后恢复的页、主界面、新入口混用：通过。残留卡片对应的站点又从快捷方式新开了一个时，点旧卡片会切到已开的
+  那个，旧卡片消失。
+- 补测：没有记录的站点被拒绝、不留空白卡片，之后打开主界面正常；由畅游启动、那一页关掉之后，电池优化插件的三个命令与
+  选择器都可用；划掉主界面再打开（点 4 的 E1）不换进程、0.08 s 建好 `main`，畅游还在。
+- F9（打开网址、分享）随 9h 做。
+
+### 不做
+
+- **tao 发「新 Activity 起来了」的事件**：tao 的事件经管道按值传、必须 `Copy`，带不了站点；要一路改 tao 的事件、
+  tauri-runtime 与 tauri 的 `RunEvent` 三层，Rust 拿到后还得经 JNI 读 intent。请求本来就要从 Kotlin 带数据过来，
+  沿用插件 Channel。
+- **让 tao 能用 Application context 拉起 Activity**：Rust 主动拉起畅游只发生在主界面里（输入地址、记录、插件
+  候选），那时一定有活的 Activity；外部入口都由系统拉起，不经 tao。
+- **vendor wry**：id 取到 0 的问题出在生成的 Kotlin，Kabegame 侧写 id（`WryIds`）就绕开，不值得再接一套补丁。
+- **导出 `SurfActivity` 本身**：导出后任何应用都能带 `__wryActivityId` 冒充 Rust 拉起的页，它不请求窗口、永远空白；
+  跳板让外部输入只在一处解析。
+- **进程里只有畅游时跑 WebView 爬虫任务**：`create_crawler_activity` 要求主窗口（爬虫页垫在主界面 webview 下面），
+  这时定时任务照旧失败，不在本点处理。
 
 ## 真机回归清单
 
@@ -635,12 +1306,19 @@ async function openRecord(host: string) {
 - 在最近任务里划掉 A：前端 A 的「关闭畅游」按钮消失，B 不受影响；A 的 Cookie 已保存。
 - 主界面「关闭畅游」（A）：A 的卡片消失。
 - 工具栏「更多 → 回到 Kabegame」：主界面到前台，A 的卡片还在，再点 A 的卡片能回去且页面状态还在。
-- 划掉主界面卡片：A、B 一起关闭；再从桌面打开 Kabegame 正常。
+- 开着 A、B 时划掉主界面卡片：A、B 照常可用、会话还在；从桌面打开 Kabegame，主界面很快出来（没有 10 秒停顿），能再开新的畅游。
 - 桌面快捷方式打开 A（A 已开 / 未开两种）。
 - 一键下载、页面下载、桌面版网站开关在 A、B 各自生效，互不串。
 - 转屏 / 改深色模式（配置变化重建）后 A 仍可用、卡片不重复。
 - 进程回收：A 开着时 Home → `adb shell am kill` → 从桌面图标打开 Kabegame：A 的残留卡片被清掉。
-- 进程回收后直接点 A 的残留卡片：按点 5 的结论验证。
+- 进程回收后直接点 A 的残留卡片：原地打开 A 原来的页面，不换进程、不出主界面（点 9）。
+- 冷启动（应用没在跑）点 A 的快捷方式：只出现 A 的畅游卡片，没有主界面；A 打开。
+- 应用里只剩畅游时「更多 → 回到 Kabegame」：主界面起来，选文件、分享可用。
+- 旧版本钉在桌面上的快捷方式：升级后点击能打开；打开过一次应用后再点，只出畅游。
+- 别的应用分享一条链接给 Kabegame：在畅游里打开；同站点已开着时带到前台并导航到这条链接。
+- 「用其他应用打开」网址时选 Kabegame：同上。
+- 冷启动时快速连点两个站点的快捷方式：两张卡片，各自是对的站点。
+- 开关畅游、跑几个 WebView 爬虫任务、主界面字体缩放重建两次：强制 GC 后没有残留的 Activity。
 - 「在浏览器打开」：外部浏览器开在自己的任务里，A 的卡片里没有浏览器页面。
 - 桌面：同时开两个站点窗口，站点列表两条都显示「关闭畅游」，关掉一个另一个仍显示。
 

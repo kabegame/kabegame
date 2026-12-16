@@ -25,6 +25,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -77,8 +78,15 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
     private var pendingDeleteConsentUris: List<Uri> = emptyList()
     private val localHttpServer by lazy { LocalHttpServer(activity.applicationContext) }
 
+    /**
+     * 当前的主界面：插件构造时拿到的 activity 在主界面重建（或主界面结束后再起来）之后就是旧实例，
+     * 要活的主界面的地方一律取 Tauri 的当前 Activity（主界面每次 onCreate 都把自己设成它）。
+     */
+    private fun currentActivity(): Activity = PluginManager.activity ?: activity
+
     /** Launcher 由 Activity 在 onCreate 前注册并通过 PickerLauncherHost 提供，避免 RESUMED 后 register 崩溃 */
-    private val launcherHost: PickerLauncherHost? = activity as? PickerLauncherHost
+    private val launcherHost: PickerLauncherHost?
+        get() = currentActivity() as? PickerLauncherHost
 
     @InvokeArg
     class GetHttpServerBaseArgs { var pluginFileUpstreamPort: Int = 0 }
@@ -817,7 +825,7 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
                 setDataAndType(uri, "video/*")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            activity.startActivity(intent)
+            currentActivity().startActivity(intent)
             invoke.resolve(JSObject())
         } catch (e: android.content.ActivityNotFoundException) {
             invoke.reject("没有可打开视频的应用")
@@ -844,7 +852,7 @@ class PickerPlugin(private val activity: Activity) : Plugin(activity) {
                 setDataAndType(uri, "image/*")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            activity.startActivity(intent)
+            currentActivity().startActivity(intent)
             invoke.resolve(JSObject())
         } catch (e: android.content.ActivityNotFoundException) {
             invoke.reject("没有可打开图片的应用")

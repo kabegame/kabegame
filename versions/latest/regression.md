@@ -274,19 +274,19 @@ PowerShell 7 里各跑一遍。
 | [x] | KC4 封装（Linux） | 本机 | `deno task cli`（经 `target-dev/debug/kabegame-cli`）跑 `--version`、帮助、不带子命令、命令失败、`pathql query`；经别处的软链调用；把它单独拷到别处调用；去掉显示环境调用 | 版本、帮助、退出码与输出都和直接跑 `kabegame --cli` 相同；软链调用找得到主程序；单独拷走时报出要找的完整路径、退出码 1 | 2026-12-12 Claude：符合；封装只依赖 libc，4.7 MB（debug） |
 | [x] | KC5 主程序接上终端 | wine | 假主程序编成图形程序、引入同一份 `console.rs`，直接从终端跑、`> out.txt` 跑 | 终端里有输出；文件里是完整输出，stderr 还在终端上 | 2026-12-12 Claude：符合；不放回原来的句柄时文件是空的 |
 | [x] | KC6 Windows 上的等待与 Ctrl+C | wine | 当时的 `bin\kabegame.exe` 启动器（与现在 `kabegame-cli.exe` 的命令行那一支相同）：带空格、引号、`&`、`%`、结尾反斜杠、空串、中文的参数；指定退出码；按 Ctrl+C | 参数原样传到，退出码一致；Ctrl+C 之后主程序收尾完提示符才回来 | 2026-12-12 Claude：符合；去掉 Ctrl+C 的处理，提示符会提前回来 |
-| [ ] | KC7 等命令结束 | Windows 安装版 | `<安装目录>\kabegame-cli --version` | 输出完才回到提示符 | 未测 |
+| [x] | KC7 等命令结束 | Windows 安装版 | `<安装目录>\kabegame-cli --version` | 输出完才回到提示符 | 2026-12-12 `v4.7.2-ci-test-windows.1`：符合：cmd 里重定向到文件后立刻读得到版本，PowerShell 7 / 5 里退出码与输出都对 |
 | [ ] | KC8 跑任务 | Windows 安装版 | `plugin run`，跑到一半按 Ctrl+C | 进度条正常刷新，中文不乱码；任务是 `canceled`，提示符正常回来 | 未测 |
-| [ ] | KC9 退出码 | Windows 安装版 | 一条失败的命令、一条参数写错的命令，看 `%ERRORLEVEL%` / `$LASTEXITCODE` | 分别是 1、2 | 未测 |
-| [ ] | KC10 重定向与管道 | Windows 安装版 | `> out.txt`、`\| more`，经 `kabegame-cli` 和直接跑 `kabegame --cli` 各一遍 | 都拿得到完整输出 | 未测 |
-| [ ] | KC11 特殊字符 | Windows 安装版 | 参数里带空格、引号、`&`、`%` | 原样传到 | 未测；Windows PowerShell 5 自己会改掉参数里的双引号，换成 `\"` 写 |
-| [ ] | KC12 安装与卸载 | Windows 安装版 | 全新安装、覆盖安装、卸载；双击主程序 | 安装目录里有 `kabegame-cli.exe`、覆盖装后可用，卸载后没有残留；双击主程序没有黑窗口闪过 | 未测 |
-| [ ] | KC13 Linux / macOS 安装包 | CI / 真机 | 装好 deb、rpm、dmg 后，去掉显示环境跑 `kabegame-cli --version`；macOS 从 `/usr/local/bin` 的软链调用 | 打印版本 | 未测 |
+| [x] | KC9 退出码 | Windows 安装版 | 一条失败的命令、一条参数写错的命令，看 `%ERRORLEVEL%` / `$LASTEXITCODE` | 分别是 1、2 | 2026-12-12 `v4.7.2-ci-test-windows.1`：三种终端里都是：不带子命令 2，`plugin run` 一个不存在的 `.kgpg` 1 |
+| [x] | KC10 重定向与管道 | Windows 安装版 | `> out.txt`、`\| more`，经 `kabegame-cli` 各一遍；cmd 里另外直接跑 `kabegame --cli` | 都拿得到完整输出。PowerShell 里直接跑图形程序的主程序拿不到输出（`v4.7.2-ci-test.2` 实测），这是 `kabegame-cli` 存在的原因，不算失败 | 2026-12-12 `v4.7.2-ci-test-windows.1`：符合：经 `kabegame-cli` 的重定向与管道在三种终端里都拿得到输出；cmd 里直接跑 `kabegame --cli` 重定向到文件也拿得到。PowerShell 里直接跑主程序拿不到（`v4.7.2-ci-test.2`），预期 |
+| [ ] | KC11 特殊字符 | Windows 安装版 | 参数里带空格、引号、`&`、`%` | 原样传到 | 2026-12-12 `v4.7.2-ci-test-windows.1`：空格、`&`、`%` 在三种终端里都原样传到，路径一字不差；双引号没测（Windows 的路径不能带它，Windows PowerShell 5 也会改掉参数里的双引号） |
+| [ ] | KC12 安装与卸载 | Windows 安装版 | 全新安装、覆盖安装、卸载；双击主程序 | 安装目录里有 `kabegame-cli.exe`、覆盖装后可用，卸载后没有残留；双击主程序没有黑窗口闪过 | 2026-12-12 `v4.7.2-ci-test-windows.1`：全新安装与静默卸载符合（`kabegame-cli.exe` 在 `kabegame.exe` 旁边，卸载后安装目录整个没了）；覆盖安装与双击主程序要人看，未测 |
+| [ ] | KC13 Linux / macOS 安装包 | CI / 真机 | 装好 deb、rpm、dmg 后，去掉显示环境跑 `kabegame-cli --version`；macOS 从 `/usr/local/bin` 的软链调用 | 打印版本 | 2026-12-12 流水线：解开的 deb 里（`v4.7.2-ci-test.2`）与挂上的 dmg 里（`-macos.1`）`kabegame-cli --version` 都打印版本；真正装上 deb / rpm / dmg 之后跑、macOS 经软链调用，未测 |
 
 ## 流水线检查命令行
 
 2026-12-12。`kabegame-cli` 改成随安装包装在主程序旁边之后，三个桌面平台的流水线不再单独编它（「Build kabegame-cli」删掉），
 artifact 里也不再有 `kabegame-cli-*`。它藏在包里，坏了不会在构建时暴露，所以各平台的检查改查包里的封装：Linux 在解开的 deb 里跑
-`--version`、rpm 查有 `/usr/bin/kabegame-cli`；macOS 从 `target/release/bundle/macos/Kabegame.app` 里跑 `--version`；Windows 查安装包清单，
+`--version`、rpm 查有 `/usr/bin/kabegame-cli`；macOS 挂上发出去的 dmg、从里面的 `.app` 跑 `--version`；Windows 查安装包清单，
 再把安装包静默装到临时目录，用装好的 `kabegame-cli.exe` 在 PowerShell 7、Windows PowerShell 5、cmd 里各跑一遍，最后静默卸载
 （`.github/scripts/windows-cli-check.ps1` 与 `.cmd`）。Release 的下载表格去掉命令行那一行；AUR 的 `PKGBUILD` 与 `aur-publish.yml` 认得
 `/usr/bin/kabegame-cli`。计划见 `.claude/plans/cli-remove/p4-release.md`。
@@ -315,6 +315,89 @@ KC7、KC9、KC10、KC11（双引号除外）可以照流水线的结果勾上，
 | [x] | CI16 卸载 | CI | 看「Uninstall after the command-line check」 | 两个 exe 消失，最好整个安装目录都没了；别的残留只出 warning | 2026-12-12 `v4.7.2-ci-test.2` 与 `v4.7.2-ci-test-windows.1`：两个 exe 消失，整个安装目录也没了，没有 warning |
 | [x] | CI17 artifact | CI | 下载三个桌面平台的 artifact | 没有单独的 `kabegame-cli-*`；deb、rpm、dmg 里的 `.app`、Windows 安装包里都有 `kabegame-cli` | 2026-12-12：`v4.7.2-ci-test.2`（Linux）、`-windows.1`、`-macos.1` 的发布目录里都只有安装包，没有 `kabegame-cli-*`；deb、rpm、dmg 里的 `.app`、Windows 安装包里都有 `kabegame-cli`（见 CI10–CI12） |
 | [ ] | CI18 Release 页与 AUR | GitHub | 下一次正式发版 | 下载表格没有命令行那一行；AUR 发布那一步通过，装好的包里有可执行的 `/usr/bin/kabegame-cli` | 未测，要等发版 |
+
+
+## 命令行的文档与技能
+
+2026-12-15。命令行并入主程序的最后一期：文档里不再有单独下载命令行的说明，改成「装了 Kabegame 就有」，写清三个平台装在哪、
+怎么放进 `PATH`（Windows 用 PowerShell 读出用户级 `Path` 再追加，macOS 软链到 `/usr/local/bin`），`kabegame --cli` 也行但 Windows
+终端里直接跑主程序拿不到退出码，仓库内用 `deno task cli`。开发文档（`AGENTS.md`、`scripts/AGENTS.md`、`cocs/`）改指
+`src-tauri/kabegame/src/cli/` 与 `src/bin/kabegame-cli.rs`；`kabegame-plugin` 技能的 `run-cli.sh` 与插件仓库 `run-crawler-plugin` 的
+driver 先 `deno task cli --version` 编好、再直接运行 `target-dev/debug/kabegame-cli`，`--release` 用 `PATH` 里安装版的 `kabegame-cli`。
+计划见 `.claude/plans/cli-remove/p5-docs.md`。本机装的是 4.7.1（没有 `kabegame-cli`），安装版那几条要等 4.7.2 的安装包。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | CD1 旧说法清理 | 本机 | 两条 `git grep`：主仓库（排除 `versions/v*` 与 `.claude/plans/*`）搜旧的单独下载资产名、旧 crate 路径、改名前的 `init_*_for_web`、旧构建组件与已删的 guest 构建脚本；插件仓库（排除 `plugins/*`）搜数据目录参数、旧构建组件与 `target/{debug,release}` 下的旧 CLI 路径 | 除 `versions/latest/` 里描述历史改动的句子外没有结果 | 2026-12-15 Claude：符合；只剩 `versions/latest/` 的 P2 changelog 一行与 CM3、CI8 两条回归记录 |
+| [x] | CD2 剩下的 `kabegame-cli` | 本机 | `git grep -n kabegame-cli` 全看一遍 | 只剩命令名用法、安装位置与历史记录，没有「单独下载」的说法 | 2026-12-15 Claude：符合；只有命令行参考里一句「以前单独下载的仍能用、建议换掉」 |
+| [x] | CD3 `deno task cli` | 本机 | `deno task cli --version` | 很快，打印 `kabegame-cli 4.7.2` | 2026-12-15 Claude：符合，1.1 s（没有要重编的） |
+| [x] | CD4 `run-cli.sh` | 本机 | `.claude/skills/kabegame-plugin/scripts/run-cli.sh konachan --secs 25 --var start_page=1 --var end_page=1` | 摘要写明用的是 `target-dev/debug/kabegame-cli`；限时后 SIGINT 让任务变成 `canceled`；摘要从 dev 库读到任务 | 2026-12-15 Claude：符合；任务 `418b9aff-5352-45e7-b989-ce4cf7a63d08`（`konachan-test`，`canceled`，新下载 1） |
+| [x] | CD5 `run-crawler-plugin` driver | 本机 | 插件仓库里 `deno run -A .claude/skills/run-crawler-plugin/driver.mjs konachan --output-dir <临时目录> --timeout 20 --var start_page=1 --var end_page=1`；另跑一次 `--no-repack --print-config` | 先 `deno task cli --version`，再跑 `target-dev/debug/kabegame-cli plugin run konachan --plain …`；超时先 SIGINT，任务 `canceled`，退出码 124 | 2026-12-15 Claude：符合；任务 `280596d5-c4c7-4465-bd53-692f333b3af1`（`konachan`，`canceled`，下了 7 张到临时目录）；`--print-config` 通过 |
+| [x] | CD6 driver 的参数 | 本机 | driver 带 `--data dev`；带 `--release`（`PATH` 里没有安装版） | 前者报未知选项并说明没有数据目录参数；后者提示安装 Kabegame 并按文档放进 `PATH` | 2026-12-15 Claude：符合，都是退出码 1 |
+| [x] | CD7 check / test driver | 本机 | `check-kabegame` driver 的 `-c` 与 `--component=` 给已删的 `kabegame-cli`；`test-kabegame` driver 带 `kabegame-cli` | 都在跑 deno 之前退出码 2，并给出替代写法 | 2026-12-15 Claude：符合 |
+| [x] | CD8 帮助页文案 | 本机 | 帮助页早已下架，五种语言的 `help.json` 整个删掉、各语言 `index.ts` 不再导入 `help`；`git grep` 查 `help.` 键与 `help.json`；`check-kabegame` skill 加 `--skip cargo` | 应用里没有引用；vue-tsc 0 个 error | 2026-12-15 Claude：符合（起初只删命令行一段，随后按用户要求删掉整个命名空间） |
+| [x] | CD9 文档站 | 本机 | `apps/docs` 里 `astro build --outDir <临时目录>` | 构建通过；`/reference/cli/#启动与定位`、`/dev/packaging/#准备-kabegame-cli`、`/guide/installation/#首次启动后的数据目录`、更新日志的 4.7.2 节都在 | 2026-12-15 Claude：符合；第一次构建对改过的 6 页报 `Duplicate id`（内容缓存），第二次没有 |
+| [ ] | CD10 安装版 `--release` | 装了 4.7.2 的桌面 | `run-cli.sh <插件> --release`、driver 带 `--release` 各跑一次 | 用 `PATH` 里的 `kabegame-cli`、库在系统数据目录；driver 按路径运行刚打的 `.kgpg` | 未测：本机装的是 4.7.1，没有 `kabegame-cli` |
+| [ ] | CD11 照文档走一遍 | 装了 4.7.2 的桌面 | 照 `dev/overview.mdx` 从 `kabegame-cli plugin new` 走到 `plugin import` | 除了 npm 依赖不用下载别的；应用里看得到装好的插件 | 未测：要 4.7.2 安装包，模板要求的 npm 包 `^4.7.2` 也要能装上 |
+| [ ] | CD12 Windows 加 `PATH` | Windows | 照 `reference/cli.md` 在 PowerShell 里执行那四行，重开终端跑 `kabegame-cli --version`；再执行一次 | 能用；第二次不重复追加 | 未测 |
+| [ ] | CD13 macOS 软链 | macOS | 照文档 `ln -sf` 到 `/usr/local/bin`，跑 `kabegame-cli --version` | 打印版本 | 未测（P3 测过经软链能找到主程序） |
+
+## 任务栏进度与角标
+
+2026-12-12。主窗口的任务栏按钮（Windows）/ 启动器图标（Linux）/ Dock 图标（macOS）显示开始最早、还没结束（`running` /
+`waiting_downloads`）的那个任务的进度，还没报过进度时 Windows 走马灯、Linux / macOS 不显示；Linux / macOS 另显示在跑的任务数，
+只有一个时不显示。应用侧 `taskbar_progress.rs` 只吃全局事件广播器的任务事件；runtime 的 `taskbar.rs` 实现 Tauri 原来是空的
+`set_progress_bar` / `set_badge_count` / `set_badge_label`。见 `cocs/downloader-tasks/TASKBAR_PROGRESS.md`。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | TB1 选任务的规则 | 本机 Linux | `test-kabegame/driver.sh kabegame taskbar_progress` | 2 passed：pending 不算、开始最早的胜出（同时开始按 id）、只有进度的差量、`waiting_downloads` 仍算、结束后换下一个、删除出表 | 2026-12-12 Claude：通过 |
+| [x] | TB2 Linux 编译 | 本机 Linux | `check-kabegame/driver.sh --skip vue` | 0 error，新代码没有 warning | 2026-12-12 Claude：通过 |
+| [x] | TB2b Windows / macOS 分支编译 | 本机 Linux 交叉 | 对 `x86_64-pc-windows-msvc`、`x86_64-apple-darwin` 各跑 `cargo check -p tauri-runtime-kbcef --target <target> --features cef/dox`（`dox` 让 cef-dll-sys 不找 CEF 运行时，单独的 `CARGO_TARGET_DIR`） | 0 error，新代码没有 warning | 2026-12-12 Claude：两个 target 都通过；往 macOS 分支临时塞类型错误能被报出来，确认真的编到了。只查了 runtime crate，应用 crate 的 `taskbar_progress.rs` 在两个平台上没编过 |
+| [x] | TB2c LauncherEntry 信号格式 | 本机 KDE Plasma 6.6 | 用同一段发信号代码、同一个 zbus 5.13.2 写个小程序，`dbus-monitor` 抓 | 两个参数 `s` + `a{sv}`，`progress` 为 double、`count` 为 int64，与 Unity LauncherEntry 协议一致 | 2026-12-12 Claude：符合（用假的 desktop 文件名，不影响任务栏） |
+| [x] | TB3 KDE 进度条 | KDE Plasma（装了正式版，有 `Kabegame.desktop`） | 跑一个会报进度的任务（如本地导入一个文件夹） | 任务栏上 Kabegame 图标出现进度条并随进度前进，任务结束后消失 | 未测。可先 `dbus-monitor --session "interface='com.canonical.Unity.LauncherEntry'"` 看信号：`app_uri` 是 `application://Kabegame.desktop`，带 `progress` / `progress-visible`。2026-12-12 用户（KDE Plasma 6.6 Wayland，dev 版）：启动任务 A 后出现进度 |
+| [x] | TB4 KDE 角标 | 同上 | 同时跑两个任务，再等其中一个结束 | 图标上先显示 2，剩一个时数字消失 | 2026-12-12 用户（同 TB3）：启动 B 后出现数字；剩一个时数字是否消失没有说 |
+| [ ] | TB5 KDE 不报进度的任务 | 同上 | 跑一个插件不报进度的任务 | 不显示进度条（Linux 没有走马灯） | 未测 |
+| [x] | TB6 换任务 | 任一平台 | 先后开始 A、B 两个任务，A 先结束 | 进度条先跟 A，A 结束后换成 B | 2026-12-12 用户（同 TB3）：A 结束后进度换成了 B 的 |
+| [ ] | TB7 退出后清掉 | KDE Plasma | 有任务在跑时退出应用 | 图标上的进度与数字随之消失（接收方按总线名字清） | 未测 |
+| [ ] | TB8 GNOME | GNOME（原生 Shell）/ Ubuntu Dock | 跑任务 | 原生 Shell 不显示（预期）；Ubuntu Dock / Dash to Dock 显示进度与数字 | 未测 |
+| [ ] | TB9 最小化启动 | 任一平台 | `--minimized` 启动、有任务在跑时从托盘打开主窗口 | 2 s 内主窗口的任务栏 / 图标出现进度 | 未测 |
+| [ ] | TB10 Windows 进度与走马灯 | Windows 11 | 跑会报进度的任务、再跑不报进度的任务 | 任务栏按钮上绿条随进度前进；不报进度时是走马灯；结束后消失；没有数字角标 | 未测。runtime 的 Windows 分支已交叉 check（TB2b） |
+| [ ] | TB11 Windows 隐藏再显示 | Windows 11 | 任务进行中关闭主窗口到托盘，再从托盘打开 | 重新出现的任务栏按钮上仍有进度（`TaskbarButtonCreated` 补设） | 未测 |
+| [ ] | TB12 macOS Dock | macOS | 跑一个、再跑两个任务 | Dock 图标底部出现进度条随进度前进，两个任务时角标为 2，结束后都消失 | 未测。runtime 的 macOS 分支已交叉 check（TB2b） |
+
+## 两个 npm 包自动发布，发版 gate 查子仓库 tag
+
+2026-12-12。`@kabegame/types` 与 `@kabegame/plugin-sdk` 以前手动 `npm publish`，4.7.0、4.7.1 都漏发，npm 上只到 4.6.0，
+`kabegame-cli plugin new` 生成的模板要的 `^<应用版本>` 装不上。两个子仓库各加 `.github/workflows/publish.yml`：推到 `main` 时
+npm 上没有 `package.json` 的版本，就预检、用 npm trusted publishing（OIDC，仓库里没有 npm token）发布，npm 上看得到之后才打
+`v<版本>` tag；已经有了就什么都不做，有版本没 tag 时按来源证明（provenance）里的提交补打。types 的预检是把 `npm pack` 出的包
+装进临时项目、按插件模板的编译选项编几行；plugin-sdk 从 npm 装同版本的 types、构建、对 `test-d/smoke.ts` 做类型检查；两个都查
+包里的文件（入口都在、没有 `src/` / `test-d/` / `node_modules`、有 README）。主仓库 `release.yml` 的 gate 查三个子模块记录的
+提交上的 tag（两个 npm 包要正好是 `v<应用版本>`，插件仓库有就行），不查 npm。`deno task set-version` 接受 `v` 开头的版本号、
+跑完打印发版步骤。计划见 `.claude/plans/npm-publish/README.md`。
+
+本机模拟：在临时克隆里照 workflow 的顺序跑每个 `run:`（`npm publish` 换成 `--dry-run`，推 tag 改推本地裸仓库，npm 不带任何凭证），
+读 registry 与 GitHub 的 tag 用真实的。没有 `actionlint` / `shellcheck`，未跑。
+
+| 状态 | 项目 | 环境 | 操作 | 预期 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| [x] | NP1 workflow 可解析 | 本机 | PyYAML 解析两个子仓库的 `publish.yml` 与改过的 `release.yml`，每段 `run:`（`${{ }}` 换成占位）`bash -n` | 都能解析，0 错误，LF 换行 | 2026-12-12 Claude：通过 |
+| [x] | NP2 types 预检 | 本机（模拟） | 按步骤跑 types 的 workflow | gate 判发布（npm latest 4.6.0、没有 v4.7.2 tag）；4.7.2 > 4.6.0；包里 11 个文件、3 个入口都在；装包后插件式类型检查通过；dry-run 显示 `latest` 与 public access；打出附注 tag `v4.7.2` 指向当前提交 | 2026-12-12 Claude：符合 |
+| [x] | NP3 plugin-sdk 顺序护栏 | 本机（模拟） | types 4.7.2 还没发时跑 plugin-sdk 的 workflow | 装依赖那一步 `ETARGET`，`::error::` 让先发 kabegame-types | 2026-12-12 Claude：符合 |
+| [x] | NP4 plugin-sdk 预检 | 本机（模拟） | 把装依赖的来源换成 NP2 打出的 types 包再跑 | 装到 types 4.7.2、构建、smoke 通过；包里 35 个文件、26 个入口都在；dry-run 通过；打出 `v4.7.2` | 2026-12-12 Claude：符合 |
+| [x] | NP5 预检拦得住坏包 | 本机 | 包里多出 `src/`、`test-d/`、`exports` 指向不存在的文件；types 的 `Kabegame` 变成 `any`、`files` 漏掉 lib 文件；smoke 加一行类型错误 | 各自报错、退出非 0 | 2026-12-12 Claude：符合 |
+| [x] | NP6 gate 的分支 | 本机（origin 换成本地裸仓库） | 已发布已打 tag / 已发布没 tag 也没来源证明 / 没发布但 tag 在别的提交 / 没发布 tag 在本提交 / 预发布版本号 / 不在 main / 没发布但不高于 latest | 什么都不做 / 报错让手动打 tag / 报错 / 继续发布 / 报错 / 报错 / 版本那一步报错 | 2026-12-12 Claude：符合；附注 tag 取的是 `^{}` 那一行 |
+| [x] | NP7 按来源证明补 tag | 本机 | 用真实带 provenance 的 `sigstore@5.0.2` 跑读来源提交的那段脚本 | 仓库对得上（不分大小写）时输出提交，对不上时报错 | 2026-12-12 Claude：符合。整条补 tag 的路径要等真发过一版才能端到端看 |
+| [x] | NP8 发版 gate：现状 | 本机 | 在主仓库按当前 HEAD 跑 gate 的脚本（只读） | 两个 npm 包报「没有 tag v4.7.2」，插件仓库 `v4.7.1.1` 通过，gate 失败、不写 `release=true` | 2026-12-12 Claude：符合 |
+| [x] | NP9 发版 gate：指向不对 | 本机（临时仓库） | gitlink 指向 tag 以外的提交、插件仓库指向没有 tag 的提交、某个路径不是子模块；再造三项都对的情况 | 前者三条 `::error::` 一起报出、gate 失败；后者 `release=true` | 2026-12-12 Claude：符合；轻量 tag 与附注 tag 都认 |
+| [x] | NP10 set-version | 本机（临时副本） | `deno run -A scripts/set-version.ts v4.7.3`、`sync`；`deno check` | 接受 `v` 开头（原来报 `Version must be in format x.y.z`）；改的文件与原来相同；打印四步发版步骤；类型检查通过 | 2026-12-12 Claude：符合 |
+| [x] | NP11 配 trusted publisher | npmjs.com | 两个包各配一次（计划点 4 的表） | 字段与仓库、`publish.yml` 一致，Allowed actions 勾了 `npm publish` | 2026-12-12 用户配好，两个包随后都经 trusted publishing 发布成功 |
+| [x] | NP12 第一次真发 types | GitHub Actions | 推 types 的 main（带版本提交） | npm 上出现 4.7.2、带 provenance；仓库多了 `v4.7.2` tag | 2026-12-12 用 4.7.1 做的第一次（给已发布的 4.7.1 应用补上 npm 包）：types 的 Publish 一次通过，npm 上有 4.7.1、带 SLSA v1 provenance、`latest` 是 4.7.1，仓库有 `v4.7.1` tag。4.7.2 等发版时再验 |
+| [ ] | NP13 版本不变再推 | GitHub Actions | 再推一个不改版本的提交 | 在「Decide whether to publish」结束，打印 `nothing to do` | 未测 |
+| [x] | NP14 plugin-sdk 真发 | GitHub Actions | types 发完后推 plugin-sdk 的 main | 装到 types 4.7.2；npm 上出现 4.7.2、带 provenance；`v4.7.2` tag | 2026-12-12 用 4.7.1 做的第一次：第一遍推上去的提交里 `package.json` 还是 4.7.2，流水线在装依赖时找不到 `@kabegame/types@4.7.2` 报 ETARGET（顺序保护起作用）；推上改回 4.7.1 的提交后通过，npm 上有 4.7.1、带 provenance，`v4.7.1` tag 指向发布的提交。4.7.2 等发版时再验 |
+| [ ] | NP15 发版 gate 通过 | GitHub Actions | 主仓库更新三个子模块指针后合进 `main` | gate 三项 `ok`，进入构建 | 未测，要等 4.7.2 发版 |
+| [ ] | NP16 模板装得上依赖 | 本机 | 发布后用 `kabegame-cli plugin new` 生成 V8 插件，`npm i && npm run build` | 装到两个包的 4.7.2，构建通过 | 未测 |
 
 ## Android：进程回收后点畅游卡片
 

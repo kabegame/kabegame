@@ -1,4 +1,4 @@
-import { computed, ref } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import { defineStore } from "pinia";
 import { invoke, listen, type UnlistenFn } from "../api";
 
@@ -15,9 +15,10 @@ export interface SurfRecord {
   desktopMode?: boolean;
 }
 
+/** `surf_get_session_status` 的返回值，与事件 `surf-session-changed` 的载荷同形。 */
 export interface SurfSessionStatus {
-  active: boolean;
-  surfHost?: string | null;
+  /** 正在畅游的全部站点 host（桌面一个窗口一个，安卓一个任务一个），排序后去重。 */
+  activeHosts: string[];
 }
 
 function normalizeHost(host: string) {
@@ -45,9 +46,8 @@ export const useSurfStore = defineStore("surf", () => {
   const recordsById = ref<Record<string, SurfRecord>>({});
   const idByHost = ref<Record<string, string>>({});
   const orderedIds = ref<string[]>([]);
-  const sessionActive = ref(false);
-  /** 当前畅游会话对应站点 host（与路由、Tauri 命令对外键一致） */
-  const activeHost = ref<string | null>(null);
+  /** 正在畅游的全部站点 host（与路由、Tauri 命令对外键一致）；只整体替换，不就地增删。 */
+  const activeHosts = shallowRef<ReadonlySet<string>>(new Set());
   const loading = ref(false);
 
   let inited = false;
@@ -103,6 +103,16 @@ export const useSurfStore = defineStore("surf", () => {
 
   function hostById(id: string): string | undefined {
     return recordById(id)?.host;
+  }
+
+  /** 该站点当前是否开着畅游会话。 */
+  function isSessionActive(host: string): boolean {
+    return activeHosts.value.has(normalizeHost(host));
+  }
+
+  function applySessionStatus(status: Partial<SurfSessionStatus> | null | undefined) {
+    const hosts = Array.isArray(status?.activeHosts) ? status.activeHosts : [];
+    activeHosts.value = new Set(hosts.map(normalizeHost).filter(Boolean));
   }
 
   async function fetchRecordByHost(host: string): Promise<SurfRecord | null> {
@@ -172,17 +182,13 @@ export const useSurfStore = defineStore("surf", () => {
       }
     });
 
-    unlistenSession = await listen<{ active?: boolean; surfHost?: string | null }>("surf-session-changed", (event) => {
-      const payload = event.payload ?? {};
-      sessionActive.value = !!payload.active;
-      activeHost.value = payload.surfHost ? normalizeHost(payload.surfHost) : null;
+    unlistenSession = await listen<SurfSessionStatus>("surf-session-changed", (event) => {
+      applySessionStatus(event.payload);
     });
   }
 
   async function checkSession() {
-    const status = await invoke<SurfSessionStatus>("surf_get_session_status");
-    sessionActive.value = !!status.active;
-    activeHost.value = status.surfHost ? normalizeHost(status.surfHost) : null;
+    applySessionStatus(await invoke<SurfSessionStatus>("surf_get_session_status"));
   }
 
   async function init(): Promise<void> {
@@ -206,9 +212,8 @@ export const useSurfStore = defineStore("surf", () => {
 
   async function startSession(url: string) {
     await init();
+    // 会话状态不在这里改：后端在命令返回前已广播 `surf-session-changed`。
     const record = await invoke<SurfRecord>("surf_start_session", { url });
-    sessionActive.value = true;
-    activeHost.value = normalizeHost(record.host);
     upsertRecordRaw(record);
     return record;
   }
@@ -252,14 +257,14 @@ export const useSurfStore = defineStore("surf", () => {
     idByHost,
     orderedIds,
     total,
-    sessionActive,
-    activeHost,
+    activeHosts,
     loading,
     init,
     checkSession,
     recordById,
     recordByHost,
     hostById,
+    isSessionActive,
     ensureRecordsByIds,
     ensureRecordByHost,
     getRecord,

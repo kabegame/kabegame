@@ -35,7 +35,8 @@ jobs:
         uses: actions/checkout@v5
 
       # 只拉 macOS 构建用得到的子模块，浅克隆、不递归：third/rusty_v8 只给 Android 自编 v8，不拉；
-      # third/cef 只用来算预编译包的 cef@<提交>。packages/photoswipe-vue 的 URL 是 SSH，换成 HTTPS。
+      # third/cef 只用来算预编译包的 cef@<提交>。third/pipewire-rs 与 third/tao 在 macOS 上不编，但 Cargo.toml 的
+      # [patch.crates-io] 无条件指向它们，路径不在连 cargo metadata 都读不了。packages/photoswipe-vue 的 URL 是 SSH，换成 HTTPS。
       - name: Checkout submodules
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
@@ -44,7 +45,7 @@ jobs:
             packages/photoswipe-vue packages/kabegame-plugin-sdk packages/kabegame-types \
             third/tauri third/deno third/cef third/cef-rs \
             third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg \
-            third/freetype third/harfbuzz third/msdfgen third/pipewire-rs
+            third/freetype third/harfbuzz third/msdfgen third/pipewire-rs third/tao
           # 有的服务器不让按提交号浅拉，失败就整个拉
           git submodule update --init --depth 1 --jobs 8 -- "$@" \
             || git submodule update --init --jobs 8 -- "$@"
@@ -65,7 +66,7 @@ jobs:
       # 子模块拉下来是纯净的上游，third-patches 才是我们的改动。rusty_v8 不在这里（只给 Android）。
       - name: Apply third-party patches
         run: |
-          for repo in tauri deno cef cef-rs rsmpeg rusty_ffmpeg freetype harfbuzz pipewire-rs; do
+          for repo in tauri deno cef cef-rs rsmpeg rusty_ffmpeg freetype harfbuzz pipewire-rs tao; do
             deno task patch "$repo"
           done
 

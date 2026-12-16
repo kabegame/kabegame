@@ -594,7 +594,7 @@ const handleRecordClick = async (record: SurfRecord) => {
   }
 };
 
-const isActiveSurf = (record: SurfRecord) => surfStore.sessionActive && surfStore.activeHost === record.host;
+const isActiveSurf = (record: SurfRecord) => surfStore.isSessionActive(record.host);
 
 const handleCloseSurf = async (record: SurfRecord) => {
   try {

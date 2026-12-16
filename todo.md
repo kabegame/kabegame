@@ -13,6 +13,9 @@
 - [x] `4.5.0` pathql的~~应该继承fields,不然之前的fields都不见了
 - [x] `4.5.1` 幻灯片播放在全屏查看下，换页的时候退出全屏并且停止播放（偶发一次，之后未复现）
 - [x] `4.6.0` 用户默认配置对于必填应该去掉校验
+- [ ] Linux 插件模式（Plasma，PipeWire 推流）桌面全黑：离屏壁纸窗口的共享纹理采集第一帧就分配不到缓冲，CEF 的帧采集器直接 `Stop()`，整个会话不再出帧，也没有任何错误信号（AMD RX 7900 GRE、3440×1440 用户反馈；stderr 为 `frame_sink_video_capturer_impl.cc:939 Unable to allocate frame for first frame capture: OOM?`）。设 `KABEGAME_PIPEWIRE_RENDER_NODE=off` 关掉 dmabuf、改走 `OnPaint` 共享内存后正常
+    - 插件模式加零帧看门狗：离屏壁纸窗口建好后若干秒一帧都没收到，就 `disable_dmabuf_for_session` 并重建窗口（现有的自动回退只接在 layer-shell 的健康检查上）
+    - 查分配失败的原因：自编 CEF 里把 `RenderableMappableSharedImageVideoFramePool` 的 `DLOG(ERROR) "Failed to allocate shared image for frame"` 改成 `LOG`，用户日志里才看得到
 
 ## issue
 - [x] `4.3.0` 扩展cli功能，修复cli bug
@@ -56,6 +59,8 @@
 - [ ] 去掉隐藏画册，改成 is_hidden 字段
 - [ ] 用相邻webview作为执行容器，而不是注入js。尽量用纯eval。
 - [ ] 画册页面当太窄的时候直接再过滤处添加一个按钮，展开画册树布局，不占着左侧空间
+- [ ] Linux 场景壁纸：合成器那块卡做不了 WebGPU interop 时（GL 没有 `GL_EXT_memory_object_fd` / `GL_EXT_semaphore_fd`，如 virgl、老核显）换另一块卡渲染。只能用 `--render-node-override`，它对整个 GPU 进程生效：虚拟机实测（niri 在 virgl 上、4070 直通）壁纸能渲染（layer-shell 自动退到 wl_shm），但主窗口缓冲也去了 4070、合成器导不进，主窗口上不了屏
+    - 先在真机（核显合成 + 独显）确认主窗口能不能上屏，再决定要不要做成可选项；详见 `.claude/plans/linux-webgpu-adapter/README.md`「不做的与后续」
 
 ## feat
 - [x] `4.2.0` 自动同步文件夹画册
@@ -102,7 +107,7 @@
 - [x] `4.7.0` 多显示器支持
 - [ ] 本机空间占用面板
 - [x] `4.6.0` 插件更新新版提示
-
+- [ ] 千千壁纸下载与格式渲染
 
 ### 插件
 - [x] `4.4.0` 插件能够请求打开webview窗口，等待用户登录，降低需cookie爬虫的难度
@@ -166,3 +171,5 @@
 - 视频放大
 - 畅游做到单独的任务栈，这样能切回应用、打开多个会话。并且返回退回桌面不关闭畅游会话
 - 考虑是否用树状路径而非content uri
+
+两个主要bug：壁纸平铺模式出错；windows逐屏独立

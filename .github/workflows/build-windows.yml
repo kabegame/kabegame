@@ -56,8 +56,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      # 同 build-macos.yml：浅克隆、不递归、不拉 third/rusty_v8。third/pipewire-rs 在 Windows 上一行都不编，
-      # 但 Cargo.toml 的 [patch.crates-io] 无条件指向它，路径不在连 cargo metadata 都读不了
+      # 同 build-macos.yml：浅克隆、不递归、不拉 third/rusty_v8。third/pipewire-rs 与 third/tao 在 Windows 上一行都不编，
+      # 但 Cargo.toml 的 [patch.crates-io] 无条件指向它们，路径不在连 cargo metadata 都读不了
       - name: Checkout submodules
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
@@ -66,7 +66,7 @@ jobs:
             packages/photoswipe-vue packages/kabegame-plugin-sdk packages/kabegame-types \
             third/tauri third/deno third/cef third/cef-rs \
             third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg \
-            third/freetype third/harfbuzz third/msdfgen third/pipewire-rs
+            third/freetype third/harfbuzz third/msdfgen third/pipewire-rs third/tao
           git submodule update --init --depth 1 --jobs 8 -- "$@" \
             || git submodule update --init --jobs 8 -- "$@"
           git submodule status -- "$@"
@@ -84,7 +84,7 @@ jobs:
 
       - name: Apply third-party patches
         run: |
-          for repo in tauri deno cef cef-rs rsmpeg rusty_ffmpeg freetype harfbuzz pipewire-rs; do
+          for repo in tauri deno cef cef-rs rsmpeg rusty_ffmpeg freetype harfbuzz pipewire-rs tao; do
             deno task patch "$repo"
           done
 

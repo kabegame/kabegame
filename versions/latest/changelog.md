@@ -4,6 +4,7 @@
 
 ### Added
 
+- 中文界面下，窗口右上角 GitHub 图标左边多了 QQ 群按钮：点开显示群二维码，遇到问题可以加群快速解决。
 - 桌面三个平台的任务栏显示任务进度（同 Chrome 下载文件时）：Windows 的任务栏按钮、Linux 的启动器图标（KDE Plasma、Ubuntu Dock 等）、macOS 的 Dock 图标上显示开始最早、还没结束的那个任务的进度；任务还没报过进度时 Windows 显示走马灯。Linux / macOS 另在图标上显示在跑的任务数，只有一个时不显示。
 
 ### Changed
@@ -36,6 +37,7 @@
 - 安卓发版包用密钥轮换签名（`scripts/android-signing.ts`）：Gradle 仍用旧 key 签，复制到 `.kabegame/release/` 时用 apksigner 带上轮换凭证 `signing-lineage.bin` 重签，Android 13 起认新 key、12 及以下认旧 key。全仓库忽略 `*.jks` / `*.keystore` / `*.p12`。
 - `deno task build:v8 --prebuilt` / `--pack`：Android 的 rusty_v8 静态库照 CEF 的做法发预编译包到 `kabegame-cef-builds`，按 v8 版本、子模块提交与补丁内容的指纹取包，CI 与只做 App 的开发者不用再编 V8。下载与校验的代码从 `build-chromium.ts` 抽到 `scripts/prebuilt-releases.ts`，两者共用。
 - `@kabegame/types`、`@kabegame/plugin-sdk` 两个子仓库各加发布流水线 `.github/workflows/publish.yml`：推到 `main` 时 npm 上没有 `package.json` 的版本，就预检（`npm pack` 出的包里文件齐不齐；types 装包后按插件模板的编译选项做类型检查，plugin-sdk 从 npm 装同版本的 types、构建、对 `test-d/smoke.ts` 做类型检查）、用 npm trusted publishing 发布（仓库里没有 npm token，自动附来源证明），npm 上看得到之后才打 `v<版本>` tag。以前手动发，4.7.0、4.7.1 漏发了。
+- tao 改由子模块 `third/tao`（上游 `tao-v0.37.1`，即 crates.io 0.37.1 的发布提交）+ `third-patches/tao` 提供，`tao` 与 `tao-macros` 一起经 `[patch.crates-io]` 指过去，补丁 01 让窗口能按 id 绑到已经存在的 Activity（经 tauri 补丁 23 的 `WebviewWindowBuilder::activity_id` 使用），02 修好取窗口尺寸时 JNI 局部引用不释放、已关闭的 Activity 留在内存里。只有安卓构建用它，桌面 `tauri-runtime-kbcef` 要的 tao 0.35 照旧走 registry。四个平台的 CI 都要拉 `third/tao`（`[patch.crates-io]` 指向的路径不在，cargo 连依赖都解析不了）；新 checkout 跑 `git submodule update --init third/tao` 再 `deno task patch tao`，tauri 补丁 23 依赖它。
 
 ### Changed
 

@@ -51,7 +51,7 @@ jobs:
           set -- \
             packages/photoswipe-vue packages/kabegame-plugin-sdk packages/kabegame-types \
             third/tauri third/deno third/cef-rs \
-            third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg third/pipewire-rs
+            third/FFmpeg third/x264 third/rsmpeg third/rusty_ffmpeg third/pipewire-rs third/tao
           git submodule update --init --depth 1 --jobs 8 -- "$@" \
             || git submodule update --init --jobs 8 -- "$@"
           git submodule status -- "$@"
@@ -121,7 +121,7 @@ jobs:
 
       - name: Apply third-party patches
         run: |
-          for repo in tauri deno cef-rs rsmpeg rusty_ffmpeg pipewire-rs; do
+          for repo in tauri deno cef-rs rsmpeg rusty_ffmpeg pipewire-rs tao; do
             deno task patch "$repo"
           done
 

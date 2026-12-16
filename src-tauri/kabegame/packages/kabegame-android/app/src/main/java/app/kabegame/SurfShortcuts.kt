@@ -2,6 +2,8 @@ package app.kabegame
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -10,20 +12,17 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Base64
+import android.util.Log
 import android.widget.Toast
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import app.tauri.plugin.Channel
-import app.tauri.plugin.JSObject
 
 /**
  * 畅游站点的桌面快捷方式。
  *
- * 快捷方式的 intent 指向 `MainActivity`（`SurfActivity` 由 Rust 建窗，不能被单独拉起），只带
- * 站点 host；打开哪个地址由 Rust 按已有的站点记录决定，外部应用伪造 intent 也只能打开已有记录。
- *
- * 冷启动时 intent 先于 Rust 注册监听到达：[deliver] 先暂存，[listen] 注册 Channel 时再投递。
+ * 快捷方式的 intent 指向跳板 [SurfEntryActivity]，由它直接拉起畅游页，不经过主界面。intent 只带站点 host；
+ * 打开哪个地址由 Rust 按已有的站点记录决定，外部应用伪造 intent 也只能打开已有记录。
  */
 object SurfShortcuts {
   const val ACTION_OPEN_SURF = "app.kabegame.action.OPEN_SURF"
@@ -33,29 +32,40 @@ object SurfShortcuts {
   /** 自适应图标画布 108dp，取 4 倍密度；安全区是中间 66dp 的圆。 */
   private const val ICON_SIZE = 432
 
-  private var listener: Channel? = null
-  private var pendingHost: String? = null
+  /** 本进程已经迁移过旧快捷方式（只在主线程读写）。 */
+  private var migrated = false
 
-  fun listen(channel: Channel) {
-    listener = channel
-    pendingHost?.let {
-      pendingHost = null
-      send(channel, it)
+  fun entryIntent(context: Context, host: String): Intent =
+    Intent(context, SurfEntryActivity::class.java).setAction(ACTION_OPEN_SURF).putExtra(EXTRA_HOST, host)
+
+  /**
+   * 旧版本钉在桌面上的快捷方式指向 `MainActivity`，改指跳板。`MainActivity.onCreate` 调用，每个进程只做一次；
+   * 失败只记日志：`MainActivity.handleIntent` 仍会把旧 intent 转给跳板，只是主界面会先出现。
+   *
+   * 直接用系统的 ShortcutManager：只给出 intent，名称与图标保持原样。compat 版在 API 29 及以下会把没有图标的
+   * 条目从更新列表里去掉，等于什么都没改。已禁用的（站点已删除）不动，再次固定时由 [requestPin] 重建。
+   */
+  fun migrate(context: Context) {
+    if (migrated) return
+    migrated = true
+    try {
+      val manager = context.getSystemService(ShortcutManager::class.java) ?: return
+      val stale = manager.pinnedShortcuts.filter {
+        it.isEnabled && it.id.startsWith(ID_PREFIX) &&
+          it.intent?.component?.className == MainActivity::class.java.name
+      }
+      if (stale.isEmpty()) return
+      val updated = manager.updateShortcuts(
+        stale.map {
+          ShortcutInfo.Builder(context, it.id)
+            .setIntent(entryIntent(context, it.id.removePrefix(ID_PREFIX)))
+            .build()
+        },
+      )
+      Log.i("Kabegame", "Migrated ${stale.size} pinned surf shortcut(s), accepted=$updated")
+    } catch (error: Exception) {
+      Log.w("Kabegame", "Failed to migrate pinned surf shortcuts", error)
     }
-  }
-
-  /** 由 `MainActivity.handleIntent` 调用（主线程）。 */
-  fun deliver(host: String) {
-    val channel = listener
-    if (channel == null) {
-      pendingHost = host
-    } else {
-      send(channel, host)
-    }
-  }
-
-  private fun send(channel: Channel, host: String) {
-    channel.send(JSObject().apply { put("host", host) })
   }
 
   fun isSupported(context: Context): Boolean = ShortcutManagerCompat.isRequestPinShortcutSupported(context)
@@ -103,15 +113,11 @@ object SurfShortcuts {
   }
 
   private fun build(context: Context, id: String, host: String, label: String, icon: ByteArray?): ShortcutInfoCompat {
-    val intent = Intent(context, MainActivity::class.java).apply {
-      action = ACTION_OPEN_SURF
-      putExtra(EXTRA_HOST, host)
-    }
     return ShortcutInfoCompat.Builder(context, id)
       .setShortLabel(label)
       .setLongLabel(label)
       .setIcon(IconCompat.createWithAdaptiveBitmap(iconBitmap(host, icon)))
-      .setIntent(intent)
+      .setIntent(entryIntent(context, host))
       .build()
   }
 
@@ -119,7 +125,7 @@ object SurfShortcuts {
   private fun iconBitmap(host: String, icon: ByteArray?): Bitmap {
     val bitmap = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val favicon = icon?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    val favicon = icon?.let(::decodeFavicon)
     if (favicon != null) {
       canvas.drawColor(Color.WHITE)
       // 边长取画布的 44%，留在安全区内，各家桌面的圆形 / 方形遮罩都不会裁到图标。
@@ -155,4 +161,11 @@ object SurfShortcuts {
 
   fun decodeIcon(base64: String?): ByteArray? =
     base64?.takeIf { it.isNotEmpty() }?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
+
+  /**
+   * favicon 原始字节（`surf_records.icon`，ico / png 等）解成位图；解不出返回 null。
+   * 快捷方式图标与畅游任务卡片（`SurfActivity` 的 TaskDescription）共用。
+   */
+  fun decodeFavicon(bytes: ByteArray): Bitmap? =
+    runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
 }

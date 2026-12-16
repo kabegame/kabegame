@@ -437,10 +437,8 @@ pub async fn surf_start_session<R: Runtime>(
         let _ = window.set_focus();
     }
 
-    let _ = app.emit(
-        "surf-session-changed",
-        serde_json::json!({ "active": true, "surfHost": record.host }),
-    );
+    // 新窗口在 build() 返回时已登记进窗口表，列表里含本站点；复用窗口时列表不变，照发一次无妨。
+    emit_surf_session_changed(&app, None);
 
     let record_id_for_icon = record.id.clone();
     let host_for_icon = host.clone();
@@ -467,20 +465,38 @@ pub async fn surf_start_session<R: Runtime>(
     serde_json::to_value(record).map_err(|e| e.to_string())
 }
 
-/// 在会话窗口被关闭时由 lib 的 on_window_event 调用，清除状态并通知前端。
+/// 当前全部畅游站点的 host（一个站点一个窗口），排序后去重。
+///
+/// `closing_label` 是正在关闭、可能还留在窗口表里的那个窗口，不计入。
 #[cfg(not(target_os = "android"))]
-pub fn notify_surf_session_closed<R: Runtime>(app: &AppHandle<R>, closing_label: Option<&str>) {
+fn active_surf_hosts<R: Runtime>(app: &AppHandle<R>, closing_label: Option<&str>) -> Vec<String> {
     // 用 windows() 而非 webview_windows():surf 窗口含 navbar 子 webview,
     // 不满足 is_webview_window,会被 webview_windows() 过滤掉。
-    let surf_host = app
+    // host_from_surf_label 不认导航栏 label，其它窗口（主窗口、壁纸、爬虫）也不以 `surf-` 开头。
+    let mut hosts: Vec<String> = app
         .windows()
         .into_keys()
         .filter(|label| closing_label != Some(label.as_str()))
-        .find_map(|label| host_from_surf_label(&label));
-    let _ = app.emit(
-        "surf-session-changed",
-        serde_json::json!({ "active": surf_host.is_some(), "surfHost": surf_host }),
-    );
+        .filter_map(|label| host_from_surf_label(&label))
+        .collect();
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
+/// 广播 `surf-session-changed`，载荷与 `SurfSessionStatus` 同形：`{ activeHosts: string[] }`。
+#[cfg(not(target_os = "android"))]
+fn emit_surf_session_changed<R: Runtime>(app: &AppHandle<R>, closing_label: Option<&str>) {
+    let status = SurfSessionStatus {
+        active_hosts: active_surf_hosts(app, closing_label),
+    };
+    let _ = app.emit("surf-session-changed", status);
+}
+
+/// 在会话窗口被关闭时由 lib 的 on_window_event 调用，通知前端仍在畅游的全部站点。
+#[cfg(not(target_os = "android"))]
+pub fn notify_surf_session_closed<R: Runtime>(app: &AppHandle<R>, closing_label: Option<&str>) {
+    emit_surf_session_changed(app, closing_label);
 }
 
 #[cfg(not(target_os = "android"))]
@@ -512,13 +528,8 @@ pub async fn surf_close_session<R: Runtime>(
 pub async fn surf_get_session_status<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<SurfSessionStatus, String> {
-    let surf_host = app
-        .windows()
-        .into_keys()
-        .find_map(|label| host_from_surf_label(&label));
     Ok(SurfSessionStatus {
-        active: surf_host.is_some(),
-        surf_host,
+        active_hosts: active_surf_hosts(&app, None),
     })
 }
 

@@ -5,9 +5,10 @@ use tauri_plugin_opener::OpenerExt;
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfSessionStatus {
-    pub active: bool,
-    /// 当前畅游站点 host（对外索引键，与路由 `/surf/:host/images` 一致）
-    pub surf_host: Option<String>,
+    /// 正在畅游的全部站点 host，排序后去重（对外索引键，与路由 `/surf/:host/images` 一致）。
+    /// 桌面一个站点一个窗口，安卓一个站点一个任务；同一站点最多一个会话。
+    /// 事件 `surf-session-changed` 的载荷与它同形：`{ activeHosts: string[] }`。
+    pub active_hosts: Vec<String>,
 }
 
 pub(crate) fn parse_external_url(raw: &str) -> Result<url::Url, String> {
@@ -303,9 +304,9 @@ pub async fn surf_update_name<R: Runtime>(
     name: String,
 ) -> Result<serde_json::Value, String> {
     let result = kabegame_core::commands::surf::surf_update_name(host.clone(), name)?;
-    // 已固定到桌面的快捷方式跟着改名。
+    // 已固定到桌面的快捷方式与这个站点开着的畅游任务卡片跟着改名。
     #[cfg(target_os = "android")]
-    super::surf_android::refresh_shortcut(&app, &host).await;
+    super::surf_android::refresh_site_appearance(&app, &host).await;
     Ok(result)
 }
 

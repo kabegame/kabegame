@@ -21,6 +21,8 @@ mod debug_ingest;
 pub mod logging_setup;
 mod plugin_file_server;
 
+#[cfg(target_os = "android")]
+mod android_window_host;
 #[cfg(all(not(feature = "web"), target_os = "android"))]
 mod content_io_provider;
 #[cfg(not(target_os = "android"))]
@@ -617,6 +619,8 @@ pub(crate) fn configure_app(
         builder = builder.plugin(tauri_plugin_android_battery_optimization::init());
         builder = builder.plugin(commands::surf_android::plugin());
         builder = builder.plugin(commands::crawler_android::plugin());
+        // 安卓的 main 窗口由主界面请求建出（tauri.conf 不配窗口），畅游页自己当入口时同样来这里请求。
+        builder = builder.plugin(android_window_host::plugin());
     }
 
     #[cfg(not(target_os = "android"))]

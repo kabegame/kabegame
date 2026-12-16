@@ -267,6 +267,15 @@ the frame that made the call. Design and app usage: the "子 frame IPC" section 
   which the CLI derives from the config. Not covered: the dev watcher's built-in ignore list only
   knows `gen/`, so the new directory must be listed in `.taurignore`. Re-check on bump: new
   hard-coded `gen/android` in `crates/tauri-cli/src` (`grep -rn 'gen/android\|"gen"'`).
+- `23-tauri-android-window-activity-id.patch` — Android only: `WebviewWindowBuilder::activity_id(i32)`
+  and `WindowBuilder::activity_id(i32)` bind the window to an Activity that already exists (its wry
+  id) instead of starting one, passed down like `activity_name` (tauri-runtime `WindowBuilder` trait
+  → tauri-runtime-wry → tao `with_activity_id`; no-op in the mock runtime). Needs tao patch 01
+  ([tao README](../tao/README.md)), so the two series must be applied together. It takes precedence
+  over `activity_name`; building fails if the Activity does not exist or already has a window. It
+  also skips the automatic `created_by_activity_name` lookup in `build_internal`, which queries the
+  manager window and would fail the build if that window is gone. Not available from
+  `tauri.conf.json`. Re-check on bump: upstream's `activity_name` in the same five files.
 
 The CEF runtime side of 18–19 (not a patch): `protocol::attach_request_frame` also inserts
 `SubframeId(frame.identifier())` for subframes, `ipc::post_message_request` carries it and accepts

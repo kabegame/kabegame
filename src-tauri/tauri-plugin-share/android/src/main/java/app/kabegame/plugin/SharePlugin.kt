@@ -11,6 +11,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 import java.io.File
 
 @TauriPlugin
@@ -101,7 +102,8 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
-            activity.startActivity(Intent.createChooser(intent, null))
+            // 从当前的主界面启动：构造时的 activity 在主界面重建后是已经销毁的旧实例。
+            (PluginManager.activity ?: activity).startActivity(Intent.createChooser(intent, null))
 
             invoke.resolve(JSObject().apply {
                 put("success", true)

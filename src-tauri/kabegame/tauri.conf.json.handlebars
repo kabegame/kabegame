@@ -22,21 +22,8 @@
     {{#if isMacOS}}
     "macOSPrivateApi": false,
     {{/if}}
-    {{#if isAndroid}}
-    {{!-- 注意：安卓必须有 windows 配置，否则白屏 --}}
-    "windows": [
-      {
-        "label": "main",
-        "visible": true,
-        "fullscreen": false,
-        "resizable": true,
-        "title": "Kabegame",
-        "devtools": {{isDev}}
-      }
-    ],
-    {{else}}
+    {{!-- 各平台都不配窗口：桌面由 startup::create_main_window 建 main，安卓由主界面请求、android_window_host 建 --}}
     "windows": [],
-    {{/if}}
     "security": {
       "capabilities": ["main-capability"{{#if isAndroid}}, "android-capability", "crawler-capability", "surf-capability"{{else}}, "crawler-capability", "surf-capability", "surf-navbar-capability", "wpe-web-capability"{{/if}}],
       "csp": "default-src 'self' ipc: cef-ipc:{{#if isAndroid}} http://ipc.localhost http://{{devServerHost}}:1420 http://10.0.2.2:1420 http://localhost:1420{{/if}}; img-src * data: blob: file:; media-src * data: blob: file:; connect-src 'self' ipc: cef-ipc: ws: wss:{{#if isAndroid}} http://ipc.localhost http://{{devServerHost}}:1420 http://10.0.2.2:1420 http://localhost:1420{{/if}} file:; script-src 'self' 'unsafe-eval' 'unsafe-inline' 'nonce-kabegame-ejs-bridge'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' blob: data: about: file:;",

@@ -63,21 +63,35 @@
             <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
         </activity>
 
+        <!--
+            畅游内容页：每个会话一个任务（最近任务里各自一张卡片），同 CrawlerActivity。
+            tao 拉起时不带 flag，任务归属由 documentLaunchMode="always" 决定。
+            autoRemoveFromRecents：Activity 结束时卡片一起消失（页内后退到头、工具栏关闭、Rust 关闭、
+            渲染进程退出）。用户从最近任务划掉卡片等同关闭会话：onDestroy 在 isFinishing 下发 closed。
+            persistableMode="persistNever"：卡片不跨重启保留。进程回收后卡片仍在最近任务里，点开时
+            SurfActivity 原地请求窗口，重开原来的站点与页面。
+            不导出：外部入口只经下面的跳板。
+        -->
         <activity
             android:name=".SurfActivity"
             android:exported="false"
+            android:documentLaunchMode="always"
+            android:autoRemoveFromRecents="true"
+            android:persistableMode="persistNever"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize" />
 
         <!--
-            进程回收后从最近任务点开畅游页时的跳板（见 SurfOrphan）：独立进程 :restore、无界面、不进最近任务。
-            孤儿 SurfActivity 拉起它后自杀，它确认主进程已退出再拉起 MainActivity，新进程的第一个 Activity
-            就是主界面。普通 Activity，不加载 Rust 库。
+            畅游的外部入口（桌面快捷方式）的跳板：解析 intent、拉起 SurfActivity 后立刻结束，没有界面。
+            taskAffinity 为空、不进最近任务、不留历史：点快捷方式时不会把主界面的任务带到前台。
+            普通 Activity，不加载 Rust 库。
+            documentLaunchMode=always：不同站点的入口 intent 只差 extra，系统当成同一个；冷启动时连点两个，
+            第二个会被送给还没结束的第一个跳板而丢掉。
         -->
         <activity
-            android:name=".SurfRestoreActivity"
-            android:exported="false"
-            android:process=":restore"
+            android:name=".SurfEntryActivity"
+            android:exported="true"
+            android:documentLaunchMode="always"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:noHistory="true"

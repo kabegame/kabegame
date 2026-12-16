@@ -1,5 +1,6 @@
 package app.kabegame
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -39,6 +40,14 @@ import java.util.concurrent.Executors
  *    由 Rust 补 Cookie / UA / Referer 后重新下载。
  * 3. wry 安卓没有 `on_new_window`。开启多窗口并包装 `WebChromeClient` 后，链接型新窗口
  *    交回内容页，脚本 `window.open`（OAuth 等）进 [SurfPopup] 覆盖层，保留真实 WindowProxy。
+ *
+ * 每个会话单独成一个任务（manifest 的 `documentLaunchMode="always"`），最近任务里各自一张卡片，
+ * 标题与图标是站点名与 favicon（[applyTaskDescription]）。结束一律 `finishAndRemoveTask()`，
+ * 卡片随之消失；用户在最近任务里划掉卡片同样走 `onDestroy`（`isFinishing`）发 `closed`。
+ *
+ * 窗口从哪来分两种：在应用里打开时由 Rust 拉起本 Activity，窗口同时绑好；自己当入口时（快捷方式经
+ * [SurfEntryActivity]，或系统回收后从最近任务恢复）向 Rust 请求（[SurfRegistry.requestWindow]）。webview 到之前
+ * [content]、[toolbar]、[theme] 都没有初始化，页面只有主题底色；Rust 不给窗口时本页被结束。
  */
 class SurfActivity : TauriActivity() {
   private lateinit var content: RustWebView
@@ -60,24 +69,22 @@ class SurfActivity : TauriActivity() {
   var ipcAvailable: Boolean = false
     private set
 
-  /** 进程回收后从最近任务恢复出来、Rust 侧没有对应窗口的实例：不接线，交给主界面后结束。 */
-  private var orphan = false
+  /** 自己当入口时请求的内容。绑上之前被回收的话靠它恢复（见 [onSaveInstanceState]）；Rust 拉起的页为 null。 */
+  private var entry: SurfEntry? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    val restoredHost = savedInstanceState?.getString(SurfOrphan.STATE_HOST)
-    // 新进程的第一个 Activity 是畅游页：Rust 还没起来，必须在 super.onCreate 之前换进程，
-    // 否则 Tauri 的 main 窗口与全部安卓插件都会绑到本实例上。不返回。
-    if (!SurfOrphan.mainCreated) SurfOrphan.restartProcess(this, restoredHost)
-    if (SurfOrphan.isForeign(intent)) {
-      orphan = true
-      super.onCreate(savedInstanceState)
-      SurfOrphan.reopenInProcess(this, restoredHost)
-      return
-    }
+    // 有 saved state 的两种情况：配置变化重建，窗口还在，wry 在本实例里重建 webview；进程（或只有这一页）被系统
+    // 回收后从最近任务恢复，窗口没了，要重新请求，并换一个新 id。
+    val recreated =
+      savedInstanceState != null && SurfRegistry.isLive(savedInstanceState.getInt(WryIds.KEY))
+    if (savedInstanceState != null && !recreated) WryIds.renew(savedInstanceState)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    SurfRegistry.register(this)
+    entry = SurfEntry.read(savedInstanceState ?: intent.extras)
     // TauriActivity 的 handleBackNavigation = false（wry 不注册返回回调），畅游自己处理：
-    // 弹窗优先（能后退就后退，否则关闭），再让内容页页内后退，退到头关闭 Activity。
+    // 弹窗优先（能后退就后退，否则关闭），再让内容页页内后退，退到头结束会话、移除任务卡片。
+    // 之后系统恢复紧挨着的下一个任务：从主界面打开的回主界面，从桌面 / 最近任务切进来的回到原处。
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         popup?.let { open ->
@@ -87,16 +94,27 @@ class SurfActivity : TauriActivity() {
         if (::content.isInitialized && content.canGoBack()) {
           content.goBack()
         } else {
-          finish()
+          finishAndRemoveTask()
         }
       }
     })
+    if (recreated) return
+    val requested = entry
+    if (requested != null) {
+      SurfRegistry.requestWindow(this, requested)
+    } else if (savedInstanceState != null ||
+      (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+    ) {
+      // 从最近任务回来，却不知道是哪个站点（没来得及存，或系统只重放了 Rust 当初拉起它的 intent）：
+      // 没有人会给它窗口，关掉。
+      finishAndRemoveTask()
+    }
   }
 
   // wry 会在 onWebViewCreate 之后再次 setContentView；只有在这里换布局才不会被覆盖。
   override fun setContentView(view: View?) {
     val webview = view as? RustWebView
-    if (webview == null || orphan) {
+    if (webview == null) {
       super.setContentView(view)
       return
     }
@@ -110,10 +128,11 @@ class SurfActivity : TauriActivity() {
       onNavigate = { url -> content.loadUrl(url) }
       onCollect = { emit("collectToggle") }
       onOpenInBrowser = { url -> openInBrowser(url) }
+      onOpenApp = { openApp() }
       onToggleDesktop = { enabled -> applyDesktopSite(enabled) }
       // 站点名称与图标在 Rust 侧的记录里，交给 Rust 组装后再回到 SurfPlugin.pinShortcut。
       onPinShortcut = { emit("pinShortcut") }
-      onClose = { finish() }
+      onClose = { finishAndRemoveTask() }
     }
 
     // 顺序：先换 IPC，再包 client / chrome client / 装下载拦截；首个 loadUrl 是 post 出去的，晚于这里执行。
@@ -198,6 +217,24 @@ class SurfActivity : TauriActivity() {
       uaMode.applyTo(content)
       content.reload()
     }
+    applyTaskDescription(binding)
+  }
+
+  /** 站点改名或 favicon 抓到后由 Rust 推来（经 [SurfRegistry.updateTask]）。 */
+  fun updateTask(title: String, icon: Bitmap?) {
+    val current = binding ?: return
+    current.title = title
+    current.icon = icon
+    applyTaskDescription(current)
+  }
+
+  /**
+   * 最近任务里的卡片：站点名、favicon、工具栏底色。favicon 还没抓到时只设标题与颜色（用应用图标）。
+   * 带 Bitmap 的构造在 API 28 起标了过时（替代品只收资源 id 或要 API 33 的 Builder），minSdk 26 照用。
+   */
+  private fun applyTaskDescription(binding: SurfBinding) {
+    @Suppress("DEPRECATION")
+    setTaskDescription(ActivityManager.TaskDescription(binding.title, binding.icon, theme.bg))
   }
 
   fun setCollectRunning(running: Boolean) {
@@ -250,7 +287,7 @@ class SurfActivity : TauriActivity() {
       // 应用内 WebView 共用一个渲染进程，不处理就会连带杀掉整个应用；内容页已不可用，直接关闭畅游。
       override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         android.util.Log.w("Kabegame", "Surf render process gone (crash=${detail.didCrash()}), closing")
-        finish()
+        finishAndRemoveTask()
         return true
       }
 
@@ -382,9 +419,20 @@ class SurfActivity : TauriActivity() {
     }
   }
 
+  /** 外部浏览器开在它自己的任务里（`NEW_TASK`），不被压进畅游的任务。 */
   private fun openInBrowser(url: String) {
     if (url.isBlank()) return
-    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    runCatching {
+      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+  }
+
+  /**
+   * 「更多 → 回到 Kabegame」：主界面是 `singleTask`，系统把它的任务带到前台并走 `onNewIntent`；
+   * 不带 action，`MainActivity.handleIntent` 什么都不做。本畅游任务留在最近任务里。
+   */
+  private fun openApp() {
+    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
   }
 
   private fun rememberVisited(url: String) {
@@ -422,8 +470,15 @@ class SurfActivity : TauriActivity() {
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
-    // 进程被回收后从最近任务恢复时，SurfOrphan 据此重开这个站点。
-    binding?.host?.let { outState.putString(SurfOrphan.STATE_HOST, it) }
+    // 被系统回收后从最近任务恢复时据此重开（见 onCreate）。绑上之后存正在看的页面；还没绑上就存原来的请求。
+    val current = binding
+    val state = if (current != null) {
+      val page = if (::content.isInitialized) content.url else null
+      SurfEntry(current.host, page ?: current.url, navigate = false)
+    } else {
+      entry
+    }
+    state?.writeTo(outState)
   }
 
   override fun onDestroy() {
@@ -436,6 +491,7 @@ class SurfActivity : TauriActivity() {
     val label = binding?.label ?: if (::content.isInitialized) content.id else null
     // 配置变化重建：attach 只发生一次，把 binding 交给重建后的实例。
     label?.let { SurfRegistry.onActivityGone(it, this, binding?.takeIf { isChangingConfigurations }) }
+    if (!isChangingConfigurations) SurfRegistry.forget(id)
     ipcExecutor.shutdown()
     // wry 的 Rust.onWebviewDestroy 只清 Rust 侧回调表，从不调 WebView.destroy()；放在 super 之后，
     // 保证 wry 先拿到 webview id。配置变化时 wry 会在新 Activity 里新建 webview，旧的同样要释放，

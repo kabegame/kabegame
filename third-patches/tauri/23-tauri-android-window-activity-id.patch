@@ -1,0 +1,93 @@
+diff --git a/crates/tauri-runtime-wry/src/lib.rs b/crates/tauri-runtime-wry/src/lib.rs
+index f69fff8060d8647ffa77b1a47319896b1734a35d..7513c198a6019ba08bc9fcb5cc34fe8d26955dab 100644
+--- a/crates/tauri-runtime-wry/src/lib.rs
++++ b/crates/tauri-runtime-wry/src/lib.rs
+@@ -1244,6 +1244,12 @@ impl WindowBuilder for WindowBuilderWrapper {
+     self
+   }
+ 
++  #[cfg(target_os = "android")]
++  fn activity_id(mut self, activity_id: i32) -> Self {
++    self.inner = self.inner.with_activity_id(activity_id);
++    self
++  }
++
+   #[cfg(target_os = "ios")]
+   fn requested_by_scene_identifier<S: Into<String>>(mut self, identifier: S) -> Self {
+     self.inner = self
+diff --git a/crates/tauri-runtime/src/window.rs b/crates/tauri-runtime/src/window.rs
+index 1b68d9381731805c715a4eb5f1edff69e27e4402..c83f96ba56377915d46315b6fc5e3de33d26e470 100644
+--- a/crates/tauri-runtime/src/window.rs
++++ b/crates/tauri-runtime/src/window.rs
+@@ -519,6 +519,13 @@ pub trait WindowBuilder: WindowBuilderBase {
+   #[cfg(target_os = "android")]
+   fn created_by_activity_name<S: Into<String>>(self, class_name: S) -> Self;
+ 
++  /// Binds the window to an activity that already exists and has no window yet, instead of starting a new one.
++  ///
++  /// The id is the one exposed by the activity's `id` property. Takes precedence over [`WindowBuilder::activity_name`].
++  /// Building the window fails if there is no such activity or it already has a window.
++  #[cfg(target_os = "android")]
++  fn activity_id(self, activity_id: i32) -> Self;
++
+   /// Sets the identifier of the UIScene that is requesting the creation of this new scene,
+   /// establishing a relationship between the two scenes.
+   ///
+diff --git a/crates/tauri/src/test/mock_runtime.rs b/crates/tauri/src/test/mock_runtime.rs
+index 4b964c2fa80f3c05ebc1f97ac39ad6fb788dc015..842c5805cb95cff1c976771d5576f9e5da345f27 100644
+--- a/crates/tauri/src/test/mock_runtime.rs
++++ b/crates/tauri/src/test/mock_runtime.rs
+@@ -603,6 +603,11 @@ impl WindowBuilder for MockWindowBuilder {
+     self
+   }
+ 
++  #[cfg(target_os = "android")]
++  fn activity_id(self, _activity_id: i32) -> Self {
++    self
++  }
++
+   #[cfg(target_os = "ios")]
+   fn requested_by_scene_identifier<S: Into<String>>(self, _identifier: S) -> Self {
+     self
+diff --git a/crates/tauri/src/webview/webview_window.rs b/crates/tauri/src/webview/webview_window.rs
+index 1972580c682fdeb08dc278cb1ce1d48d04c66485..6d53ca5e7c9eedacd09f0606946c6a531a8e881f 100644
+--- a/crates/tauri/src/webview/webview_window.rs
++++ b/crates/tauri/src/webview/webview_window.rs
+@@ -1536,6 +1536,15 @@ impl<R: Runtime, M: Manager<R>> WebviewWindowBuilder<'_, R, M> {
+     self.window_builder = self.window_builder.created_by_activity_name(class_name);
+     self
+   }
++
++  /// Binds the window to an activity that already exists and has no window yet, instead of starting a new one.
++  ///
++  /// The id is the one exposed by the activity's `id` property. Takes precedence over [`Self::activity_name`].
++  /// Building the window fails if there is no such activity or it already has a window.
++  pub fn activity_id(mut self, activity_id: i32) -> Self {
++    self.window_builder = self.window_builder.activity_id(activity_id);
++    self
++  }
+ }
+ 
+ /// iOS specific APIs
+diff --git a/crates/tauri/src/window/mod.rs b/crates/tauri/src/window/mod.rs
+index 56715440f38916081226e81fcad79f1b230f694e..cc8bd2d6c889a19a62bafbebfb60440afa801677 100644
+--- a/crates/tauri/src/window/mod.rs
++++ b/crates/tauri/src/window/mod.rs
+@@ -960,6 +960,17 @@ impl<R: Runtime, M: Manager<R>> WindowBuilder<'_, R, M> {
+     self.window_builder = self.window_builder.created_by_activity_name(class_name);
+     self
+   }
++
++  /// Binds the window to an activity that already exists and has no window yet, instead of starting a new one.
++  ///
++  /// The id is the one exposed by the activity's `id` property. Takes precedence over [`Self::activity_name`].
++  /// Building the window fails if there is no such activity or it already has a window.
++  pub fn activity_id(mut self, activity_id: i32) -> Self {
++    // no activity is started, so there is no creator to look up
++    self.created_by_activity_name_set = true;
++    self.window_builder = self.window_builder.activity_id(activity_id);
++    self
++  }
+ }
+ 
+ /// iOS specific APIs
