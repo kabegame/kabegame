@@ -34,6 +34,15 @@
   /* 正文与说明之间的一档（长段正文、代码）；新写的界面优先用上面三档 */
   --kb-fg-regular: #5e2a63;
 
+  /*
+   * 安全区（状态栏、导航栏、刘海）。安卓 WebView 里 env(safe-area-inset-*) 恒为 0，真实值由 MainActivity 写进
+   * --sat / --sab / --sal / --sar；贴着屏幕边的浮层一律用这四个，不要直接写 env()。
+   */
+  --kb-safe-top: var(--sat, env(safe-area-inset-top, 0px));
+  --kb-safe-bottom: var(--sab, env(safe-area-inset-bottom, 0px));
+  --kb-safe-left: var(--sal, env(safe-area-inset-left, 0px));
+  --kb-safe-right: var(--sar, env(safe-area-inset-right, 0px));
+
   /* 字体：系统 UI 字体优先（macOS 苹方、Windows Segoe + 雅黑） */
   --kb-font-sans:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI",

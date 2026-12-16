@@ -328,6 +328,8 @@ token map、`el-` 前缀、`KbTab` / `KbFilterDropdown` 放进 vendored 包等�
 - **画册三栏**：页头在 `ImageGrid` 的 `#header`，本来就是全宽；树列贴左缘，右侧留白在页头之下的 `.image-grid-body` 上，
   树列的 sticky 高度按「视口 − 标题栏 − 页头块 − 底部留白」算（`Albums.vue` 的 `--albums-*`）。
 - **安全区**（安卓的状态栏、导航栏、刘海）由 `.app-main` 的内边距让开，页头贴的是它的内容区，不用自己再加。
+  贴着屏幕边的浮层不在 `.app-main` 里，用 `tokens.css` 的 `--kb-safe-top / -bottom / -left / -right` 让开（`Toaster`、`Sheet`、
+  `Dialog` 的 `fullscreen` 已经做了）；不要直接写 `env(safe-area-inset-*)`，安卓 WebView 里它恒为 0，真实值在原生写入的 `--sat` 等变量里。
 - 页头 `sticky top-0`，它下面的 sticky 元素（画廊的分页条 `top-16`）按页头高度 64 px 接在下面。
 
 **滚轮选择**（`PickerSheet` + `WheelColumn`，P9 起取代 `van-picker`）：

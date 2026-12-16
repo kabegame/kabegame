@@ -509,7 +509,7 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
 ## 设置（`settings/`）
 
 - [settings/SETTINGS_BACKENDS.md](settings/SETTINGS_BACKENDS.md)
-  - 主题：前端设置后端抽象。涵盖 `tauri` / `localStorage` / `query` / `readonly` 四类 descriptor、getter-only tauri key 的 `refresh(key)` 单键读取、事件驱动保存状态机、query adapter 注入和 pathRoute 接入边界；以及从别处打开设置并定位到某一项（`openSettings({ focus })`、锚点表 `settingAnchors.ts`、弹窗与路由页共用的 `focus` 参数、滚动与高亮）。
+  - 主题：前端设置后端抽象。涵盖 `tauri` / `localStorage` / `query` / `readonly` 四类 descriptor、getter-only tauri key 的 `refresh(key)` 单键读取、事件驱动保存状态机、query adapter 注入和 pathRoute 接入边界；以及从别处打开设置并定位到某一项（`openSettings({ focus })`、锚点表 `settingAnchors.ts`、设置弹窗的 `focus` 参数、滚动与高亮）。
   - 适用场景：新增设置 key；新增运行时状态类单键刷新；迁移 URL query 状态；排查设置保存态、web readonly 回弹、query 参数同步和 localStorage 迁移；给某个功能加「打开设置」并定位到设置项、排查打开后没切分区 / 没滚到 / 没高亮。
 
 ## 壁纸（`wallpaper/`）

@@ -1,24 +1,38 @@
 <template>
-  <Dialog v-model:open="open" :title="t('header.logs.title')" :width="960" :fullscreen="uiStore.isCompact">
-    <div class="flex min-w-0 flex-col gap-2">
+  <!-- 紧凑档收在一屏内、只有日志列表能滚：筛选占满行宽，列表撑满余下的高度，每条日志两行（时间、级别、模块在上，消息在下） -->
+  <Dialog
+    v-model:open="open"
+    :title="t('header.logs.title')"
+    :width="960"
+    :fullscreen="compact"
+    :body-class="compact ? 'flex flex-col !overflow-hidden !px-3 !pt-1' : ''"
+  >
+    <div class="flex min-w-0 flex-col gap-2" :class="compact ? 'min-h-0 flex-1' : ''">
       <div class="flex flex-wrap items-center gap-2">
         <!-- 级别多选：同分段控件的外观，可同时按下多个 -->
         <ToggleGroupRoot
           v-model="levels"
           type="multiple"
-          class="inline-flex max-w-full items-center gap-0.5 rounded-kb-md bg-kb-fill p-0.5"
+          class="box-border inline-flex max-w-full items-center gap-0.5 rounded-kb-md bg-kb-fill p-0.5"
+          :class="compact ? 'w-full' : ''"
         >
           <ToggleGroupItem
             v-for="level in LOG_LEVELS"
             :key="level"
             :value="level"
-            class="box-border inline-flex h-7 cursor-pointer items-center justify-center whitespace-nowrap rounded-[6px] border-0 px-2.5 py-0 font-mono text-[12px] font-500 leading-none outline-none transition-[background-color,color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-kb-ring data-[state=on]:bg-kb-surface-raised data-[state=on]:text-kb-fg data-[state=on]:shadow-kb-sm data-[state=off]:bg-transparent data-[state=off]:text-kb-fg-subtle data-[state=off]:hover:text-kb-fg-muted"
+            class="box-border inline-flex h-7 cursor-pointer items-center justify-center whitespace-nowrap rounded-[6px] border-0 py-0 font-mono text-[12px] font-500 leading-none outline-none transition-[background-color,color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-kb-ring data-[state=on]:bg-kb-surface-raised data-[state=on]:text-kb-fg data-[state=on]:shadow-kb-sm data-[state=off]:bg-transparent data-[state=off]:text-kb-fg-subtle data-[state=off]:hover:text-kb-fg-muted"
+            :class="compact ? 'min-w-0 flex-1 px-1' : 'px-2.5'"
           >
             {{ level }}
           </ToggleGroupItem>
         </ToggleGroupRoot>
-        <SegmentedControl v-model="source" :options="sourceOptions" />
-        <div class="w-56">
+        <SegmentedControl
+          v-model="source"
+          :options="sourceOptions"
+          class="box-border"
+          :class="compact ? 'w-full' : ''"
+        />
+        <div :class="compact ? 'min-w-0 flex-1' : 'w-56'">
           <Autocomplete
             v-model="targetDraft"
             :items="targetCandidates"
@@ -33,14 +47,14 @@
             </template>
           </Autocomplete>
         </div>
-        <div class="w-48">
+        <div :class="compact ? 'min-w-0 flex-1' : 'w-48'">
           <Input v-model="keyword" clearable :placeholder="t('header.logs.searchPlaceholder')">
             <template #prefix><Search /></template>
           </Input>
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-3 text-[12px] text-kb-fg-muted">
+      <div class="flex items-center text-[12px] text-kb-fg-muted" :class="compact ? 'gap-2' : 'flex-wrap gap-3'">
         <span class="tabular-nums">
           {{ t("header.logs.count", { shown: filtered.length, total: store.records.length }) }}
         </span>
@@ -49,13 +63,23 @@
           {{ t("header.logs.follow") }}
         </label>
         <span class="flex-1" />
-        <Button variant="ghost" size="sm" @click="copyFiltered">
+        <Button
+          variant="ghost"
+          :size="compact ? 'icon-sm' : 'sm'"
+          :aria-label="t('header.logs.copy')"
+          @click="copyFiltered"
+        >
           <Copy />
-          {{ t("header.logs.copy") }}
+          <template v-if="!compact">{{ t("header.logs.copy") }}</template>
         </Button>
-        <Button variant="ghost" size="sm" @click="store.clear()">
+        <Button
+          variant="ghost"
+          :size="compact ? 'icon-sm' : 'sm'"
+          :aria-label="t('header.logs.clear')"
+          @click="store.clear()"
+        >
           <Trash2 />
-          {{ t("header.logs.clear") }}
+          <template v-if="!compact">{{ t("header.logs.clear") }}</template>
         </Button>
         <Button v-if="canOpenDir" variant="ghost" size="sm" @click="openDir">
           <FolderOpen />
@@ -70,7 +94,7 @@
       <div
         v-loading="store.loading && store.records.length === 0"
         class="kb-selectable box-border overflow-auto rounded-kb-md border border-solid border-kb-line font-mono text-[12px]"
-        :class="uiStore.isCompact ? 'h-[calc(100vh-320px)]' : 'h-[420px]'"
+        :class="compact ? 'min-h-0 flex-1' : 'h-[420px]'"
         v-bind="containerProps"
         @scroll="handleScroll"
       >
@@ -81,38 +105,56 @@
           <div
             v-for="item in virtualList"
             :key="item.data.seq"
-            class="flex cursor-pointer items-center gap-2 whitespace-nowrap px-2"
-            :class="selected?.seq === item.data.seq ? 'bg-kb-pressed' : rowClass(item.data)"
-            :style="{ height: `${ROW_HEIGHT}px` }"
+            class="box-border flex cursor-pointer whitespace-nowrap px-2"
+            :class="[
+              selected?.seq === item.data.seq ? 'bg-kb-pressed' : rowClass(item.data),
+              compact ? 'flex-col justify-center gap-0.5' : 'items-center gap-2',
+            ]"
+            :style="{ height: `${rowHeight}px` }"
             @click="selected = item.data"
           >
-            <span class="shrink-0 text-kb-fg-subtle">{{ formatTime(item.data.ts) }}</span>
-            <span class="w-11 shrink-0 font-700" :class="levelClass(item.data.level)">{{ item.data.level }}</span>
-            <span class="max-w-56 shrink-0 overflow-hidden text-ellipsis text-kb-fg-muted">
-              {{ item.data.target }}
-            </span>
-            <span class="min-w-0 overflow-hidden text-ellipsis text-kb-fg">{{ item.data.message }}</span>
+            <div class="flex min-w-0 items-center gap-2" :class="compact ? 'text-[11px] leading-4' : 'shrink-0'">
+              <span class="shrink-0 text-kb-fg-subtle">{{ formatTime(item.data.ts) }}</span>
+              <span class="shrink-0 font-700" :class="[levelClass(item.data.level), compact ? '' : 'w-11']">
+                {{ item.data.level }}
+              </span>
+              <span
+                class="overflow-hidden text-ellipsis text-kb-fg-muted"
+                :class="compact ? 'min-w-0' : 'max-w-56 shrink-0'"
+              >
+                {{ item.data.target }}
+              </span>
+            </div>
+            <div class="min-w-0 overflow-hidden text-ellipsis text-kb-fg" :class="compact ? 'leading-4' : ''">
+              {{ item.data.message }}
+            </div>
           </div>
         </div>
       </div>
 
       <div
         v-if="selected"
-        class="kb-selectable box-border max-h-40 overflow-auto rounded-kb-md border border-solid border-kb-line p-2 font-mono text-[12px] text-kb-fg"
+        class="kb-selectable box-border max-h-40 shrink-0 overflow-auto rounded-kb-md border border-solid border-kb-line p-2 font-mono text-[12px] text-kb-fg"
       >
         <div class="mb-1 flex items-center gap-2 text-kb-fg-muted">
-          <span>{{ formatFullTime(selected.ts) }}</span>
+          <span class="shrink-0">{{ formatFullTime(selected.ts) }}</span>
           <span class="font-700" :class="levelClass(selected.level)">{{ selected.level }}</span>
-          <span class="min-w-0 truncate">{{ selected.target }}</span>
+          <span v-if="!compact" class="min-w-0 truncate">{{ selected.target }}</span>
           <span class="flex-1" />
-          <Button variant="ghost" size="sm" @click="copyRecords([selected])">
+          <Button
+            variant="ghost"
+            :size="compact ? 'icon-sm' : 'sm'"
+            :aria-label="t('header.logs.copyLine')"
+            @click="copyRecords([selected])"
+          >
             <Copy />
-            {{ t("header.logs.copyLine") }}
+            <template v-if="!compact">{{ t("header.logs.copyLine") }}</template>
           </Button>
           <Button variant="ghost" size="icon-sm" :aria-label="t('common.close')" @click="selected = null">
             <X />
           </Button>
         </div>
+        <div v-if="compact" class="mb-1 break-all text-kb-fg-muted">{{ selected.target }}</div>
         <div class="whitespace-pre-wrap break-all">{{ selected.message }}</div>
         <div v-if="selected.fields && Object.keys(selected.fields).length > 0" class="mt-1 text-kb-fg-muted">
           <div v-for="(value, key) in selected.fields" :key="key" class="break-all">
@@ -140,12 +182,15 @@ import { kameMessage } from "@/utils/kameMessage";
 import { Autocomplete, Button, Dialog, Input, SegmentedControl, Switch } from "@/components/ui";
 import { vLoading } from "@/components/ui/loading";
 
-const ROW_HEIGHT = 22;
+/** 行高：桌面一行，紧凑档两行 */
+const ROW_HEIGHT = { regular: 22, compact: 42 };
 const FRONTEND_TARGET = "webview";
 
 const { t } = useI18n();
 const store = useAppLogsStore();
 const uiStore = useUiStore();
+const compact = computed(() => uiStore.isCompact);
+const rowHeight = computed(() => (compact.value ? ROW_HEIGHT.compact : ROW_HEIGHT.regular));
 // 开合以 store 为准（工具箱打开），对话框里关闭写回 store；打开期间订阅实时日志
 const open = computed({
   get: () => store.visible,
@@ -220,27 +265,19 @@ const {
   containerProps,
   wrapperProps,
   scrollTo,
-} = useVirtualList(filtered, { itemHeight: ROW_HEIGHT, overscan: 12 });
+} = useVirtualList(filtered, { itemHeight: () => rowHeight.value, overscan: 12 });
 
-// 跟随模式下新日志到达或过滤变化都滚到底；用户手动上翻即暂停跟随
-watch(
-  () => filtered.value.length,
-  async (length) => {
-    if (!follow.value || length === 0) return;
-    await nextTick();
-    scrollTo(length - 1);
-  },
-);
-watch(follow, async (value) => {
-  if (!value || filtered.value.length === 0) return;
+// 跟随模式下新日志到达、过滤变化、重新打开跟随或列表刚挂上（打开对话框）都滚到底；用户手动上翻即暂停跟随
+watch([() => filtered.value.length, follow, containerProps.ref], async ([length, following, container]) => {
+  if (!following || !container || length === 0) return;
   await nextTick();
-  scrollTo(filtered.value.length - 1);
+  scrollTo(length - 1);
 });
 
 // 与 containerProps 里的 onScroll 合并调用（Vue 会把两个监听器都挂上）
 const handleScroll = (event: Event) => {
   const el = event.target as HTMLElement;
-  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_HEIGHT * 2;
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight.value * 2;
   if (!atBottom && follow.value) follow.value = false;
 };
 

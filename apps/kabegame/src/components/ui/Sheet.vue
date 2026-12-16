@@ -55,7 +55,11 @@
             size="icon-sm"
             class="!absolute right-2.5"
             :class="
-              side === 'bottom' ? 'top-3' : side === 'top' ? 'top-[calc(env(safe-area-inset-top)+12px)]' : 'top-3.5'
+              side === 'bottom'
+                ? 'top-3'
+                : side === 'top'
+                  ? 'top-[calc(var(--kb-safe-top)_+_12px)]'
+                  : 'top-[calc(var(--kb-safe-top)_+_14px)]'
             "
             :aria-label="t('common.close')"
           >
@@ -109,12 +113,13 @@ const props = withDefaults(
 const NO_DESCRIPTION = { "aria-describedby": undefined };
 
 // 滑入方向写成元素上的 --kb-slide-x / --kb-slide-y，关键帧 kb-slide-in / -out 共用（tokens.css）。
-// 顶边一律从自绘标题栏下沿起（top-app，没有标题栏时即 0）
+// 顶边一律从自绘标题栏下沿起（top-app，没有标题栏时即 0）；贴着的屏幕边让出安全区
 const SIDES: Record<Side, string> = {
-  right: "top-app bottom-0 right-0 [--kb-slide-x:100%]",
-  left: "top-app bottom-0 left-0 [--kb-slide-x:-100%]",
-  top: "inset-x-0 top-app rounded-b-kb-lg pt-[env(safe-area-inset-top)] [--kb-slide-y:-100%]",
-  bottom: "inset-x-0 bottom-0 rounded-t-kb-lg pb-[env(safe-area-inset-bottom)] [--kb-slide-y:100%]",
+  right:
+    "top-app bottom-0 right-0 pt-[var(--kb-safe-top)] pb-[var(--kb-safe-bottom)] pr-[var(--kb-safe-right)] [--kb-slide-x:100%]",
+  left: "top-app bottom-0 left-0 pt-[var(--kb-safe-top)] pb-[var(--kb-safe-bottom)] pl-[var(--kb-safe-left)] [--kb-slide-x:-100%]",
+  top: "inset-x-0 top-app rounded-b-kb-lg pt-[var(--kb-safe-top)] [--kb-slide-y:-100%]",
+  bottom: "inset-x-0 bottom-0 rounded-t-kb-lg pb-[var(--kb-safe-bottom)] [--kb-slide-y:100%]",
 };
 
 const { t } = useI18n();

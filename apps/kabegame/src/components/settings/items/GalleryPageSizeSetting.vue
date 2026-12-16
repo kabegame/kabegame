@@ -24,8 +24,6 @@ const segmentOptions = computed(() => options.map((n) => ({ label: String(n), va
 const onChange = async (v: string) => {
   const n = Number(v);
   if (!isGalleryPageSizeOption(n)) return;
-  await set(n, {
-    source: location.pathname === "/settings" ? "settings_page" : "settings_dialog",
-  });
+  await set(n, { source: "settings_dialog" });
 };
 </script>

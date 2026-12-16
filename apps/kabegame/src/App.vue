@@ -65,7 +65,7 @@
             <Tooltip :content="$t('route.settings')" side="right">
               <button
                 type="button"
-                :class="[SIDEBAR_ITEM, settingsActive ? SIDEBAR_ITEM_ACTIVE : '']"
+                :class="[SIDEBAR_ITEM, settingsOpen ? SIDEBAR_ITEM_ACTIVE : '']"
                 :aria-label="$t('route.settings')"
                 @click="openSettingsEntry()"
               >
@@ -109,7 +109,6 @@
       </router-link>
       <!-- 同上：kamechan 开着时工具箱入口在它身上，底部 tab 不再重复一个 -->
       <div v-if="!kamechanEnabled" class="flex min-w-0 flex-1 flex-col items-center justify-center">
-        <!-- 紧凑布局用全屏设置页（SettingsDialog 仅桌面 / web 非紧凑挂载），走路由而非弹窗 -->
         <GlobalToolsPopover variant="compact" @open-settings="openSettingsEntry()" />
       </div>
     </nav>
@@ -119,7 +118,7 @@
   <!-- 全局模态单例与页面布局同级，避免继承 app-container 的 flex、定位和裁剪规则 -->
   <PluginImportDialog />
   <!-- 桌面 / web 非紧凑用设置弹窗；Android（含平板宽屏、横屏手机）与紧凑布局用全屏设置页 -->
-  <SettingsDialog v-if="!settingsUsesRoute" v-model:open="settingsOpen" :focus="settingsFocus" />
+  <SettingsDialog v-model:open="settingsOpen" :focus="settingsFocus" />
   <!-- 桌面端自动更新：更新日志弹窗 + 下载进度弹窗（全局唯一，常驻以便下载中刷新存活） -->
   <template v-if="!uiStore.isCompact && !IS_WEB">
     <UpdateDialog />
@@ -291,14 +290,7 @@ const { settingValue: kamechanEnabled } = useSettingKeyState("kamechanEnabled");
 const { count: busyCount, hasUnseenFailure: hasUnseenBusyFailure } = useBusyTasks();
 const busyEntryVisible = computed(() => busyCount.value > 0 || hasUnseenBusyFailure.value);
 
-// Android 一律走路由页：横屏手机等矮屏放不下弹窗，平板宽屏的路由页也有左侧分类导航。
-const settingsUsesRoute = computed(() => IS_ANDROID || uiStore.isCompact);
-const settingsActive = computed(() => (settingsUsesRoute.value ? route.path === "/settings" : settingsOpen.value));
 const openSettingsEntry = (focus?: string) => {
-  if (settingsUsesRoute.value) {
-    void router.push({ path: "/settings", query: focus ? { focus } : {} });
-    return;
-  }
   settingsFocus.value = focus;
   settingsOpen.value = true;
 };
@@ -337,7 +329,7 @@ watch(
   { immediate: true },
 );
 // 桌面端设置是弹窗、不是路由目的地：打开时侧栏仍高亮当前页面，
-// 「设置」自身的按下态由侧栏底部的设置按钮表达（settingsActive）。
+// 「设置」自身的按下态由侧栏底部的设置按钮表达（settingsOpen）。
 // Dialog 自己接返回栈与层级（不再借 useModal）
 const settingsOpen = ref(false);
 /** 这次打开要定位到的设置项；普通打开时为空 */

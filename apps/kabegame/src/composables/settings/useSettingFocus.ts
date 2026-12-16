@@ -16,18 +16,15 @@ async function ancestorsSettled(element: HTMLElement) {
 }
 
 /**
- * 设置页按 `focus` 参数定位：切到那一项所在的分区，滚到面板中间，整行高亮一下再淡出。
- * 两种形态共用：桌面弹窗由 `SettingsDialog` 传参，路由页由 `/settings?focus=…` 映射成同一个参数。
+ * 设置弹窗按 `focus` 参数定位：切到那一项所在的分区，滚到面板中间，整行高亮一下再淡出。
  */
 export function useSettingFocus(options: {
   /** 要定位的锚点；不认识的不理 */
   focus: () => string | undefined;
-  /** 设置页的根元素，只在里面找 */
+  /** 设置内容的根元素，只在里面找 */
   root: Ref<HTMLElement | null>;
   /** 切到分区 */
   reveal: (tab: (typeof SETTING_ANCHORS)[SettingAnchor]) => void;
-  /** 定位完（含没找到那一行），路由页据此去掉地址里的参数 */
-  done?: () => void;
 }): void {
   /** 又来一次定位，或已卸载：旧的那次放弃 */
   let generation = 0;
@@ -49,7 +46,6 @@ export function useSettingFocus(options: {
       row.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
       highlight(row);
     }
-    options.done?.();
   }
 
   onMounted(() => void run(options.focus()));

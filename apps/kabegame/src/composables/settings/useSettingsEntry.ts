@@ -2,7 +2,7 @@ import { shallowRef, watch } from "vue";
 
 /**
  * 打开设置的全局入口（写法同 `useWallpaperTargetPicker`）：模块级的请求 + `App.vue` 里唯一的宿主，任何组件都能调，
- * 不用逐层 emit。设置是弹窗还是路由页由宿主决定。
+ * 不用逐层 emit。
  *
  * 不引路由与 store：`ImageContent` 会用到它，而 `ImageContent` 也跑在壁纸窗口里（那里没有宿主，请求没人接）。
  */

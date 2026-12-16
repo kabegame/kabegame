@@ -45,8 +45,6 @@ const currentId = computed(() => findColorTheme(settingValue.value as string | u
 
 const onChange = async (id: unknown) => {
   if (typeof id !== "string" || id === currentId.value) return;
-  await set(id, {
-    source: location.pathname === "/settings" ? "settings_page" : "settings_dialog",
-  });
+  await set(id, { source: "settings_dialog" });
 };
 </script>

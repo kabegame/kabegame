@@ -6,12 +6,11 @@ import SettingRow from "@/components/settings/SettingRow.vue";
 import { useSettingFocus } from "./useSettingFocus";
 
 const reveal = vi.fn();
-const done = vi.fn();
 const scrolled = vi.fn();
 const animated = vi.fn();
 let reducedMotion = false;
 
-/** 分区没切过去之前不渲染那一行（紧凑布局的一级列表） */
+/** 分区没切过去之前不渲染那一行 */
 const Page = defineComponent({
   props: { focus: String, empty: Boolean },
   setup(props) {
@@ -24,7 +23,6 @@ const Page = defineComponent({
         reveal(name);
         tab.value = name;
       },
-      done,
     });
     return () =>
       h(
@@ -47,7 +45,7 @@ async function settle() {
 }
 
 beforeEach(() => {
-  for (const fn of [reveal, done, scrolled, animated]) fn.mockClear();
+  for (const fn of [reveal, scrolled, animated]) fn.mockClear();
   reducedMotion = false;
   vi.stubGlobal("matchMedia", () => ({ matches: reducedMotion }));
   HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, options?: unknown) {
@@ -61,13 +59,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("useSettingFocus", () => {
-  it("挂载时带着锚点：切到所在分区，滚到中间并高亮那一行，完了通知", async () => {
+  it("挂载时带着锚点：切到所在分区，滚到中间并高亮那一行", async () => {
     const wrapper = mount(Page, { props: { focus: "wpeEngineDir" }, attachTo: document.body });
     await settle();
     expect(reveal).toHaveBeenCalledExactlyOnceWith("wallpaper");
     expect(scrolled).toHaveBeenCalledExactlyOnceWith("wpeEngineDir", { block: "center", behavior: "smooth" });
     expect(animated).toHaveBeenCalledExactlyOnceWith("wpeEngineDir");
-    expect(done).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
 
@@ -100,7 +97,7 @@ describe("useSettingFocus", () => {
       await settle();
       wrapper.unmount();
     }
-    for (const fn of [reveal, scrolled, animated, done]) expect(fn).not.toHaveBeenCalled();
+    for (const fn of [reveal, scrolled, animated]) expect(fn).not.toHaveBeenCalled();
   });
 
   it("挂着的时候锚点才来也定位", async () => {
@@ -121,18 +118,16 @@ describe("useSettingFocus", () => {
     wrapper.unmount();
   });
 
-  it("这个平台没有那一行：只切分区，照样通知；等待期间卸载的不再动", async () => {
+  it("这个平台没有那一行：只切分区；等待期间卸载的不再动", async () => {
     const empty = mount(Page, { props: { focus: "wpeEngineDir", empty: true }, attachTo: document.body });
     await settle();
+    expect(reveal).toHaveBeenCalledExactlyOnceWith("wallpaper");
     expect(scrolled).not.toHaveBeenCalled();
-    expect(done).toHaveBeenCalledOnce();
     empty.unmount();
 
-    done.mockClear();
     const gone = mount(Page, { props: { focus: "wpeEngineDir" }, attachTo: document.body });
     gone.unmount();
     await settle();
     expect(scrolled).not.toHaveBeenCalled();
-    expect(done).not.toHaveBeenCalled();
   });
 });

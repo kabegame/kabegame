@@ -9,17 +9,10 @@ function currentUrl() {
   return typeof location === "undefined" ? "" : location.pathname + location.search;
 }
 
-// 设置有两种承载：紧凑端的 /settings 全屏路由页，桌面端的 SettingsDialog 弹窗。
-// （旧的 QuickSettingsDrawer 已删除，不再有 quick_settings_drawer 这一来源。）
-function currentSettingsSource() {
-  if (typeof location === "undefined") return "unknown";
-  return location.pathname === "/settings" ? "settings_page" : "settings_dialog";
-}
-
 function trackSettingChange(
   key: string,
   value: unknown,
-  source = currentSettingsSource(),
+  source = "settings_dialog",
   extra: Record<string, unknown> = {},
 ) {
   if (!IS_WEB) return;
@@ -124,7 +117,7 @@ export function useSettingKeyState<K extends AppSettingKey>(key: K) {
    * @example
    * ```ts
    * await set("hide/全部", { history: "replace" });
-   * await set(true, { source: "settings_page", extra: { section: "wallpaper" } });
+   * await set(true, { source: "settings_dialog", extra: { section: "wallpaper" } });
    * ```
    */
   const set = async (value: AppSettings[K], opts?: SettingsSaveOptions): Promise<boolean> => {
