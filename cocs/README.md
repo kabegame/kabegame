@@ -351,7 +351,7 @@ Rust 应用、共享库与自定义 Tauri 插件统一位于 `src-tauri/`；插�
 
 - [downloader-tasks/VIDEO_INGEST.md](downloader-tasks/VIDEO_INGEST.md)
   - 主题：视频摄入（下载/导入压缩）的平台门控机制。桌面 standard/CLI 与 Android 都用进程内 rsmpeg/FFmpeg；视频缩略图桌面为首帧 JPEG（`generate_video_thumbnail`，WPE 视频取 `compatible_path` 的首帧）、Android 为 10fps GIF，桌面网格悬浮时才挂原视频，前端按缩略图本身决定放什么，旧的 mp4 短片 / GIF 由回填作业 `video_thumbnail_frame` 替换。画廊播放不经过 FFmpeg。
-  - 适用场景：新增视频处理调用点；排查视频缩略图是旧短片 / 动图、全黑（首帧是黑场）、悬浮不播放（主窗口在后台时 Chromium 会以省电为由拒绝 play）；排查桌面 FFmpeg 构建环境；排查 Android content URI 视频预览/维度读取；理解 `deno task build:ffmpeg` 与桌面构建的关系。
+  - 适用场景：新增视频处理调用点；排查视频缩略图是旧短片 / 动图、全黑（首帧是黑场）、悬浮不播放（主窗口在后台时 Chromium 会以省电为由拒绝 play）；排查桌面 FFmpeg 构建环境；排查 Android content URI 视频预览/维度读取；安卓上从文件夹或别的应用导入的视频没有缩略图与代表色、日志里 `OpenInputError(-13)`（`/proc/self/fd/N` 重开被拒，见 `media::open`）；理解 `deno task build:ffmpeg` 与桌面构建的关系。
 
 - [downloader-tasks/TASK_DRAWER_LOAD.md](downloader-tasks/TASK_DRAWER_LOAD.md)
   - 主题：任务列表与运行配置的 PathQL 按需加载；任务与配置累计窗口分页、运行配置最新任务相关子查询 join、chip 过滤/计数/排序、任务 / 配置列表累计行与总数同批观察、任务状态计数与详情观察方、事件刷新及高频字段补丁（`useTaskRowPatches` 共用）、写后事件刷新、推荐导入态 plugin-changed 观察刷新、**重试链观察方**（`tasks://retry_root/<原始任务 id>` 走 `idx_tasks_retry_root`、只在弹出层打开期间观察、本链新增 / 已持有行删除才刷新、被删的几次补占位），以及任务右键菜单与再次执行的数据流。

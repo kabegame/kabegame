@@ -624,7 +624,8 @@ pub fn source_for_row(
 
 /// 解一张静态图。`image` crate 解不了的（HEIC 等）退到 FFmpeg，顺序与缩略图生成一致。
 fn decode_still(path: &Path) -> Option<RgbaImage> {
-    let decoded = image::ImageReader::open(path).ok().and_then(|mut reader| {
+    let decoded = crate::media::open::open_file(path).ok().and_then(|file| {
+        let mut reader = image::ImageReader::new(std::io::BufReader::new(file));
         reader.no_limits();
         reader.with_guessed_format().ok()?.decode().ok()
     });
@@ -647,7 +648,7 @@ fn decode_still(path: &Path) -> Option<RgbaImage> {
 fn sample_gif_cells(path: &Path) -> Option<Vec<Cell>> {
     use image::AnimationDecoder;
 
-    let file = match std::fs::File::open(path) {
+    let file = match crate::media::open::open_file(path) {
         Ok(file) => file,
         Err(error) => {
             debug!("palette: cannot open gif {}: {error}", path.display());
@@ -758,7 +759,7 @@ pub async fn compute_for_row(
 
     let task = tokio::task::spawn_blocking(move || {
         let palette = compute(&source);
-        // fd 在阻塞任务里持有到解码结束：FFmpeg / image 打开 `/proc/self/fd/N` 时各自 open() 出副本
+        // fd 在阻塞任务里持有到解码结束，`/proc/self/fd/N` 在那之前都有效（见 media::open）
         #[cfg(target_os = "android")]
         drop(content_fd);
         palette

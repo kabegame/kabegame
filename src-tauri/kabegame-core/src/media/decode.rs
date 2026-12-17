@@ -335,10 +335,8 @@ fn place_tile(canvas: &mut RgbImage, tile: &RgbImage, x: u32, y: u32) {
 
 /// Decode a static image with FFmpeg, including HEIC TILE_GRID composition.
 pub fn decode_image_via_ffmpeg(path: &Path) -> Result<RgbImage, String> {
-    let path_c = CString::new(path.to_string_lossy().as_ref())
-        .map_err(|e| format!("image path contains NUL byte: {e}"))?;
-    let mut fmt = AVFormatContextInput::open(&path_c)
-        .map_err(|e| format!("failed to open image with FFmpeg: {e:?}"))?;
+    let mut fmt = crate::media::open::open_input(path)
+        .map_err(|e| format!("failed to open image with FFmpeg: {e}"))?;
 
     if let Some(grid) = best_tile_grid(&fmt) {
         let stream_indices: HashSet<_> = grid
@@ -400,10 +398,8 @@ const SAMPLED_FRAME_MAX_EDGE: u32 = crate::media::palette::SAMPLE_SIZE;
 const SAMPLE_MAX_PACKETS_PER_POINT: usize = 2048;
 
 fn open_video_input(path: &Path) -> Result<(AVFormatContextInput, usize, AVCodecContext), String> {
-    let path_c = CString::new(path.to_string_lossy().as_ref())
-        .map_err(|e| format!("video path contains NUL byte: {e}"))?;
-    let fmt = AVFormatContextInput::open(&path_c)
-        .map_err(|e| format!("failed to open video with FFmpeg: {e:?}"))?;
+    let fmt = crate::media::open::open_input(path)
+        .map_err(|e| format!("failed to open video with FFmpeg: {e}"))?;
     let stream_index = match fmt.find_best_stream(ffi::AVMEDIA_TYPE_VIDEO) {
         Ok(Some((index, _))) => index,
         _ => largest_video_stream_index(&fmt)
@@ -717,6 +713,31 @@ pub(crate) mod tests {
             "first and last frames look the same: {levels:?}"
         );
         assert_eq!(frames[0].dimensions(), (64, 64));
+    }
+
+    /// 安卓上从文件夹选来的视频只有系统开好的 fd 能读，按 `/proc/self/fd/N` 重开会被拒：照样抽得出帧，
+    /// 哪怕 fd 已经读到了末尾。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sample_video_frames_reads_an_fd_that_cannot_be_reopened() {
+        use std::io::Seek;
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.mp4");
+        write_test_video(&path, 20, 10, 5);
+        let expected = sample_video_frames(&path, 2).unwrap();
+
+        let mut file = std::fs::File::open(&path).unwrap();
+        file.seek(std::io::SeekFrom::End(0)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let fd_path = std::path::PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+
+        // 同一个 fd 先后打开两次：第二次也从头读
+        for _ in 0..2 {
+            assert_eq!(sample_video_frames(&fd_path, 2).unwrap(), expected);
+        }
     }
 
     /// 按时间点取帧：取的是那一刻正在显示的帧（关键帧之间也准），越过末尾取最后一帧，0 是第一帧。

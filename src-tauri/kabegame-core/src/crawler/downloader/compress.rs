@@ -52,8 +52,7 @@ pub async fn generate_video_thumbnail(input: &str) -> Result<PathBuf, String> {
         .map_err(|e| format!("open_fd content URI failed: {e}"))?;
 
     let out_for_task = out_path.clone();
-    // OwnedFd 在阻塞任务内持有，任务结束时关闭我们这份 fd；FFmpeg 打开 /proc/self/fd/N
-    // 时会 open() 出自己的副本，故只需在转码期间保持该 fd 存活。
+    // OwnedFd 在阻塞任务内持有到转码结束，`/proc/self/fd/N` 在那之前都有效（见 media::open）。
     let result = tokio::task::spawn_blocking(move || {
         let owned = unsafe { OwnedFd::from_raw_fd(fd) };
         let proc_path = PathBuf::from(format!("/proc/self/fd/{fd}"));
@@ -133,7 +132,7 @@ fn encode_write(
 fn run_ffmpeg_gif(input_path: &Path, output_path: &Path) -> Result<(u32, u32), String> {
     use rsmpeg::avcodec::{AVCodec, AVCodecContext};
     use rsmpeg::avfilter::{AVFilter, AVFilterGraph, AVFilterInOut};
-    use rsmpeg::avformat::{AVFormatContextInput, AVFormatContextOutput};
+    use rsmpeg::avformat::AVFormatContextOutput;
     use rsmpeg::avutil::ra;
     use rsmpeg::error::RsmpegError;
     use rsmpeg::ffi;
@@ -145,12 +144,11 @@ fn run_ffmpeg_gif(input_path: &Path, output_path: &Path) -> Result<(u32, u32), S
         CString::new(p.to_string_lossy().as_ref())
             .map_err(|e| format!("path contains NUL byte: {e}"))
     };
-    let input_c = to_cstring(input_path)?;
     let output_c = to_cstring(output_path)?;
 
     // ---- 输入 + 解码器 ----
-    let mut ifmt =
-        AVFormatContextInput::open(&input_c).map_err(|e| format!("open input failed: {e:?}"))?;
+    let mut ifmt = crate::media::open::open_input(input_path)
+        .map_err(|e| format!("open input failed: {e}"))?;
     let (video_idx, decoder) = ifmt
         .find_best_stream(ffi::AVMEDIA_TYPE_VIDEO)
         .map_err(|e| format!("find_best_stream failed: {e:?}"))?
@@ -726,9 +724,8 @@ pub fn mux_media_streams(inputs: &[(PathBuf, String)], output_path: &Path) -> Re
 
     let mut opened = Vec::with_capacity(inputs.len());
     for (path, _mime) in inputs {
-        let input_c = to_cs(path)?;
         let ifmt =
-            AVFormatContextInput::open(&input_c).map_err(|e| format!("open mux input: {e:?}"))?;
+            crate::media::open::open_input(path).map_err(|e| format!("open mux input: {e}"))?;
         // Select the first video (else audio) stream by codec_type directly, WITHOUT
         // requiring a decoder. `find_best_stream` skips streams whose decoder isn't
         // compiled in (this build has no AV1 decoder), which would drop bilibili's AV1
@@ -833,7 +830,8 @@ fn transcode_compatible_image_sync(
     output_id: &str,
 ) -> Result<PathBuf, String> {
     let decoded = (|| {
-        let mut reader = image::ImageReader::open(input_path)?;
+        let file = crate::media::open::open_file(input_path)?;
+        let mut reader = image::ImageReader::new(std::io::BufReader::new(file));
         reader.no_limits();
         reader.with_guessed_format()?.decode()
     })();
@@ -878,7 +876,7 @@ fn transcode_compatible_image_bytes_sync(
 fn transcode_compatible_video_sync(input_path: &Path, output_path: &Path) -> Result<(), String> {
     use rsmpeg::avcodec::{AVCodec, AVCodecContext};
     use rsmpeg::avfilter::{AVFilter, AVFilterGraph, AVFilterInOut};
-    use rsmpeg::avformat::{AVFormatContextInput, AVFormatContextOutput};
+    use rsmpeg::avformat::AVFormatContextOutput;
     use rsmpeg::avutil::{av_inv_q, ra, AVDictionary};
     use rsmpeg::error::RsmpegError;
     use rsmpeg::ffi;
@@ -893,12 +891,11 @@ fn transcode_compatible_video_sync(input_path: &Path, output_path: &Path) -> Res
     let to_cs = |p: &Path| -> Result<CString, String> {
         CString::new(p.to_string_lossy().as_ref()).map_err(|e| format!("path NUL: {e}"))
     };
-    let input_c = to_cs(input_path)?;
     let output_c = to_cs(output_path)?;
 
     // ── Input ──
     let mut ifmt =
-        AVFormatContextInput::open(&input_c).map_err(|e| format!("open input: {e:?}"))?;
+        crate::media::open::open_input(input_path).map_err(|e| format!("open input: {e}"))?;
 
     // ── Video stream ──
     let (v_idx, v_dec) = ifmt
