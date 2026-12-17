@@ -10,6 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { CdpError, hostParams, isMain, isSceneHost, isWallpaper, wrapExpression } from "./cdp.ts";
+import { devCmd } from "./devCmd.ts";
 import { DevError, badRequest } from "./errors.ts";
 import { invoke, mainState, openPreview, closePreview, sleep } from "./app.ts";
 import { evalValue, pageError } from "./page.ts";
@@ -38,8 +39,6 @@ export const MAX_RESULT_BYTES = 32 * 1024 * 1024;
 export const MAX_TRACE_BYTES = 64 * 1024 * 1024;
 /** JSON 结果按这么多字符一块经 `Runtime.evaluate` 取回（单次 CDP 消息不宜过大，同探针 `chunk` 的 4 MB）。 */
 const RESULT_CHUNK_CHARS = 4 * 1024 * 1024;
-
-const SANDBOX = "allow-scripts allow-same-origin allow-pointer-lock allow-forms";
 
 /** 磁盘产物的入口脚本名（带内容哈希），例如 `index-kUygKaGd.js`。 */
 export function diskEntry(sceneIndex: string): string {
@@ -118,57 +117,9 @@ export async function openHost(s: DevSession, options: { hidden?: boolean; scene
   let elementId: string | null = null;
 
   if (hidden) {
-    const base = await invoke<string>(s, "get_wpe_scene_host_url");
     instance = randomUUID();
     elementId = `kb-dev-host-${handle}`;
-    await evalValue(
-      s,
-      main.targetId,
-      `(() => {
-        const url = new URL(${JSON.stringify(base)});
-        url.searchParams.set("kbScene", ${JSON.stringify(scene)});
-        url.searchParams.set("kbInstance", ${JSON.stringify(instance)});
-        const frame = document.createElement("iframe");
-        frame.id = ${JSON.stringify(elementId)};
-        frame.dataset.kbDevHost = ${JSON.stringify(handle)};
-        frame.sandbox = ${JSON.stringify(SANDBOX)};
-        frame.style.cssText = "position:fixed;left:-20000px;top:0;width:1920px;height:1080px;border:0;pointer-events:none";
-        frame.src = url.href;
-        document.body.append(frame);
-        // 宿主首次加载等父页面下发场景设置（kabegame:wpe-scene-settings）：这个屏外宿主没有 WpeSceneView 替它回，
-        // 照桌面的全局「壁纸设置」回（follow 原样交给宿主解析，同以前宿主自己读设置）
-        let statePushed = false;
-        const onRequest = async (event) => {
-          if (!frame.isConnected) return window.removeEventListener("message", onRequest);
-          if (event.source !== frame.contentWindow || event.data?.type !== "kabegame:wpe-scene-style-request") return;
-          // 属性也由父页面推（phase-9-parent-delivery，宿主等到第一包属性才加载）：宿主启动时发的这条请求说明文档已就绪，
-          // 第一次收到时照 WpeSceneView 取状态、推整份（kabegame:wpe-state，形状见 wpeWebState.ts）。之后不跟库里的变化，要新值就重开宿主
-          if (!statePushed) {
-            statePushed = true;
-            window.__TAURI_INTERNALS__
-              .invoke("wpe_web_get_state", { imageId: ${JSON.stringify(scene)} })
-              .then((state) => {
-                if (state && frame.isConnected)
-                  frame.contentWindow?.postMessage({ type: "kabegame:wpe-state", full: true, state }, "*");
-              })
-              .catch(() => {});
-          }
-          const read = (command) => window.__TAURI_INTERNALS__.invoke(command, {}).catch(() => "follow");
-          const [postprocess, reflection, shadows, volumetrics] = await Promise.all([
-            read("get_wpe_scene_postprocess"),
-            read("get_wpe_scene_reflection"),
-            read("get_wpe_scene_shadows"),
-            read("get_wpe_scene_volumetrics"),
-          ]);
-          frame.contentWindow?.postMessage(
-            { type: "kabegame:wpe-scene-settings", postprocess, reflection, shadows, volumetrics },
-            "*",
-          );
-        };
-        window.addEventListener("message", onRequest);
-        return true;
-      })()`,
-    );
+    await devCmd(s, "sceneHost.mount", { elementId, scene, instance });
   } else {
     if (before.preview) throw new DevError(409, "host", "主窗口已开着预览，不接管（用 hidden 宿主）", { before });
     const opened = await openPreview(s, scene);
@@ -177,11 +128,7 @@ export async function openHost(s: DevSession, options: { hidden?: boolean; scene
 
   const removeFrame = async () => {
     if (elementId) {
-      await evalValue(
-        s,
-        main.targetId,
-        `document.getElementById(${JSON.stringify(elementId)})?.remove() ?? true`,
-      ).catch(() => {});
+      await devCmd(s, "sceneHost.unmount", { elementId }).catch(() => {});
     } else {
       await closePreview(s).catch(() => {});
     }
@@ -246,8 +193,7 @@ export async function closeHost(s: DevSession, handle: string): Promise<HostClos
   await s.detach(host.targetId);
   let after;
   if (host.hidden) {
-    const main = await s.resolveTarget("main");
-    await evalValue(s, main.targetId, `document.getElementById(${JSON.stringify(host.elementId)})?.remove() ?? true`);
+    await devCmd(s, "sceneHost.unmount", { elementId: host.elementId! });
     for (const t0 = Date.now(); Date.now() - t0 < 3000; await sleep(200)) {
       if (!(await s.targets()).some((t) => t.targetId === host.targetId)) break;
     }

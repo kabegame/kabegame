@@ -45,4 +45,4 @@ OSS 上的文件**只增不删**：已打开旧页面的用户切换路由时还
 - **CORS**：模块脚本、样式和字体都以 `crossorigin` 方式跨域加载，bucket 的 CORS 规则需放行 `https://demo.kabegame.com`（GET / HEAD，当前已配置）。更换 demo 域名时要同步改 bucket 规则。
 - **MIME**：JS 以 `application/x-javascript` 返回，属于浏览器认可的 JavaScript MIME；CSS 为 `text/css`，WebP 为 `image/webp`。
 - **缓存**：OSS 对象目前没有 `Cache-Control`，浏览器按 `Last-Modified` 启发式缓存。带哈希的文件可以用 `aliyun oss` 设成长期 `immutable`（服务器 CLI 尚未配置凭据，可用 RAM 角色 `KabegameOSS`）。
-- **插画**：大图不要放在 `public/` 里用绝对路径引用，那样会绕过 `base` 打到源站。插画统一放在 `apps/kabegame/src/assets/`，经 `src/assets/illustrations.ts` 按 `IS_WEB` 二选一：web 用按显示尺寸 3 倍压缩的 WebP，本地模式用原图 PNG。Vite 加载 import 时就会发射资源文件，`vite.config.ts` 的 `dropUnreferencedSrcAssets` 插件在产物中删掉没有被引用的那一份。
+- **插画**：大图不要放在 `public/` 里用绝对路径引用，那样会绕过 `base` 打到源站。插画统一放在 `apps/kabegame/src/assets/`，经 `src/assets/illustrations.ts` 引用，全平台共用一份按显示尺寸 3 倍压缩的 WebP，不要放未压缩的 PNG 原图：它们同时进桌面与 Android 的安装包。

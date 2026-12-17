@@ -1,14 +1,15 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Kabegame",
-  "version": "4.7.1",
+  "version": "4.7.2",
   {{#unless isAndroid}}
   {{!-- fork 顶层 bins(patch 09):桌面 tauri build 只编译这里列出的 bin
        (逐个 --bin 传给 cargo,不再 --bins 全量编译,examples 不进 release);
        Windows 下辅助 bin 还会由 NSIS 原生装到安装根(主 exe 旁)并随卸载删除,
        无需 resources/bin + installer hook 搬运。macOS/Linux 的 helper 仍走下方
-       macOS.files / deb files 显式映射。 --}}
-  "bins": ["kabegame", "kabegame-cef-helper"],
+       macOS.files / deb files 显式映射。
+       kabegame-cli 是命令行的薄封装(等同于 kabegame --cli),同样装在主程序旁边。 --}}
+  "bins": ["kabegame", "kabegame-cef-helper", "kabegame-cli"],
   {{/unless}}
   "identifier": {{#if isAndroid}}{{#if isDev}}"app.kabegame.dev"{{else}}"app.kabegame"{{/if}}{{else}}"Kabegame"{{/if}},
   "build": {
@@ -21,21 +22,8 @@
     {{#if isMacOS}}
     "macOSPrivateApi": false,
     {{/if}}
-    {{#if isAndroid}}
-    {{!-- 注意：安卓必须有 windows 配置，否则白屏 --}}
-    "windows": [
-      {
-        "label": "main",
-        "visible": true,
-        "fullscreen": false,
-        "resizable": true,
-        "title": "Kabegame",
-        "devtools": {{isDev}}
-      }
-    ],
-    {{else}}
+    {{!-- 各平台都不配窗口：桌面由 startup::create_main_window 建 main，安卓由主界面请求、android_window_host 建 --}}
     "windows": [],
-    {{/if}}
     "security": {
       "capabilities": ["main-capability"{{#if isAndroid}}, "android-capability", "crawler-capability", "surf-capability"{{else}}, "crawler-capability", "surf-capability", "surf-navbar-capability", "wpe-web-capability"{{/if}}],
       "csp": "default-src 'self' ipc: cef-ipc:{{#if isAndroid}} http://ipc.localhost http://{{devServerHost}}:1420 http://10.0.2.2:1420 http://localhost:1420{{/if}}; img-src * data: blob: file:; media-src * data: blob: file:; connect-src 'self' ipc: cef-ipc: ws: wss:{{#if isAndroid}} http://ipc.localhost http://{{devServerHost}}:1420 http://10.0.2.2:1420 http://localhost:1420{{/if}} file:; script-src 'self' 'unsafe-eval' 'unsafe-inline' 'nonce-kabegame-ejs-bridge'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' blob: data: about: file:;",
@@ -84,7 +72,8 @@
       "infoPlist": "packaging/macos/Info.plist",
       "frameworks": [{{#each macosFrameworks}}"{{this}}"{{#unless @last}},{{/unless}}{{/each}}],
       "files": {
-        "MacOS/kabegame-cef-helper": "{{targetDir}}/release/kabegame-cef-helper"
+        "MacOS/kabegame-cef-helper": "{{targetDir}}/release/kabegame-cef-helper",
+        "MacOS/kabegame-cli": "{{targetDir}}/release/kabegame-cli"
       },
       "dmg": {
         "background": "packaging/macos/dmg/background.jpg"
@@ -109,6 +98,7 @@
           "/usr/lib/kabegame/{{this}}": "../../bin/linux/{{this}}",
           {{/each}}
           "/usr/lib/kabegame/kabegame-cef-helper": "{{targetDir}}/release/kabegame-cef-helper",
+          "/usr/bin/kabegame-cli": "{{targetDir}}/release/kabegame-cli",
           "/usr/share/mime/packages/kabegame-kgpg.xml": "./packaging/linux/common/kabegame-kgpg.xml",
           "/usr/share/icons/hicolor/256x256/mimetypes/application-x-kabegame-kgpg.png": "./icons/icon.png"
         },
@@ -146,6 +136,7 @@
           "/usr/lib/kabegame/{{this}}": "../../bin/linux/{{this}}",
           {{/each}}
           "/usr/lib/kabegame/kabegame-cef-helper": "{{targetDir}}/release/kabegame-cef-helper",
+          "/usr/bin/kabegame-cli": "{{targetDir}}/release/kabegame-cli",
           "/usr/share/mime/packages/kabegame-kgpg.xml": "./packaging/linux/common/kabegame-kgpg.xml",
           "/usr/share/icons/hicolor/256x256/mimetypes/application-x-kabegame-kgpg.png": "./icons/icon.png"
         },

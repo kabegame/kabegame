@@ -342,7 +342,7 @@ import AlbumsPageHeader from "@/components/header/AlbumsPageHeader.vue";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
 import { useCollectDialogsStore } from "@/stores/collectDialogs";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { IS_ANDROID, IS_WEB } from "@/env";
 import { useI18n } from "@kabegame/i18n";
 import {

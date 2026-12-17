@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@kabegame/dev-mcp-bridge": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^3.25.76"
   }

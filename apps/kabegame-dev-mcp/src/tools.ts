@@ -4,6 +4,10 @@
  * - vite 能力的一对一工具：`targets`、`eval`、`screenshot`……（只经 `client.ts` 调 REST，不另发请求）；
  * - 封装好的工具：`render_scene`、`particle_track`、`particle_corners`、`hash_baseline`、`projects_import`（几次 REST 拼成
  *   一步，长任务等完成并报 MCP 进度），以及不需要 vite 的 `hash_compare`、`app_log`。
+ *
+ * 主窗口里的事（调应用命令、应用状态、预览、读写设置、挂屏外宿主）在 vite 里都经前端用 `listenDevCmd` 挂的命令，不往页面塞临时的 JS；
+ * 工具对外的名字与参数和底层怎么调无关。
+ *
  * - 粒子回放（第 4 批）：WPE 的一次抓帧（日志 + RenderDoc 轨迹）在 MCP 里经 `timeline.ts` 组成探针要的 `dts` / `times` /
  *   逐帧光标，工具只收文件路径与回放到的帧号。
  * - 窗口尺寸 `canvas`（第 5 批，phase-render-size 起改语义）：`render_scene` / `host_render` 的 `canvas` 原样交给探针，正交场景缺省按这个尺寸
@@ -1179,7 +1183,7 @@ export function registerTools(server: McpServer, deps: DevMcpDeps): void {
     {
       title: "调应用命令",
       description:
-        "在主窗口里调 Tauri 命令（__TAURI_INTERNALS__.invoke，不包装它），回命令的返回值；命令 reject 时报 [app]。" +
+        "在主窗口里调 Tauri 命令，回命令的返回值；命令 reject 时报 [app]。改设置优先用 settings_set。" +
         "注意命令会真的改库：测试工程只用 projects_remove（batch_remove_images），绝不调 batch_delete_images（会连源文件一起删）。",
       inputSchema: {
         command: z.string().min(1).describe("命令名，例如 get_wallpaper_mode"),
@@ -1234,6 +1238,46 @@ export function registerTools(server: McpServer, deps: DevMcpDeps): void {
       annotations: READ_ONLY,
     },
     async () => textResult(pretty(await client.appState())),
+  );
+
+  tool(
+    "settings_get",
+    {
+      title: "读设置",
+      description:
+        "读应用设置，回 { 键: 值 }，后端设置与前端本地偏好（主题、网格、应用背景等）都在；这个形状可以直接交给 settings_set。" +
+        "wallpaperTargets 只给能写的四个字段，样式 / 过渡是当前壁纸模式的那一份（完整配置看 app_state）。",
+      inputSchema: {
+        keys: z
+          .array(z.string().min(1))
+          .optional()
+          .describe('按键名子串筛，不分大小写，例如 ["wpe"]、["wallpaperMode", "volume"]；不给就是全部'),
+      },
+      annotations: READ_ONLY,
+    },
+    async ({ keys }) => textResult(pretty(await client.settingsGet(keys))),
+  );
+
+  tool(
+    "settings_set",
+    {
+      title: "改设置",
+      description:
+        "改应用设置，走设置页同一条写入路径（后端设置与前端本地偏好都行），立即生效、会保存；界面上的确认框不弹。" +
+        "按给的顺序逐个写：键名或类型有一个不对就一个都不写；某个键被后端拒绝就停在那里，前面写成的不回滚（错误里列出）。" +
+        "回 { changed: { 键: { from, to } }, restore }；restore 是改回去要传的 values，验收完照它改回来。没变的键不在 changed 里。键名用 settings_get 查。",
+      inputSchema: {
+        values: z
+          .record(z.unknown())
+          .refine((values) => Object.keys(values).length > 0, "values 不能为空")
+          .describe(
+            '键 → 值，例如 { "wpeFps": 60, "wallpaperPaused": false, "colorTheme": "anime-pink" }。' +
+              '壁纸目标写 { "wallpaperTargets": { "<目标 id>": { style?, transition?, rotationPath?, currentImageId? } } }，' +
+              "只能写活跃目标；rotationPath 会立刻换一张壁纸，currentImageId 就是设壁纸（null 清掉记录）",
+          ),
+      },
+    },
+    async ({ values }) => textResult(pretty(await client.settingsSet(values))),
   );
 
   tool(

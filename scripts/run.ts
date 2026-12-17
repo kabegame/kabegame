@@ -2,12 +2,12 @@
 /**
  * Unified entry for Kabegame workspace:
  * - 1 个前端应用（kabegame）跑在 1420
- * - 2 个 Rust crate：kabegame / kabegame-cli，共用 kabegame-core
+ * - Rust 主程序 kabegame（命令行是它的 `--cli` 模式），共用 kabegame-core
  *
  * 用法：
  * - deno task dev -c kabegame
- * - deno task b                       （默认构建全部：kabegame + kabegame-cli）
- * - deno task b -c kabegame|kabegame-cli
+ * - deno task b
+ * - deno task cli <子命令…>            （编出 debug 主程序，以命令行模式运行）
  *
  * 说明：
  * - deno task dev -c kabegame 时由构建链打包爬虫插件到 .kabegame/debug/data/plugins-directory，不写入 app resources
@@ -97,7 +97,7 @@ program
   .description("启动")
   .option(
     "-c, --component <component>",
-    "要启动的组件：kabegame | kabegame-cli",
+    "要启动的组件：kabegame",
     Component.MAIN,
   )
   .option(
@@ -119,8 +119,8 @@ program
   .description("构建生产版本")
   .option(
     "-c, --component <component>",
-    "要构建的组件：kabegame | kabegame-cli",
-    "",
+    "要构建的组件：kabegame",
+    Component.MAIN,
   )
   .option(
     "--skip <skip>",
@@ -149,7 +149,7 @@ program
   .description("检查类型与 Rust Cargo")
   .requiredOption(
     "-c, --component <component>",
-    "要检查的组件：kabegame | kabegame-cli",
+    "要检查的组件：kabegame",
     Component.MAIN,
   )
   .option("--skip <skip>", "跳过检查项：vue/cargo（只能一个值）", "")
@@ -171,7 +171,7 @@ program
   )
   .requiredOption(
     "-c, --component <component>",
-    "要测试的组件：kabegame | kabegame-cli | kabegame-core" +
+    "要测试的组件：kabegame | kabegame-core" +
       "（kabegame 同时覆盖 Rust crate 与前端 vitest；kabegame-core 为纯 Rust crate）",
     Component.CORE,
   )
@@ -197,5 +197,16 @@ program
     await test(options);
   });
 
-// 解析命令行参数
-program.parse();
+// cli 命令：只为了在 --help 里列出来，实际在下面分流，不经 commander
+program
+  .command("cli")
+  .description("编出 debug 主程序并以命令行模式运行，参数原样交给它")
+  .argument("[args...]", "命令行的子命令与参数，如 plugin run x.kgpg");
+
+if (process.argv[2] === "cli") {
+  // 在 commander 解析之前分流：经过它的话 `--help`、`--via`、`--` 都会被截走。
+  await buildSystem.cli(process.argv.slice(3));
+} else {
+  // 解析命令行参数
+  program.parse();
+}

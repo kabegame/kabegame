@@ -43,11 +43,11 @@ deno task dev -c kabegame
 # 启动并在本地打包全部爬虫插件
 deno task dev -c kabegame --mode local
 
-# 构建全部组件（kabegame + kabegame-cli）
+# 构建主应用与安装包（kabegame-cli 随之编进安装包）
 deno task b
 
-# 只构建主应用
-deno task b -c kabegame
+# 在仓库内运行命令行（编出 debug 主程序，用 dev 数据；不用写 --cli）
+deno task cli --help
 
 # 检查前端类型与 Rust（check 必须用 -c 指定组件）
 deno task check -c kabegame

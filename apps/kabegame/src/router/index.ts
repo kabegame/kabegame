@@ -33,12 +33,6 @@ const routes: RouteRecordRaw[] = [
     meta: { title: "route.taskDetail" },
   },
   {
-    path: "/settings",
-    name: "Settings",
-    component: () => import("@/views/Settings.vue"),
-    meta: { title: "route.settings" },
-  },
-  {
     path: "/surf",
     name: "Surf",
     component: () => import("@/views/Surf.vue"),
@@ -61,6 +55,11 @@ const routes: RouteRecordRaw[] = [
     name: "PluginDetail",
     component: () => import("@/views/PluginDetail.vue"),
     meta: { title: "route.pluginDetail" },
+  },
+  {
+    // 旧的设置页地址：设置现在是弹窗
+    path: "/settings",
+    redirect: "/gallery",
   },
   {
     // 旧路径兼容：外部链接 / 历史记录仍可能指向 /plugin-browser

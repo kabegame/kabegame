@@ -370,7 +370,6 @@ pub enum IpcRequest {
     SettingsGetWallpaperMode,
     SettingsGetWallpaperVolume,
     SettingsGetWallpaperVideoPlaybackRate,
-    SettingsGetWindowState,
     SettingsGetCurrentWallpaperImageId {
         #[serde(default)]
         target: Option<String>,

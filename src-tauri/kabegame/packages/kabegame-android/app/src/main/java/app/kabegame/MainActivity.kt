@@ -33,8 +33,11 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.URLDecoder
 
-/** wry 生成的 `WryActivity.kt` 中 `ACTIVITY_ID_KEY` 的值（那里是 private，只能照抄）。 */
-private const val WRY_ACTIVITY_ID_KEY = "__wryActivityId"
+/** 主界面跨实例的进程级状态（只在主线程读写）。 */
+private object MainActivityState {
+  /** 上一个实例是配置变化 / recreate() 走的：tao 与 wry 保留了 main 窗口，新实例不再请求建窗口。 */
+  var recreating = false
+}
 
 class MainActivity : TauriActivity(), PickerLauncherHost, TaskNotificationPermissionHost {
   private var folderPickerCallback: ActivityResultCallback<ActivityResult>? = null
@@ -121,34 +124,28 @@ class MainActivity : TauriActivity(), PickerLauncherHost, TaskNotificationPermis
 
   override fun onCreate(savedInstanceState: Bundle?) {
     android.util.Log.i("Kabegame", "MainActivity.onCreate start")
+    val recreating = MainActivityState.recreating
+    MainActivityState.recreating = false
     try {
       enableEdgeToEdge()
-      pinMainActivityId()
+      // Rust 按 wry id 把 main 绑过来。不写的话 wry 会取到 0 或 hashCode()；被系统回收后恢复的换一个新 id，
+      // 不和旧实例的窗口混在一起（见 WryIds）。
+      WryIds.assign(intent)
+      if (savedInstanceState != null && !recreating) WryIds.renew(savedInstanceState)
       super.onCreate(savedInstanceState)
+      // 插件的当前 Activity 一律是最新的主界面：主界面结束、畅游还开着时 Tauri 会把它交给某个畅游页，
+      // 新主界面起来时不会自己抢回来（PluginManager 只在字段为空时接手）。
+      getPluginManager().activity = this
+      // 冷启动，或主界面结束后再起来：请求 Rust 建 main 窗口（安卓的 tauri.conf 不配窗口，见 WindowHost）。
+      if (!recreating) WindowHost.requestMain(this)
       // 重建（配置变化 / 进程回收后恢复）会带回同一个 intent，不能再次打开畅游或导入。
       if (savedInstanceState == null) handleIntent(intent)
+      SurfShortcuts.migrate(this)
       android.util.Log.i("Kabegame", "MainActivity.onCreate done")
     } catch (e: Throwable) {
       android.util.Log.e("Kabegame", "MainActivity.onCreate crash", e)
       throw e
     }
-  }
-
-  /**
-   * 让主界面的 wry ActivityId 恒为最小值，绕开 tao 的 JNI 引用泄漏。
-   *
-   * tao 的 `MonitorHandle::size()`（Tauri 每建一个 webview 都会经 `inner_size()` 调一次）用的是
-   * `WINDOW_MANAGER` 里 **id 最小**的 Activity 的 window manager，并在永不返回 Java 的事件循环线程上
-   * 取 `WindowMetrics`，局部引用不释放。子 Activity（畅游 / 爬虫宿主）的 id 是 `Random.nextInt()`，
-   * 约一半概率比主界面的 `hashCode()` 小，于是被选中并在关闭后被钉在堆里。主界面 id 取
-   * `Int.MIN_VALUE` 后恒被选中，而它本来就常驻。
-   *
-   * 必须在 `super.onCreate` 之前写：`WryActivity.onCreate` 按 savedInstanceState → intent extra →
-   * `hashCode()` 的顺序取 id，重建时由它自己的 `onSaveInstanceState` 带回同一个值。
-   * key 是 wry 生成的 `WryActivity.kt` 里的私有常量 `ACTIVITY_ID_KEY`，升级 wry 时要核对。
-   */
-  private fun pinMainActivityId() {
-    intent.putExtra(WRY_ACTIVITY_ID_KEY, Int.MIN_VALUE)
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -173,6 +170,9 @@ class MainActivity : TauriActivity(), PickerLauncherHost, TaskNotificationPermis
    * 放在 super 之后，保证 wry 先拿到 webview id。
    */
   override fun onDestroy() {
+    // 真正结束时只有 main 窗口随之销毁，畅游等别的窗口留着、进程不退出；下一个主界面起来时重建 main。
+    // 配置变化 / recreate()：tao 与 wry 保留 main 窗口，下一个实例不再请求建窗口。
+    if (isChangingConfigurations) MainActivityState.recreating = true
     // 先摘掉爬虫容器的引用：重建后的 MainActivity 会把它们重新挂到新的内容根节点。
     CrawlerHost.detachMain(this)
     val old = webView
@@ -333,11 +333,16 @@ class MainActivity : TauriActivity(), PickerLauncherHost, TaskNotificationPermis
       val action = intent.action
       val data = intent.data
 
-      // 桌面快捷方式打开畅游站点。从最近任务恢复时系统重放最初的 intent，要忽略。
+      // 旧版本钉在桌面上的快捷方式指向主界面（新的直接指向跳板，见 SurfShortcuts.migrate）：转给跳板。
+      // 从最近任务恢复时系统重放最初的 intent，要忽略。
       if (SurfShortcuts.ACTION_OPEN_SURF == action) {
           val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
           val host = intent.getStringExtra(SurfShortcuts.EXTRA_HOST)
-          if (!fromHistory && !host.isNullOrBlank()) SurfShortcuts.deliver(host)
+          if (!fromHistory && !host.isNullOrBlank()) {
+              startActivity(
+                  SurfShortcuts.entryIntent(this, host).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+              )
+          }
           return
       }
       

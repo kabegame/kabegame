@@ -1,0 +1,69 @@
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 7816a1f60d0b6f51fc0410543c48b3d36634848c..7b0aeb55daef8812132a931fe4c1432a3df286ed 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -966,5 +966,15 @@ patches = [
+     # icon from PlatformWindowInitProperties instead. Remember the icon and
+     # apply it every time the xdg_toplevel is created.
+     'name': 'kabegame_wayland_toplevel_icon',
++  },
++  {
++    # kabegame: CollectGraphicsInfoGL() stored the GL driver vendor / version
++    # on the active GPU before IdentifyActiveGPU() had picked it. With an AMD
++    # iGPU and an NVIDIA dGPU on Linux the NVIDIA driver version landed on the
++    # AMD entry, so the NVIDIA exception of software rendering list entry 186
++    # (webgpu_on_vk_via_gl_interop) never applied. Identify the active GPU
++    # first. Backport of https://crrev.com/c/8605410 (Chromium 159); drop it
++    # once CEF is based on 159 or later.
++    'name': 'kabegame_identify_active_gpu_first',
+   }
+ ]
+diff --git a/patch/patches/kabegame_identify_active_gpu_first.patch b/patch/patches/kabegame_identify_active_gpu_first.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..25add44131346f2bb57ed059947e7c09c2b43cfe
+--- /dev/null
++++ b/patch/patches/kabegame_identify_active_gpu_first.patch
+@@ -0,0 +1,43 @@
++diff --git gpu/config/gpu_info_collector.cc gpu/config/gpu_info_collector.cc
++index b9d879fd6a..fbc0dcf3f3 100644
++--- gpu/config/gpu_info_collector.cc
+++++ gpu/config/gpu_info_collector.cc
++@@ -613,6 +613,23 @@ bool CollectGraphicsInfoGL(GPUInfo* gpu_info, gl::GLDisplay* display) {
++ 
++   gl::GLVersionInfo gl_info(gpu_info->gl_version.c_str(),
++                             gpu_info->gl_renderer.c_str(), extension_set);
+++  // Kabegame: backport of https://crrev.com/c/8605410 (Chromium 159). The
+++  // active GPU used to be identified at the end of this function, after the GL
+++  // driver vendor / version below had been stored on whatever device ANGLE
+++  // guessed. With an AMD iGPU and an NVIDIA dGPU on Linux that guess is the
+++  // AMD device, so the NVIDIA driver version landed on it, the NVIDIA entry was
+++  // left without one and the NVIDIA exception of blocklist entry 186
+++  // (webgpu_on_vk_via_gl_interop) did not apply. Identify the GPU that renders
+++  // first. Drop this patch once CEF is based on Chromium 159 or later.
+++  bool active_gpu_identified = false;
+++#if BUILDFLAG(IS_WIN)
+++  active_gpu_identified = IdentifyActiveGPUWithLuid(gpu_info);
+++#endif  // BUILDFLAG(IS_WIN)
+++
+++  if (!active_gpu_identified) {
+++    IdentifyActiveGPU(gpu_info);
+++  }
+++
++   GPUInfo::GPUDevice& active_gpu = gpu_info->active_gpu();
++   if (!gl_info.driver_vendor.empty() && active_gpu.driver_vendor.empty()) {
++     active_gpu.driver_vendor = gl_info.driver_vendor;
++@@ -669,14 +686,6 @@ bool CollectGraphicsInfoGL(GPUInfo* gpu_info, gl::GLDisplay* display) {
++   gpu_info->pixel_shader_version = glsl_version;
++   gpu_info->vertex_shader_version = glsl_version;
++ 
++-  bool active_gpu_identified = false;
++-#if BUILDFLAG(IS_WIN)
++-  active_gpu_identified = IdentifyActiveGPUWithLuid(gpu_info);
++-#endif  // BUILDFLAG(IS_WIN)
++-
++-  if (!active_gpu_identified)
++-    IdentifyActiveGPU(gpu_info);
++-
++   return true;
++ }
++ 

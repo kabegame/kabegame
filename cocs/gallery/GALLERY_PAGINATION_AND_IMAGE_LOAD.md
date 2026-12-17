@@ -419,7 +419,7 @@ ImageGrid 的行与总数不依赖后端 `seq`，只靠前端请求序列：
 |------|------|
 | Rust 浏览 | `src-tauri/kabegame-core/src/gallery/browse.rs` |
 | Tauri 命令 | `src-tauri/kabegame/src/commands/image.rs` |
-| CLI PathQL 查询 | `src-tauri/kabegame-cli/src/main.rs` |
+| CLI PathQL 查询 | `src-tauri/kabegame/src/cli/pathql.rs` |
 | 设置 | `src-tauri/kabegame-core/src/settings.rs` |
 | 前端设置 | `apps/kabegame/src/stores/settings.ts` |
 | 路由视图本体 | `apps/kabegame/src/stores/{gallery,albumDetail,taskDetail,surfImages}Route.ts` |

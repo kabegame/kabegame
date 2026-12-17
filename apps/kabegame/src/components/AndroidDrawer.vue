@@ -29,7 +29,7 @@
                   <X class="size-5" />
                 </button>
               </header>
-              <div class="android-drawer-body">
+              <div class="android-drawer-body" :class="{ 'android-drawer-body--flush': flush }">
                 <slot />
               </div>
             </div>
@@ -49,6 +49,8 @@ defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(
   defineProps<{
+    /** 正文不留左右边距，由内容自己留。 */
+    flush?: boolean;
     modelValue: boolean;
     /** 拖拽超过该比例（0~1）即关闭 */
     closeThreshold?: number;
@@ -331,6 +333,10 @@ onUnmounted(() => {
   -webkit-overflow-scrolling: touch;
   padding-left: 2em;
   padding-right: 2em;
+}
+.android-drawer-body--flush {
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .android-drawer-fade-enter-active,

@@ -25,7 +25,7 @@ import { computed } from "vue";
 import { SUPPORTED_LANGUAGES, resolveLanguage } from "@kabegame/i18n";
 import AndroidPickerSelect from "@/components/AndroidPickerSelect.vue";
 import Select from "@/components/ui/Select.vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useUiStore } from "@/stores/ui";
 
 const props = defineProps<{

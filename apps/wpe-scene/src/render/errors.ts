@@ -21,3 +21,16 @@ export function reasonsOf(error: unknown, fallback: string): string[] {
 export function oneLine(message: string, limit = 160): string {
   return message.replace(/\s+/g, " ").trim().slice(0, limit);
 }
+
+/** 取适配器 / 建设备阶段的失败（`acquireGpu` 抛出的原因）。 */
+const ACQUIRE_FAILURE = /^webgpu:(unavailable|no-adapter|device-failed)(:|$)/;
+
+/**
+ * 设备丢失之后重建渲染器、在取适配器 / 建设备这一步就失败时，失败多半是丢失的后果（例如 Linux 上 Vulkan 与 GL 不在同一块卡，
+ * 共享图像跨卡导入失败后整个适配器不可用）：把丢失的原因放在前面，不让它被 `webgpu:no-adapter` 盖掉。
+ * 没有丢失原因、或重建是在别处失败的（编译、着色器等），原样返回。
+ */
+export function mergeLostReasons(lost: readonly string[] | null, reasons: string[]): string[] {
+  if (!lost?.length || !reasons.length || !reasons.every((reason) => ACQUIRE_FAILURE.test(reason))) return reasons;
+  return [...lost, ...reasons];
+}

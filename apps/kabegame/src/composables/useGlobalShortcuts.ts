@@ -50,7 +50,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 /**
  * 注册全局快捷键。挂在 App.vue 上，全应用只应有一份。
- * `openSettings` 的桌面弹窗 / 紧凑路由分流由调用方决定。
  */
 export function useGlobalShortcuts(handlers: { openSettings: () => void }) {
   const pageBridge = usePageBridgeStore();

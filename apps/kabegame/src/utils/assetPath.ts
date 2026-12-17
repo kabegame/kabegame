@@ -1,11 +1,10 @@
-import type { Plugin } from "@/stores/plugins";
-import { shallowRef, watch, type Ref } from "vue";
-import { pluginAssetUrl, pluginFileKey, pluginFilesGeneration } from "@/services/pluginFiles";
 /**
  * 插件资源路径归一化。
  *
  * 这是 `kbAssets` 项、文档 md 里的引用串、后端 `Plugin.assetKeys`
  * 三者的**唯一裁决者**：三者都使用归一化后的插件根相对路径。
+ *
+ * 插件仓库的打包脚本（`src-crawler-plugins/package-plugin.ts`）也引用本文件，所以这里不能引入别的模块。
  *
  * 同构 Rust 实现：`src-tauri/kabegame-core/src/plugin/assets.rs::normalize_asset_path`
  * —— 改规则必须同时改两处，顺序也要一致。
@@ -84,75 +83,4 @@ export function normalizeAssetPath(raw: string): string | null {
  */
 export function isBannerAsset(key: string): boolean {
   return key.toLowerCase().startsWith("banner");
-}
-
-/** 按清单顺序异步解析 banner 图；插件或文件缓存失效时重取。 */
-export function useBannerPreviewImages(pluginRef: Readonly<Ref<Plugin | null | undefined>>) {
-  const images = shallowRef<{ key: string; src: string }[]>([]);
-  watch(
-    [pluginRef, pluginFilesGeneration],
-    async ([plugin], _, onCleanup) => {
-      let current = true;
-      onCleanup(() => {
-        current = false;
-      });
-      images.value = [];
-      if (!plugin) return;
-      const keys = (plugin.assetKeys ?? []).filter(isBannerAsset);
-      const resolved = await Promise.all(
-        keys.map(async (key) => {
-          try {
-            return { key, src: await pluginAssetUrl(plugin, key) };
-          } catch {
-            return null;
-          }
-        }),
-      );
-      if (current) images.value = resolved.filter((item): item is { key: string; src: string } => item !== null);
-    },
-    { immediate: true },
-  );
-  return images;
-}
-
-const bannerCache = new Map<string, { key: string; src: string }[]>();
-const loadingBanners = new Set<string>();
-const bannerRevision = shallowRef(0);
-let seenGeneration = -1;
-
-/** 快捷预览按需加载；异步结果到达后触发当前渲染。 */
-export function bannerPreviewImages(plugin?: Plugin | null): { key: string; src: string }[] {
-  if (seenGeneration !== pluginFilesGeneration.value) {
-    bannerCache.clear();
-    loadingBanners.clear();
-    seenGeneration = pluginFilesGeneration.value;
-  }
-  void bannerRevision.value;
-  if (!plugin) return [];
-  const keys = (plugin.assetKeys ?? []).filter(isBannerAsset);
-  const cacheKey = keys.map((key) => pluginFileKey(plugin, key)).join("|");
-  const cached = bannerCache.get(cacheKey);
-  if (cached) return cached;
-  if (!loadingBanners.has(cacheKey)) {
-    loadingBanners.add(cacheKey);
-    const generation = seenGeneration;
-    void Promise.all(
-      keys.map(async (key) => {
-        try {
-          return { key, src: await pluginAssetUrl(plugin, key) };
-        } catch {
-          return null;
-        }
-      }),
-    ).then((resolved) => {
-      if (generation !== seenGeneration) return;
-      bannerCache.set(
-        cacheKey,
-        resolved.filter((item): item is { key: string; src: string } => item !== null),
-      );
-      loadingBanners.delete(cacheKey);
-      bannerRevision.value++;
-    });
-  }
-  return [];
 }

@@ -25,7 +25,7 @@ import { computed, ref } from "vue";
 import PluginDocRenderer, { type DocHeading } from "./PluginDocRenderer.vue";
 import PluginQuickPreviewCarousel from "./PluginQuickPreviewCarousel.vue";
 import type { Plugin } from "@/stores/plugins";
-import { useBannerPreviewImages } from "../../utils/assetPath";
+import { useBannerPreviewImages } from "@/services/pluginFiles";
 
 /** 滚动容器：供外层目录点击跳转 / scrollspy 使用 */
 const scrollEl = ref<HTMLElement | null>(null);

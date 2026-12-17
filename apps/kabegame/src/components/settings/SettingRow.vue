@@ -1,5 +1,8 @@
 <template>
-  <div class="setting-row grid min-w-0 items-center gap-4 border-0 border-t border-solid border-kb-line py-[15px]">
+  <div
+    class="setting-row grid min-w-0 items-center gap-4 border-0 border-t border-solid border-kb-line py-[15px]"
+    :data-setting-anchor="anchor"
+  >
     <div class="setting-meta min-w-0">
       <div class="text-[14px] font-600 leading-5 text-kb-fg">
         {{ label }}
@@ -15,9 +18,13 @@
 </template>
 
 <script setup lang="ts">
+import type { SettingAnchor } from "@/composables/settings/settingAnchors";
+
 defineProps<{
   label: string;
   description?: string;
+  /** 能从别处直接定位到这一行（`useSettingFocus`） */
+  anchor?: SettingAnchor;
 }>();
 </script>
 

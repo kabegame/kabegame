@@ -245,7 +245,7 @@ WPE 入库（`crawler/wpe_import.rs`）、文件夹同步（`local_folder/import
 整理对话框的开关 `recompute_palette`（前端 `recomputePalette`，默认关）。对整理范围（尊重 `offset` / `limit`）内每张
 **不会被本次删除**的图重算色盘，不管它现在有没有色盘：
 
-- 逐行决定在 `organize.rs` 的 `plan_batch`（第 7 步，排在去重 / 清除失效 / 无法识别之后，所以要删的行不算）；执行在
+- 逐行决定在 `organize.rs` 的 `plan_batch`（第 6 步，排在去重 / 清除失效 / 无法识别之后，所以要删的行不算）；执行在
   `recompute_palettes`：按 id 读 `PaletteSourceRow`，在整理的阻塞线程里 `handle.block_on(row.compute())`，再
   `Storage::store_recomputed_palette` 一行一个事务写回。WPE 网页 / 场景照回填从 metadata 取 `schemecolor`。
 - 算不出来（文件不在、解码失败）时**保留原有色盘**与距离，只记 `debug!`。
@@ -658,4 +658,3 @@ R4 + A3 相比，88.2% 的图色盘完全相同；用上鲜艳色名额的图从
 | 前端 | `apps/kabegame/src/services/kbEvents/imageViewRelevance.ts` | 字段依赖表的 `palette` |
 | 前端 | `apps/kabegame/src/components/OrganizeDialog.vue`、`stores/organize.ts`、`services/organize.ts`、`components/busy/BusyOrganizeCard.vue` | 整理开关 `recomputePalette`、计数 `palettesUpdated` 的显示 |
 | 组件库 | `apps/kabegame/src/components/ui/FilterDropdown.vue` | 选项的 `expandable` 与 `option-panel` 插槽 |
-| 生成 | `packages/kabegame-pathql-client/index.ts` | `pql.color_buckets`；生成物、不入库，改 DSL 后跑 `deno task pathql:generate` |

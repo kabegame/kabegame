@@ -2,7 +2,7 @@ import { Compass, Link } from "@lucide/vue";
 import { i18n } from "@kabegame/i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { markRaw } from "vue";
-import { resolveSettingWithPrompt } from "../composables/useSettingChoice";
+import { resolveSettingWithPrompt } from "../composables/settings/useSettingChoice";
 import { IS_WEB } from "../env";
 import { useSurfStore } from "../stores/surf";
 

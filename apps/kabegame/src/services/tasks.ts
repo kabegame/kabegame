@@ -1,5 +1,5 @@
 import type { CrawlTask } from "@/stores/crawler";
-import { encodeSeg } from "@kabegame/pathql-client";
+import { encodeSeg } from "@/utils/pathqlSegment";
 
 export const TASK_PAGE_SIZE = 20;
 

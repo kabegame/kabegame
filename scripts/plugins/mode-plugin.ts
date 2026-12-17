@@ -161,7 +161,9 @@ export class ModePlugin extends BasePlugin {
               `rusty_v8 Android 自建产物缺失: ${
                 path.relative(ROOT, rustyV8Dir)
               }/`,
-              "在 x86_64 Linux 上一次性复现(产物 gitignore、不入库):",
+              "下载与当前源码对应的预编译包(产物 gitignore、不入库):",
+              "  deno task build:v8 --prebuilt",
+              "没有对应的包(升级了 v8 或改了 third-patches/rusty_v8)时在 x86_64 Linux 上自己编:",
               "  deno task build:v8",
               "见 third-patches/rusty_v8/README.md 与 cocs/crawler/V8_RUNTIME.md。",
             ].join("\n"),
@@ -227,17 +229,16 @@ export class ModePlugin extends BasePlugin {
           );
         }
         const ndkHostTag = OSPlugin.isMacOS ? "darwin-x86_64" : "linux-x86_64";
-        const ndkSysroot = path.join(
+        const ndkToolchain = path.join(
           ndkDir,
           "toolchains",
           "llvm",
           "prebuilt",
           ndkHostTag,
-          "sysroot",
         );
         this.setEnv(
           "BINDGEN_EXTRA_CLANG_ARGS",
-          `--sysroot=${ndkSysroot} -target ${androidArch}-linux-android${androidApi}`,
+          `--sysroot=${path.join(ndkToolchain, "sysroot")} -target ${androidArch}-linux-android${androidApi}`,
         );
         // rusty_ffmpeg 用 pkg-config crate 探测,默认拒绝交叉编译。我们自编的 .pc 用的是
         // android install 的绝对路径(无需 sysroot 前缀改写),放行即可直接使用。
@@ -250,6 +251,12 @@ export class ModePlugin extends BasePlugin {
         // 注:target 的 linker 与 TARGET_CC/CXX/AR 不在此手写。dev/build/check 都经 fork 的
         // `cargo tauri android {dev,build,check}`,由 cargo-mobile2 的 NDK Env 从 NDK 推导
         // 并注入(三者同源、随 minSdk/NDK 版本自动正确)。见 cocs/tauri/TAURI_CLI_FORK.md。
+        // 只有 ranlib 例外:cargo-mobile2 不设它,而 vendored 的 OpenSSL 要用。不设的话 cc crate 先找
+        // PATH 上的 llvm-ranlib,宿主没装 LLVM(如 CI)就退到 NDK 早已不带的 aarch64-linux-android-ranlib。
+        this.setEnv(
+          "RANLIB_aarch64_linux_android",
+          path.join(ndkToolchain, "bin", "llvm-ranlib"),
+        );
       } else {
         // 桌面 FFmpeg 安装前缀按平台与宿主架构取：
         // bin/{platform}/{arch}/FFmpeg-build/install。见 utils.FFMPEG_INSTALL_DIR。
@@ -267,8 +274,7 @@ export class ModePlugin extends BasePlugin {
         // (见 .cursor/rules/cef-path-set.mdc)。
         // 默认按 bin/{platform}/{arch}/cef-build 解析，也可由 CEF_PATH 覆盖。
         // 只有主 app 组件链接 CEF(cef-dll-sys 在 tauri-runtime-kbcef 依赖链里);
-        // kabegame-cli 是 headless,不检查也不注入 CEF_PATH(web-release 容器等
-        // 无 CEF runtime 的环境要能单独构建 cli)。
+        // 单跑 kabegame-core 的测试不链接,不检查也不注入 CEF_PATH。
         if (
           (OSPlugin.isLinux || OSPlugin.isWindows || OSPlugin.isMacOS) &&
           !this.mode!.isWeb &&
@@ -396,9 +402,8 @@ export class ModePlugin extends BasePlugin {
           ? nullOrCompOrFeatures.args
           : undefined;
 
-        // Mode → cargo feature 翻译。仅作用于 main 组件；cli 始终以 standard 等价
-        // 编译，不感知 mode（mode-plugin.ts 顶部 parseParams 已强制 android/web
-        // 只允许 main 组件）。
+        // Mode → cargo feature 翻译。仅作用于 main 组件（mode-plugin.ts 顶部 parseParams
+        // 已强制 android/web 只允许 main 组件）。
         //   - standard：--features standard（默认特性也是 standard，显式传递便于 dev/check/build 行为一致）
         //   - android：--no-default-features --features android（不带 VD，含 android-only 插件）
         //   - web：--no-default-features --features web（不带 Tauri 栈）
@@ -434,10 +439,11 @@ export class ModePlugin extends BasePlugin {
   //   PluginManager::seed_bundled_plugins）。
   // - start：不打包插件；正式环境插件从 GitHub Releases 下载
   packagePlugins(bs: BuildSystem): void {
-    // 显式跳过插件打包(rspack + kabegame-cli 均为 JS/宿主工具链步骤)。
+    // 显式跳过插件打包(均为宿主的 JS 工具链步骤)。
     // web-release 容器设置此变量:插件打包已在宿主完成(scripts/build-web.ts),
     // 且 web 二进制不消费 resources/plugins(运行时读 exe 旁目录,部署只传二进制),
     // 容器内重打包纯属浪费——x86_64 模拟层下 V8 浮点损坏,容器里也不该跑任何 JS 构建。
+    // CI 的 Android job 也设:插件包从插件仓库的 Release 下载(见 build-android.yml)。
     if (process.env.KABEGAME_SKIP_PLUGIN_PACKAGE === "1") {
       this.log(
         chalk.yellow("KABEGAME_SKIP_PLUGIN_PACKAGE=1 → 跳过爬虫插件打包"),
@@ -484,12 +490,7 @@ export class ModePlugin extends BasePlugin {
         cwd: CRAWLER_PLUGINS_DIR,
       });
     } else if (comp.isMain && cmd.isBuild) {
-      // 注意：本步骤在 tauri/cargo 编译 kabegame 主程序之前执行（build-system.ts
-      // 的 beforeBuild hook 早于实际编译调用），因此依赖 kabegame-cli release
-      // sidecar（target/release/kabegame-cli[.exe]）已提前构建好（package-plugin.ts
-      // 的 cliPackPlugin 通过它打包 .kgpg）。CI 中 .github/workflows/release.yml
-      // 已保证先 `deno task b -c kabegame-cli` 再 `deno task b -c kabegame --release`；
-      // 本地构建需遵循同样的顺序。
+      // 本步骤在 tauri/cargo 编译 kabegame 主程序之前执行；package-plugin.ts 自己写出 .kgpg，不依赖任何 cargo 产物。
       this.log(
         chalk.blue(
           "打包插件到安装包资源目录: deno task package --out-dir ../src-tauri/kabegame/resources/plugins",

@@ -3,30 +3,30 @@ title: 安装与首次启动
 description: 按平台下载 Kabegame 发行包，并了解首次启动后数据目录的位置。
 ---
 
-Kabegame 面向 Windows、macOS、Linux 桌面与 Android 发布。桌面端是单一的标准（standard）构建；`kabegame-cli` 命令行工具是**独立下载**，不随主程序打包。本页说明在各平台下载哪个包、以及首次启动后数据落在哪里。
+Kabegame 面向 Windows、macOS、Linux 桌面与 Android 发布。桌面端是单一的标准（standard）构建，安装包里带有命令行工具 `kabegame-cli`，不用另外下载。本页说明在各平台下载哪个包、以及首次启动后数据落在哪里。
 
 ## 选择发行包
 
 从 [GitHub Releases](https://github.com/kabegame/kabegame/releases/latest) 下载对应平台的文件：
 
-| 平台 | 主程序包名 | 命令行工具（可选，单独下载） |
-|---|---|---|
-| Windows | `Windows-Kabegame-standard_<版本>_x64-setup.exe` | `kabegame-cli-standard_<版本>_windows_x64.exe` |
-| macOS | `MacOS-Kabegame-standard_<版本>_aarch64.dmg` | `kabegame-cli-standard_<版本>_macos_aarch64` |
-| Linux（Debian / Ubuntu） | `Linux-Kabegame-standard_<版本>_amd64.deb` | `kabegame-cli-standard_<版本>_linux_amd64` |
-| Linux（Fedora / openSUSE） | `Linux-Kabegame-standard_<版本>_x86_64.rpm` | 同上 |
-| Linux（Arch） | AUR 包 [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) | 同上 |
-| Android | `Kabegame_<版本>_android-preview.apk` | 不适用 |
+| 平台 | 安装包 |
+|---|---|
+| Windows | `Windows-Kabegame-standard_<版本>_x64-setup.exe` |
+| macOS | `MacOS-Kabegame-standard_<版本>_aarch64.dmg` |
+| Linux（Debian / Ubuntu） | `Linux-Kabegame-standard_<版本>_amd64.deb` |
+| Linux（Fedora / openSUSE） | `Linux-Kabegame-standard_<版本>_x86_64.rpm` |
+| Linux（Arch） | AUR 包 [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) |
+| Android | `Kabegame_<版本>_android-preview.apk` |
 
 :::note
-`kabegame-cli` 需要用时到发布页单独下载，见 [kabegame-cli 用法](/reference/cli/)。Android 版不含 CLI。
+三个桌面平台的安装包都带有命令行工具 `kabegame-cli`，和主程序装在同一个目录：Linux 是 `/usr/bin/kabegame-cli`，macOS 是 `/Applications/Kabegame.app/Contents/MacOS/kabegame-cli`，Windows 是安装目录下的 `kabegame-cli.exe`。怎么放进 `PATH` 见 [kabegame-cli 用法](/reference/cli/#启动与定位)。Android 版没有命令行。
 :::
 
 ## Windows
 
 下载 `Windows-Kabegame-standard_<版本>_x64-setup.exe`，双击运行 NSIS 安装向导。
 
-安装完成后安装目录默认位于 `C:\Program Files\Kabegame\`，开始菜单会出现 Kabegame 图标。
+安装向导默认为当前用户安装，安装目录默认是 `%LOCALAPPDATA%\Kabegame`（安装时可以改），开始菜单会出现 Kabegame 图标。命令行工具 `kabegame-cli.exe` 在安装目录里，安装器不会把它加进 `PATH`，需要时见 [kabegame-cli 用法](/reference/cli/#启动与定位)。
 
 ## macOS
 
@@ -103,7 +103,7 @@ paru -S kabegame-bin
 - Windows、macOS：安装器自动写入注册表与 UTI。
 - Linux：deb 的 postinst 脚本刷新 mime 数据库。
 
-双击 `.kgpg` 插件包会通过 `kabegame-cli` 导入。Android 没有 `.kgpg` 关联。
+双击 `.kgpg` 插件包会打开 Kabegame，在应用里列出包内的插件供确认导入；应用已经在运行时，交给正在运行的那个窗口。Android 没有 `.kgpg` 关联。
 
 ## 首次启动后的数据目录
 
@@ -137,6 +137,6 @@ Android 的大文件目录位于 `/storage/emulated/0/Android/data/app.kabegame/
 ## 延伸阅读
 
 - [快速上手](/guide/quickstart/) — 装好之后的第一步。
-- [kabegame-cli 用法](/reference/cli/) — 从发布页单独下载的命令行工具。
+- [kabegame-cli 用法](/reference/cli/) — 随应用安装的命令行工具。
 - [Android 专版说明](/guide/android/) — Android 限制、返回键、分享体验。
 - [故障排查](/guide/troubleshooting/) — 更完整的 FAQ 与常见错误。

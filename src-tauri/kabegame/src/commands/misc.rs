@@ -128,7 +128,6 @@ pub async fn get_linux_desktop_env() -> Result<String, String> {
 /// 参数结构见 `commands::organize::StartOrganizeArgs`（与前端 `invoke` 对象字段一致，
 /// camelCase；勿改用平铺 `bool` 参数，否则 serde 无法匹配 `removeUnrecognized` 等键，会得到默认值 false）。
 #[tauri::command]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub async fn start_organize(
     args: kabegame_core::commands::organize::StartOrganizeArgs,
 ) -> Result<serde_json::Value, String> {
@@ -136,13 +135,11 @@ pub async fn start_organize(
 }
 
 #[tauri::command]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub async fn get_organize_total_count() -> Result<serde_json::Value, String> {
     kabegame_core::commands::organize::get_organize_total_count()
 }
 
 #[tauri::command]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub async fn cancel_organize() -> Result<serde_json::Value, String> {
     kabegame_core::commands::organize::cancel_organize()
 }

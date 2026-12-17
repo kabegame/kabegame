@@ -1,6 +1,6 @@
 ---
 name: kabegame-chromium
-description: 连上跑起来的 kabegame dev app（桌面 CEF，或经 adb 连 Android dev 包的系统 WebView）做截图与 UI 自动化（CDP），以及调应用命令、把主窗口带到前台、打开某张图的预览、操作场景宿主、渲染场景帧、按 WPE 抓帧回放粒子（渲染一帧、轨迹、四角）、画面哈希、导入 / 移除测试工程、读应用日志。当需要 screenshot / 看看界面长什么样 / 验证 UI 改动在真实 app 里的效果 / 点击元素 / 在页面里执行 JS / 检查前端运行时状态 / 调 Tauri 命令 / 让用户看到正在调试的那张图 / 渲染某张场景壁纸或比画面哈希时使用；安卓同一套工具，dev 用 --mode android 跑即可。工具经 kabegame-dev MCP（mcp__kabegame-dev__*）或 vite 上的 REST（/__kabegame_dev/*）调用。区别于 dev:frontend 纯前端预览——这里连的是带完整 Tauri IPC 与真实数据的 app。本 skill 不启动 dev，需用户自己先跑起来。
+description: 连上跑起来的 kabegame dev app（桌面 CEF，或经 adb 连 Android dev 包的系统 WebView）做截图与 UI 自动化（CDP），以及调应用命令、读写设置、把主窗口带到前台、打开某张图的预览、操作场景宿主、渲染场景帧、按 WPE 抓帧回放粒子（渲染一帧、轨迹、四角）、画面哈希、导入 / 移除测试工程、读应用日志。当需要 screenshot / 看看界面长什么样 / 验证 UI 改动在真实 app 里的效果 / 点击元素 / 在页面里执行 JS / 检查前端运行时状态 / 调 Tauri 命令 / 查或改某个设置 / 让用户看到正在调试的那张图 / 渲染某张场景壁纸或比画面哈希时使用；安卓同一套工具，dev 用 --mode android 跑即可。工具经 kabegame-dev MCP（mcp__kabegame-dev__*）或 vite 上的 REST（/__kabegame_dev/*）调用。区别于 dev:frontend 纯前端预览——这里连的是带完整 Tauri IPC 与真实数据的 app。本 skill 不启动 dev，需用户自己先跑起来。
 ---
 
 # kabegame-chromium
@@ -32,6 +32,8 @@ deno task dev -c kabegame [--mode android]      用户自己跑（能看到编�
 - **MCP 只做组合**：不依赖 vite 活着，工具表是静态的。vite 不在时照常列出，调用回 `[vite]`；vite 重启后 REST 没有会话要恢复，
   下一次调用自然就通，同一个 Claude 会话里一直可用。`.mcp.json` 新加或改了这一项后，用户要在 Claude Code 里 `/mcp` 重连或重开会话。
 - **MCP 工具只经 `client.ts` 调 vite**：`client.ts` 是 REST 唯一的 typed 入口，接口改了要同时改它和工具描述。
+- **主窗口里的事走 dev 命令**（见「dev 命令」）：vite 往页面里发的永远是同一句 `window.__kabegameDevCmd(名字, 参数)`，
+  做事的代码在前端。`eval` 只留给没有命令可用的情况。
 
 **为什么不用 `deno task dev:frontend` + 无头浏览器**：那条路只有 Vite，没有 Tauri 后端，所有 `invoke` / `listen` 都是
 `undefined`，看到的是空数据的空壳；而且 `__ANDROID__` / `__WEB__` 是编译期 define，浏览器里切不出安卓布局——要看安卓布局就用
@@ -68,6 +70,8 @@ deno task dev -c kabegame [--mode android]      用户自己跑（能看到编�
 | `invoke` | 调 Tauri 命令（主窗口里的 `__TAURI_INTERNALS__.invoke`） | 要 | 都有 |
 | `console` | `start` / `read`（`since`）/ `stop`：按目标收集控制台消息与未捕获异常 | 要 | 都有 |
 | `app_state` | 默认壁纸目标的当前壁纸（`currentWallpaper`）、壁纸模式、暂停、启用、后处理、显示器模式（`displayMode`）、全部壁纸目标的配置（`targets`：目标 id → 轮播路径与位置、按壁纸模式存的样式 / 过渡、当前壁纸）、轮播开关、路由、现有宿主 | 要 | 都有 |
+| `settings_get` | 读应用设置，回 `{ 键: 值 }`，后端设置与前端本地偏好都在；`keys` 按键名子串筛（`["wpe"]`）。见下方「读写设置」 | 要 | 都有 |
+| `settings_set` | 改应用设置（`{ values: { 键: 值 } }`），立即生效、会保存；回改了什么（`changed`）与改回去要传的值（`restore`） | 要 | 都有 |
 | `show_window` | 把主窗口带到前台：最小化时 unminimize、不可见时 show，再 set_focus；没到前台（Windows 前台限制）时临时置顶再取消。回走了哪条路径、前后的 `visibilityState` / `hasFocus` | 要 | 桌面 |
 | `open_image_preview` | 主窗口打开某张图的预览，再 `show_window`。导航到 `/gallery`（保留 query，加 `pvwimgid`）并整页重载；图在当前视图里就跳到它所在的页，不在就降级成单图预览，不改筛选条件。回最终路由、预览开没开、是哪张、在不在视图里 | 要 | 桌面（安卓未验，不显示窗口） |
 | `android_screen` | adb 整屏截图（含系统栏、原生对话框）；`save` / `size` 同 `screenshot` | 要 | 安卓 |
@@ -84,6 +88,45 @@ deno task dev -c kabegame [--mode android]      用户自己跑（能看到编�
 
 资源：`kabegame-dev://health`（同 `status`）、`kabegame-dev://targets`、`kabegame-dev://jobs`、`kabegame-dev://jobs/{id}`、
 `kabegame-dev://app-log/{date}`（某天最后 2000 行，不需要 vite）。
+
+### 读写设置（`settings_get` / `settings_set`）
+
+```text
+settings_get { keys: ["wpe", "volume"] }             → { "wpeFps": 10, "wallpaperVolume": 0.2, … }
+settings_set { values: { wpeFps: 60, colorTheme: "anime-pink" } }
+  → { "changed": { "wpeFps": { "from": 10, "to": 60 } }, "restore": { "wpeFps": 10 } }
+settings_set { values: <上一次的 restore> }           → 改回去
+```
+
+- **验收完照 `restore` 改回来**。它的次序和写入相反：样式存在当前壁纸模式名下，先切模式再改样式的要倒着还原。
+- 键名、类型有一个不对就一个都不写；某个键被后端拒绝就停在那里，前面写成的不回滚，报错里带它们的 `changed` / `restore`。
+- `to` 是写完再读一次的值，后端会钳制（音量给 5 落成 1）；没变的键不在 `changed` 里。
+- 走设置页同一条写入路径，但界面上的确认框（切原生模式、强制渲染等）不弹。
+- **壁纸目标**：`wallpaperTargets: { "<目标 id>": { style?, transition?, rotationPath?, currentImageId? } }`，只能写当前显示器模式下的
+  活跃目标。样式 / 过渡读写的都是当前壁纸模式的那一份；`rotationPath` 会立刻换一张壁纸；`currentImageId` 就是设壁纸，`null` 清掉记录。
+- 每张壁纸自己的预览设置与用户属性不是应用设置，用 `invoke` 调 `get_wpe_preview_settings` / `set_wpe_preview_settings` 这一类命令。
+
+### dev 命令（前端的 `listenDevCmd`）
+
+主窗口里的操作挂在前端，用法和 `listen` 一样，登记也写在各功能监听事件的地方；只有 dev 构建才挂（`IS_DEV`）。
+机制在 `apps/kabegame/src/api/devCmd.ts`，vite 一侧是 `scripts/kabegame-dev/devCmd.ts`，REST 是 `POST /cmd`。
+命令名、参数与返回值的类型在 `packages/kabegame-dev-mcp-bridge`（`@kabegame/dev-mcp-bridge`），前端与工具两边都从它推导：改了一边没改
+另一边，`vue-tsc`（前端与 vite 插件）或 `deno check apps/kabegame-dev-mcp/src/main.ts`（MCP）会报错。
+
+| 命令 | 做什么 | 登记在 | 谁在用 |
+|---|---|---|---|
+| `app.invoke` | 调应用命令 | `useAppDevCmds`（`App.vue`） | `invoke`，以及库查询、导入移除、哈希、显示窗口里的每次命令 |
+| `app.state` | 路由、可见性、焦点、文档加载时刻 | 同上 | `app_state`、`show_window`、`open_image_preview`、`host_open` / `host_close` |
+| `settings.get` / `settings.set` | 读写设置 | 同上 | `settings_get` / `settings_set` |
+| `sceneHost.mount` / `sceneHost.unmount` | 挂 / 卸屏外场景宿主的 iframe | 同上 | `host_open` / `host_close`，以及自己开宿主的 `render_scene`、粒子、哈希 |
+| `preview.state` / `preview.open` / `preview.close` | 预览弹窗与网格的状态、打开、关闭 | `ImageGrid.vue` | `open_image_preview`、`host_open { hidden: false }`、`host_close` |
+
+- **要让工具在页面里做一件新的事，先加 dev 命令**，不要写一段 JS 塞进 `eval`：先在 `kabegame-dev-mcp-bridge` 的 `DevCmds` 写一条类型，再在对应功能的监听旁边 `listenDevCmd("名字", handler)`，
+  前端热更新即可用，脚本里 `createClient().devCmd("名字", 参数)` 就能调；常用的再在 `tools.ts` 加一个具名工具（工具表改了要 MCP 重连）。
+- 没挂上时报 `[page]`，写明挂着哪些：页面没加载完、前端出错没起来，或不在对应的页面（没有图片网格的页面没有 `preview.*`）。
+  处理时出错报 `[app]`。
+- **两处不走它**：`click` / `text` / 按选择器截图要能指向任意页面（畅游的外部网站、场景宿主），那里没有我们的前端；场景宿主里调的是它自己
+  dev 构建挂的 `__kabegameSceneProbe`，本来就是同一个思路。
 
 ### 图片输出（`screenshot`、`render_scene`、`host_render`、`android_screen`）
 
@@ -114,7 +157,7 @@ iframe 停了渲染；`document.visibilityState` 仍是 `visible`）。2026-11-0
 - **不给 `replay` 时 `render_scene` 画粒子场景是预热后的状态**：不步进，`starttime` 为 0 的系统是空的。要看某一帧的粒子，给
   `replay`（见下一节）。
 - **屏外宿主的属性只在开的时候推一次**：属性由父页面推送（2026-11-21 起，宿主等到第一包属性才加载自己的场景）。屏外宿主没有
-  `WpeSceneView`，由 `openHost` 注入主窗口的脚本在宿主发来 `kabegame:wpe-scene-style-request` 时调 `wpe_web_get_state`、推整份
+  `WpeSceneView`，由 dev 命令 `sceneHost.mount`（`services/devSceneHost.ts`）在宿主发来 `kabegame:wpe-scene-style-request` 时调 `wpe_web_get_state`、推整份
   （`kabegame:wpe-state`）；之后库里改属性它不跟，要新值就重开宿主。`render_scene` 等探针接口自己带 `userProperties`，不受影响。
 
 ### 粒子回放（`render_scene` / `host_render` 的 `replay`、`particle_track`、`particle_corners`）
@@ -478,6 +521,7 @@ deno run -A apps/kabegame-dev-mcp/src/buildSceneHost.ts [--out-dir <目录>] [--
 | `POST /screenshot` | `{ target, selector? \| clip? \| fullPage?, resize? }` → PNG | 都有 |
 | `POST /click`、`POST /text` | `{ target, selector }` | 都有 |
 | `POST /invoke` | `{ command, args? }` → `{ value }` | 都有 |
+| `POST /cmd` | `{ name, args?, timeoutMs? }` → `{ value }`：调前端挂的 dev 命令 | 都有 |
 | `POST /console`、`GET /console/:id?since=`、`DELETE /console/:id` | 开始收集 / 取新增 / 停 | 都有 |
 | `GET /app/state` | 应用状态快照 | 都有 |
 | `POST /app/show-window` | 把主窗口带到前台 → `{ front, path, before, after, steps }` | 桌面 |
@@ -501,6 +545,7 @@ import { createClient } from "../../apps/kabegame-dev-mcp/src/client.ts"; // 按
 const dev = createClient(); // 端口取 KABEGAME_DEV_SERVER_PORT，缺省 1420
 console.log(await dev.health());
 const mode = await dev.invoke("get_wallpaper_mode");
+const { restore } = await dev.settingsSet({ wpeFps: 60 }); // 改设置；收尾 await dev.settingsSet(restore)
 const png = await dev.screenshot("main", { clip: { x: 0, y: 0, width: 200, height: 100 } });
 const small = await dev.screenshot("main", { resize: { maxWidth: 800 } }); // 不带 resize 回原图
 const opened = await dev.openImagePreview("13515"); // 重载主窗口打开预览，再带到前台；opened.preview.mode 是 in-view / single
@@ -609,10 +654,8 @@ adb shell pidof app.kabegame.dev → <pid>        （KABEGAME_ANDROID_PACKAGE �
   （P3c 的教训：旧 frame 跑旧代码，档位选项会被悄悄忽略）。宿主产物重新构建后，旧宿主不会被复用。
 - **屏外宿主截不到图，也不跑帧循环**：`screenshot` 报 `[host]`，取画面用 `render_scene` / `host_render`；看动起来的样子用
   `open_image_preview`（见上方「屏外宿主是计算沙箱」）。非屏外宿主（主窗口预览）按 iframe 位置从主窗口截。
-- **预览相关依赖 Vue 内部**（dev 构建才有 `__vueParentComponent`）：判断预览开没开、是哪张，看 `ImagePreviewDialog` 的
-  `exposed.previewVisible` 与 `props.image`（`host_close` 的 `before` / `after`、`open_image_preview` 都用它，图片、视频、网页、场景都认）；
-  页码看外层 `ImageGrid` 的 `exposed`；`host_open hidden:false` 与关预览用 `openPreviewById` / `closePreview`。前端改了可能失效，失败时报原因；
-  缺省的屏外宿主不碰用户的预览。
+- **预览由图片网格管**：预览开没开、是哪张、第几页都问 `preview.state`（`host_close` 的 `before` / `after`、`open_image_preview` 都用它，
+  图片、视频、网页、场景都认），没有网格的页面按没有预览算。缺省的屏外宿主不碰用户的预览。
 - **`open_image_preview` 会整页重载主窗口**（网格只在挂载时读一次 `pvwimgid`），用户正在看的界面会变：原来的预览被换掉、页码回到
   目标页。主窗口里有 vite 开的宿主时拒绝（`[host]`，重载会把它们一起销毁），先 `host_close`。用完要恢复就关掉预览（`pvwimgid` 随之从 URL
   去掉），路由与 query 就回到原样；页码是网格自己的状态，不在 URL 里，跳过页就要重新导航回原地址。

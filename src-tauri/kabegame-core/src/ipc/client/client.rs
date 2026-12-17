@@ -627,19 +627,6 @@ impl IpcClient {
         serde_json::from_value(v).map_err(|e| format!("Failed to parse response: {}", e))
     }
 
-    pub async fn settings_get_window_state(
-        &self,
-    ) -> Result<Option<crate::settings::WindowState>, String> {
-        let v = self
-            .request_data(IpcRequest::SettingsGetWindowState)
-            .await?;
-        if v.is_null() {
-            Ok(None)
-        } else {
-            serde_json::from_value(v).map_err(|e| format!("Failed to parse response: {}", e))
-        }
-    }
-
     pub async fn settings_get_current_wallpaper_image_id(
         &self,
         target: Option<String>,

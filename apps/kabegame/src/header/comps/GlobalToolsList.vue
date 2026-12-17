@@ -5,13 +5,10 @@
       <div class="-mx-1.5 my-1.5 h-px bg-kb-line" />
     </template>
     <template v-if="compact">
-      <!-- 任务入口不进工具箱：各页 header 已常驻 TaskDrawerButton -->
+      <!-- 只放别处没有入口的：任务在各页 header（TaskDrawerButton），画廊、畅游等在底部 tab -->
       <div :class="GROUP_TITLE">{{ t("header.toolboxApp") }}</div>
       <ToolRow :label="t('route.settings')" @click="emit('open-settings')">
         <template #icon><Settings /></template>
-      </ToolRow>
-      <ToolRow v-if="!IS_WEB" :label="t('route.surf')" @click="openSurf">
-        <template #icon><Compass /></template>
       </ToolRow>
       <div v-if="groups.length > 0" class="-mx-1.5 my-1.5 h-px bg-kb-line" />
     </template>
@@ -52,33 +49,25 @@
  * 侧栏 / 紧凑端的浮层（GlobalToolsPopover）与吉祥物气泡（KameToolboxBubble）共用这一份。
  * 自定义条目组件（整理、清理隐藏、检查更新）完成动作后 emit('done')，由这里转成 close。
  */
-import { useRouter } from "vue-router";
-import { Compass, Settings } from "@lucide/vue";
+import { Settings } from "@lucide/vue";
 import { useI18n } from "@kabegame/i18n";
 import { Switch } from "@/components/ui";
 import { useGlobalTools, type GlobalToolItem } from "@/header/globalToolsRegistry";
 import { useBusyTasks } from "@/composables/useBusyTasks";
 import BusyTasksSection from "@/components/busy/BusyTasksSection.vue";
-import { IS_WEB } from "@/env";
 import ToolRow from "./ToolRow.vue";
 
 defineProps<{
-  /** 紧凑端（底部 tab）：多一组「应用」入口（设置、畅游） */
+  /** 紧凑端（底部 tab）：多一组「应用」入口（设置） */
   compact?: boolean;
 }>();
 const emit = defineEmits<{ close: []; "open-settings": [] }>();
 
 const { t } = useI18n();
-const router = useRouter();
 const { groups } = useGlobalTools();
 const { count: busyCount, hasUnseenFailure } = useBusyTasks();
 
 const GROUP_TITLE = "px-2.5 pb-1 pt-1.5 text-[11.5px] font-500 text-kb-fg-subtle";
-
-function openSurf() {
-  void router.push("/surf");
-  emit("close");
-}
 
 function runAction(item: GlobalToolItem) {
   item.action?.();

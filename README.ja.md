@@ -134,7 +134,7 @@ V8 プラグインは自己完結した ES Module で、HTTP リクエスト、A
 
 ## ダウンロードとプラットフォーム
 
-現在の主要リリースはデスクトップ版です。`kabegame-cli` は独立した任意のツールで、本体と一緒にはインストールされません。
+現在の主要リリースはデスクトップ版です。デスクトップ 3 プラットフォームのインストーラーにはコマンドラインツール `kabegame-cli` が含まれており、Kabegame をインストールすればそのまま使え、別途ダウンロードする必要はありません。インストール先や `PATH` への追加方法は[コマンドラインのドキュメント](https://kabegame.com/reference/cli/)を参照してください。
 
 | プラットフォーム | ダウンロードファイル | 説明 |
 | --- | --- | --- |
@@ -143,7 +143,6 @@ V8 プラグインは自己完結した ES Module で、HTTP リクエスト、A
 | Debian / Ubuntu amd64 | `Linux-Kabegame-standard_<バージョン>_amd64.deb` | `sudo apt install ./<ファイル名>` |
 | Fedora / openSUSE x86_64 | `Linux-Kabegame-standard_<バージョン>_x86_64.rpm` | `sudo dnf install ./<ファイル名>` |
 | Arch Linux | AUR パッケージ [`kabegame-bin`](https://aur.archlinux.org/packages/kabegame-bin) | `paru -S kabegame-bin`。リリースごとに自動で同期されます |
-| コマンドラインツール（任意） | `kabegame-cli-standard_<バージョン>_<プラットフォーム>` | 自動化やプラグイン開発向けの CLI で、**通常の利用には不要**です。デスクトップ 3 プラットフォームに 1 つずつあります |
 | Android | `Kabegame_<バージョン>_android-preview.apk` | Android 8.0 以降 |
 
 > [!WARNING]

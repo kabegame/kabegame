@@ -68,6 +68,7 @@ import { useI18n } from "@kabegame/i18n";
 import { useApp } from "@/stores/app";
 import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 import { useUiStore } from "@/stores/ui";
+import { IS_ANDROID } from "@/env";
 
 interface Props {
   modelValue: boolean;
@@ -134,12 +135,17 @@ const optionItems = computed(() => {
       slowHint: t("gallery.removeUnrecognizedSlowHint"),
     },
     { key: "regenThumbnails", title: t("gallery.regenThumbnails"), desc: t("gallery.regenThumbnailsDesc") },
-    {
-      key: "regenCompatible",
-      title: t("gallery.regenCompatible"),
-      desc: t("gallery.regenCompatibleDesc"),
-      slowHint: t("gallery.regenCompatibleSlowHint"),
-    },
+    // 安卓不生成兼容副本
+    ...(IS_ANDROID
+      ? []
+      : [
+          {
+            key: "regenCompatible" as const,
+            title: t("gallery.regenCompatible"),
+            desc: t("gallery.regenCompatibleDesc"),
+            slowHint: t("gallery.regenCompatibleSlowHint"),
+          },
+        ]),
     {
       key: "backfillNativeMetadata",
       title: t("gallery.organizeBackfillNativeMetadata"),
@@ -152,7 +158,14 @@ const optionItems = computed(() => {
       desc: t("gallery.organizeRecomputePaletteDesc"),
       slowHint: t("gallery.organizeRecomputePaletteSlowHint"),
     },
-    { key: "deleteSourceFiles", title: t("gallery.deleteSourceFiles"), desc: desc("deleteSourceFilesDesc", true) },
+    // 安卓经系统媒体库直接删除，没有回收站
+    IS_ANDROID
+      ? {
+          key: "deleteSourceFiles",
+          title: t("gallery.deleteSourceFilesAndroid"),
+          desc: t("gallery.deleteSourceFilesDescAndroid"),
+        }
+      : { key: "deleteSourceFiles", title: t("gallery.deleteSourceFiles"), desc: desc("deleteSourceFilesDesc", true) },
   ];
   return rows;
 });

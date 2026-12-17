@@ -22,7 +22,7 @@ K=.claude/skills/kabegame-plugin/scripts
 | `$K/probe.ts sel <file\|url> <css> [attr\|@text\|@html]` | 选择器实测（与插件 V8 运行时同一个 deno-dom） |
 | `$K/probe.ts json <file\|url> [a.b.0]` | JSON 或 HTML 内嵌 state 的结构概览 |
 | `$K/probe.ts media <url> [--referer R]` | Range 拉前 64 字节，按魔数判定是不是真媒体 |
-| `$K/deploy.sh <id> [--release]` | 构建 + 打包到 `.kabegame/debug/data/plugins-directory/<id>.kgpg` |
+| `$K/deploy.sh <id>` | 构建 + 打包到 `.kabegame/debug/data/plugins-directory/<id>.kgpg` |
 | `$K/run-cli.sh <id> [--release] [--id T] [--secs N] [--no-freeze-template] [--var k=v]…` | deploy → CLI（默认 dev）`plugin run <kgpg> --id <id>-test --freeze-template`，限时取消并摘要 |
 | `deno run -A $K/app-run.ts <id> '<userConfig JSON>' [--secs N] [--out DIR]` | 在 dev app 里跑任务（WebView 插件唯一验证途径） |
 | `$K/render-desc.ts <id> --db [--release] [--where <sql>]` | 从库里取真实 metadata 渲染 `description.ejs` 并截图 |
@@ -155,15 +155,18 @@ HTML 或 JSON 说明拿到的是防盗链页或错误响应，不算通过。需
 
 ```bash
 cd src-crawler-plugins/plugins
-../../target/debug/kabegame-cli plugin new <id>                    # V8（默认）
-../../target/debug/kabegame-cli plugin new <id> --backend webview  # WebView
+deno task --cwd ../.. cli plugin new <id>                    # V8（默认）
+deno task --cwd ../.. cli plugin new <id> --backend webview  # WebView
 ```
+
+`deno task cli` 是仓库内的命令行（编出 dev 同一份 debug 主程序再运行，不用写 `--cli`）；插件仓库有自己的
+`package.json` 任务，所以要 `--cwd` 指回主仓库根，模板仍生成在当前目录。
 
 产物目录与 `package.json` 的 `name` 都是 `kabegame-plugin-<id>`，应用加载时剥离前缀，插件 id 仍是 `<id>`；
 打包产物是 `<id>.kgpg`，`repack` / `run` driver 也只认 `<id>`。
 
 生成后**必须把 V8 模板的两个 SDK 依赖改回仓库内 `file:` 路径**。模板面向仓库外作者，写的是 npm
-版本（`^<CLI 版本>`）；本仓库的插件一律跟随 `packages/` 里的源码，不引用 npm：
+版本（`^<应用版本>`）；本仓库的插件一律跟随 `packages/` 里的源码，不引用 npm：
 
 ```json
 "@kabegame/plugin-sdk": "file:../../../packages/kabegame-plugin-sdk",
@@ -214,17 +217,20 @@ $K/run-cli.sh <id> --secs 60 --var mode=search --var keyword=miku --var start_pa
 它会依次执行：
 1. `deploy.sh`：用 `package-plugin.ts` 打包到 `.kabegame/debug/data/plugins-directory/<id>.kgpg`。
    打包到 dev 目录是为了让开发中的 app 也能看到这一版；
-2. `target/debug/kabegame-cli plugin run <该 .kgpg> --id <id>-test --freeze-template --plain --output-dir <临时目录>`：
+2. 先 `deno task cli --version` 确保 dev 命令行编好（增量，没有要重编的几秒），再直接运行
+   `target-dev/debug/kabegame-cli plugin run <该 .kgpg> --id <id>-test --freeze-template --plain --output-dir <临时目录>`
+   （不隔着 `deno task`，限时到了的 SIGINT 才能直达它）：
    路径模式临时运行，不安装。`--id` 换成测试 id，这样插件数据目录、`default-configs`、入库的
    `plugin_id` 都和正式插件隔离开。`--freeze-template` 把这版 `description.ejs` 冻结进每行 metadata：
-   测试 id 未安装、app 找不到它的插件模板，有了冻结模板，详情面板照样渲染（`--no-freeze-template` 关掉）；dev 版 CLI 以 `--data dev` 构建，库落在仓库内 `.kabegame/debug/data`（与 dev app 共用）。
+   测试 id 未安装、app 找不到它的插件模板，有了冻结模板，详情面板照样渲染（`--no-freeze-template` 关掉）；dev 命令行的库落在仓库内 `.kabegame/debug/data`（与 dev app 共用）。
    dev app 正在运行时，CLI 会自动经 IPC 交给主程序执行（任务出现在 app 的任务抽屉里）。
    到了时限就发 SIGINT 取消；
 3. 从所用数据目录的 `images.db` 读任务计数，再汇总日志和本次新增的文件数。
 
-**切到 release CLI**：`run-cli.sh` / `deploy.sh` / `render-desc.ts` 都接受 `--release`
-（或 `export KB_CLI_PROFILE=release` 一次切全部）。此时用 `target/release/kabegame-cli`，
-库在系统用户数据目录。默认 profile 是 `debug`，打包（`plugin pack`）也用同一个 CLI。
+**切到安装版 CLI**：`run-cli.sh` / `render-desc.ts` 都接受 `--release`
+（或 `export KB_CLI_PROFILE=release` 一次切全部）。此时用 `PATH` 里随 Kabegame 安装的 `kabegame-cli`
+（Linux 在 `/usr/bin`；macOS / Windows 要按 `apps/docs/src/content/docs/reference/cli.md`「启动与定位」放进 `PATH`，找不到就报错），
+库在系统用户数据目录。默认 profile 是 `debug`。打包由 `src-crawler-plugins/package-plugin.ts` 完成，与 CLI 无关。
 
 测试 id 可以用 `--id` 自己指定；连续改连续跑时，可以加 `--no-deploy` 跳过重新打包。
 `--var` 的 key 必须是 `kbConfig` 里的 key，写错时 CLI 会列出可用项。配置要尽量缩到一两页，
@@ -258,9 +264,8 @@ $K/run-cli.sh <id> --secs 60 --var mode=search --var keyword=miku --var start_pa
   ```
   看完再把 `pvwimgid` 从 query 里删掉，把用户的界面还原。
 
-改代码后重新跑 `run-cli.sh` 即可，它每次都会重新打包。CLI 不存在或太旧时，请用户在仓库根执行
-`deno task b -c kabegame-cli --data dev`（dev 版；release 版用 `--release`）。CLI 没有运行时 `--data`
-参数；不带 `--release` 的 `deno task b` 默认就是 `--data dev`，而带 `--release` 默认 prod（系统数据目录），跑不到 dev 插件目录。
+改代码后重新跑 `run-cli.sh` 即可，它每次都会重新打包，也会先经 `deno task cli --version` 增量编译 dev 命令行，
+不需要另外构建。CLI 没有运行时 `--data` 参数：dev 命令行恒用仓库内 `.kabegame/debug`，安装版恒用系统数据目录、跑不到 dev 插件目录。
 
 ### WebView 插件 —— dev app + CDP
 

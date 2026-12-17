@@ -1,7 +1,7 @@
 <template>
   <!-- 紧凑布局（Android / 窄屏 Web）：自研全宽抽屉，支持划入动画与拖拽滑出、背景透明度随拖拽变化；
-       不传 z-index，由它自己占栈位（层级与 Android 返回键） -->
-  <AndroidDrawer v-if="uiStore.isCompact" :model-value="drawerOpen" @update:model-value="setDrawerOpen">
+       不传 z-index，由它自己占栈位（层级与 Android 返回键）；flush：左右只留内容自己的 10px -->
+  <AndroidDrawer v-if="uiStore.isCompact" flush :model-value="drawerOpen" @update:model-value="setDrawerOpen">
     <template #header>
       <div class="flex w-full items-center justify-between gap-2">
         <h3 class="m-0 text-[17px] font-600 text-kb-fg">{{ $t("tasks.taskList") }}</h3>

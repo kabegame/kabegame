@@ -112,6 +112,7 @@ surf:
     address: "Address"
     collect: "Download all media"
     cancel: "Cancel download"
+    openApp: "Back to Kabegame"
     openInBrowser: "Open in browser"
     close: "Close"
     closePopup: "Close popup"

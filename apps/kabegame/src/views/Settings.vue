@@ -1,35 +1,21 @@
 <template>
-  <!-- embedded：弹窗正文去掉了内边距，左导航 + 右面板贴边，底部两角跟随对话框的圆角裁切；
-       固定高度，切换分类时弹窗不跳动 -->
+  <!-- 设置弹窗的正文：弹窗去掉了内边距，导航 + 面板贴边。普通弹窗固定高度，切换分类时不跳动，底部两角跟随圆角裁切；
+       铺满屏幕时撑满弹窗正文 -->
   <div
     ref="rootRef"
-    class="box-border w-full overflow-hidden"
-    :class="embedded ? 'h-[min(620px,72dvh)] rounded-b-kb-lg border-0 border-t border-solid border-kb-line' : 'h-full'"
+    class="box-border w-full overflow-hidden border-0 border-t border-solid border-kb-line"
+    :class="fullscreen ? 'h-full' : 'h-[min(620px,72dvh)] rounded-b-kb-lg'"
   >
     <div class="flex h-full flex-col">
-      <!-- embedded（桌面弹窗）时标题与关闭按钮由 Dialog 自带的标题栏提供，这里不再自绘 -->
-      <PageHeader
-        v-if="!embedded"
-        :title="mobileDetailOpen ? mobileCategoryLabel : $t('settings.title')"
-        :show="settingsShowIds"
-        :show-back="mobileDetailOpen"
-        :fold="[]"
-        sticky
-        class="settings-page-header"
-        @back="closeMobileCategory"
-        @action="handleSettingsAction"
-      />
-
-      <!-- 整页（非 embedded）时页头贴边，留白在页头之下的正文上 -->
-      <div class="flex min-h-0 flex-1" :class="[navOnTop ? 'flex-col' : '', embedded ? '' : 'px-5 pb-5']">
+      <div class="flex min-h-0 flex-1" :class="navOnTop ? 'flex-col' : ''">
         <!-- 左导航：中性选中（压暗的底 + 正文色），强调色只落在选中项的图标上；
              容器窄时（见 navOnTop）改成顶部一行横向标签，放不下就横向滚动，版本号不显示 -->
         <nav
-          v-if="!isCompact"
+          ref="navRef"
           class="settings-nav box-border flex flex-none gap-0.5 border-0 border-solid border-kb-line"
           :class="
             navOnTop
-              ? 'flex-row overflow-x-auto border-b px-3 py-2'
+              ? 'relative flex-row overflow-x-auto border-b px-3 py-2'
               : 'w-[200px] flex-col overflow-y-auto border-r px-2 py-2.5'
           "
           :aria-label="$t('settings.title')"
@@ -57,39 +43,13 @@
           </template>
         </nav>
 
-        <div v-if="isCompact && !mobileDetailOpen" class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
-          <button
-            v-for="category in settingsCategories"
-            :key="category.name"
-            type="button"
-            class="m-0 box-border flex w-full cursor-pointer items-center gap-3.5 rounded-kb-lg border border-solid border-kb-line bg-kb-surface-raised px-4 py-3.5 text-left [font-family:inherit] transition-transform duration-100 active:scale-[0.99]"
-            @click="activeTab = category.name"
-          >
-            <span
-              class="grid size-9.5 flex-none place-items-center rounded-kb-md bg-kb-fill text-kb-fg-muted [&_svg]:size-5"
-            >
-              <component :is="category.icon" />
-            </span>
-            <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="text-[15px] font-600 text-kb-fg">{{ category.label }}</span>
-              <span class="truncate text-[12.5px] text-kb-fg-muted">{{ category.summary }}</span>
-            </span>
-            <ChevronRight class="size-4 flex-none text-kb-fg-subtle" />
-          </button>
-        </div>
-
         <main
-          v-if="!isCompact || mobileDetailOpen"
           v-loading="showLoading"
           class="settings-panel min-h-[120px] min-w-0 flex-1 overflow-auto"
-          :class="embedded ? (navOnTop ? 'px-6 pb-6 pt-4' : 'px-9 pb-7 pt-5.5') : 'px-4 pb-6 pt-0'"
+          :class="isCompact ? 'px-4 pb-6 pt-3.5' : navOnTop ? 'px-6 pb-6 pt-4' : 'px-9 pb-7 pt-5.5'"
         >
           <!-- 行内的长路径按面板宽度的比例封顶（见 .setting-rotation-path），需要面板作容器 -->
-          <div
-            v-if="!loading"
-            class="flex flex-col [container-type:inline-size]"
-            :class="embedded ? 'max-w-[660px]' : ''"
-          >
+          <div v-if="!loading" class="flex max-w-[660px] flex-col [container-type:inline-size]">
             <SettingsSection
               v-show="activeTab === 'general'"
               :title="$t('settings.categoryGeneral')"
@@ -334,15 +294,17 @@
 
                 <!-- 以下回到全局设置：桌面的「壁纸设置」，所有壁纸共用、字段全部显示；预览用每张壁纸自己的预览设置（预览右栏） -->
                 <WpeWallpaperSettings :fields="wpeWallpaperSettingFields" />
-
-                <SettingRow
-                  v-if="!IS_ANDROID && !IS_WEB"
-                  :label="$t('settings.wpeEngineDir')"
-                  :description="$t('settings.wpeEngineDirDesc')"
-                >
-                  <WpeEngineDirSetting />
-                </SettingRow>
               </div>
+
+              <!-- 不跟着「打开壁纸」置灰：预览里的场景同样从这里读资源，关着桌面壁纸也要能指定 -->
+              <SettingRow
+                v-if="!IS_ANDROID && !IS_WEB"
+                anchor="wpeEngineDir"
+                :label="$t('settings.wpeEngineDir')"
+                :description="$t('settings.wpeEngineDirDesc')"
+              >
+                <WpeEngineDirSetting />
+              </SettingRow>
             </SettingsSection>
 
             <SettingsSection
@@ -434,20 +396,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onActivated, computed, watch } from "vue";
-import { ChevronRight, Download, Image as ImageIcon, Palette, Puzzle, SlidersHorizontal, Wrench } from "@lucide/vue";
+import { ref, nextTick, onMounted, computed, watch } from "vue";
+import { Download, Image as ImageIcon, Palette, Puzzle, SlidersHorizontal, Wrench } from "@lucide/vue";
 import { useI18n } from "@kabegame/i18n";
 import { useElementSize, useLocalStorage } from "@vueuse/core";
 import { kameMessage } from "@/utils/kameMessage";
 import { invoke } from "@/api/rpc";
-import PageHeader from "@/components/common/PageHeader.vue";
 import { useLoadingDelay } from "@/composables/useLoadingDelay";
 import {
   useActiveWallpaperTargets,
   useWallpaperDisplayMode,
   useWallpaperTarget,
 } from "@/composables/useWallpaperTarget";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingFocus } from "@/composables/settings/useSettingFocus";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useWallpaperCapabilities } from "@/composables/useWallpaperCapabilities";
 import { useWallpaperScreens } from "@/composables/useWallpaperScreens";
 import { useSettingsStore } from "@/stores/settings";
@@ -486,24 +448,23 @@ import { APP_VERSION, IS_WINDOWS, IS_LINUX, IS_ANDROID, IS_MACOS, IS_WEB } from 
 import { vLoading } from "@/components/ui/loading";
 import Button from "@/components/ui/Button.vue";
 
-const props = withDefaults(
-  defineProps<{
-    embedded?: boolean;
-  }>(),
-  {
-    embedded: false,
-  },
-);
-const { embedded } = props;
+const props = defineProps<{
+  /** 弹窗铺满屏幕（安卓、紧凑布局） */
+  fullscreen?: boolean;
+  /** 打开后定位到的设置项 */
+  focus?: string;
+}>();
 
 const { t } = useI18n();
 const uiStore = useUiStore();
 const isCompact = computed(() => uiStore.isCompact);
-/** 整体宽度不够放「200px 左导航 + 面板」时，导航挪到顶部（窄窗口里的设置弹窗） */
+/** 整体宽度不够放「200px 左导航 + 面板」时，导航挪到顶部（手机、窄窗口） */
 const NAV_ON_TOP_BELOW = 820;
 const rootRef = ref<HTMLElement | null>(null);
+const navRef = ref<HTMLElement | null>(null);
 const { width: rootWidth } = useElementSize(rootRef);
-const navOnTop = computed(() => !isCompact.value && rootWidth.value > 0 && rootWidth.value < NAV_ON_TOP_BELOW);
+// 量到宽度之前先按布局猜，手机上不闪一下左导航
+const navOnTop = computed(() => (rootWidth.value > 0 ? rootWidth.value < NAV_ON_TOP_BELOW : isCompact.value));
 const appVersion = computed(() => APP_VERSION ?? "");
 
 const previewSlideshowSpeedOptions = computed(() => [
@@ -534,8 +495,6 @@ const linkOpenModeOptions = computed(() => [
   { label: t("settings.linkOpenAsk"), value: "unconfigured" },
 ]);
 
-import { useBatteryOptimizationStore } from "@/stores/batteryOptimization";
-
 // 使用 300ms 防闪屏加载延迟
 const { loading, showLoading } = useLoadingDelay(300);
 
@@ -551,13 +510,11 @@ const settingsCategories = computed(() => [
     name: "general" as const,
     label: t("settings.categoryGeneral"),
     icon: SlidersHorizontal,
-    summary: t("settings.categoryGeneralSummary"),
   },
   {
     name: "appearance" as const,
     label: t("settings.categoryAppearance"),
     icon: Palette,
-    summary: t("settings.categoryAppearanceSummary"),
   },
   ...(!IS_WEB
     ? [
@@ -565,7 +522,6 @@ const settingsCategories = computed(() => [
           name: "wallpaper" as const,
           label: t("settings.categoryWallpaper"),
           icon: ImageIcon,
-          summary: t("settings.categoryWallpaperSummary"),
         },
       ]
     : []),
@@ -573,13 +529,11 @@ const settingsCategories = computed(() => [
     name: "download" as const,
     label: t("settings.categoryDownload"),
     icon: Download,
-    summary: t("settings.categoryDownloadSummary"),
   },
   {
     name: "plugins" as const,
     label: t("settings.categoryPlugins"),
     icon: Puzzle,
-    summary: t("settings.categoryPluginsSummary"),
   },
   ...(!IS_ANDROID
     ? [
@@ -587,28 +541,13 @@ const settingsCategories = computed(() => [
           name: "advanced" as const,
           label: t("settings.categoryAdvanced"),
           icon: Wrench,
-          summary: t("settings.categoryAdvancedSummary"),
         },
       ]
     : []),
 ]);
 
-// 安卓/紧凑布局下的两级导航：null 表示停留在一级分类列表。
-const mobileCategory = ref<SettingsTabName | null>(null);
-const mobileDetailOpen = computed(() => isCompact.value && mobileCategory.value !== null);
-const mobileCategoryLabel = computed(
-  () => settingsCategories.value.find((category) => category.name === mobileCategory.value)?.label ?? "",
-);
-function closeMobileCategory() {
-  mobileCategory.value = null;
-}
-watch(isCompact, (compact) => {
-  if (!compact) mobileCategory.value = null;
-});
-
 const activeTab = computed({
   get: (): SettingsTabName => {
-    if (isCompact.value) return mobileCategory.value ?? "general";
     const legacyMap: Record<string, SettingsTabName> = {
       app: "general",
       mcp: "advanced",
@@ -618,11 +557,28 @@ const activeTab = computed({
     return SETTINGS_TAB_NAMES.includes(value as SettingsTabName) && available ? (value as SettingsTabName) : "general";
   },
   set: (v: SettingsTabName) => {
-    if (isCompact.value) {
-      mobileCategory.value = v;
-      return;
-    }
     storedSettingsTab.value = v;
+  },
+});
+
+// 标签排成一行放不下时，选中的那个滚进可见范围（打开时停在上次的分类、定位到某个设置项）
+watch(
+  [activeTab, navOnTop],
+  async () => {
+    if (!navOnTop.value) return;
+    await nextTick();
+    const nav = navRef.value;
+    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && tab) nav.scrollTo({ left: tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2 });
+  },
+  { immediate: true },
+);
+
+useSettingFocus({
+  focus: () => props.focus,
+  root: rootRef,
+  reveal: (tab) => {
+    activeTab.value = tab;
   },
 });
 
@@ -773,23 +729,9 @@ const wallpaperDisabled = computed(() => settingsStore.values.wallpaperEnabled =
 // 普通 native 模式下关掉「打开壁纸」的提示（系统壁纸保持现状、无法自动还原）由后端 `set_wallpaper_enabled` 经 user-message 发，
 // 设置页、托盘、IPC 都只提示一次；layer-shell 原生模式会自动销毁桌面窗口，不提示
 
-const settingsShowIds = computed(() => []);
-
-function handleSettingsAction(_payload: { id: string; data: { type: string } }) {
-  // HeaderFeatureId.Help 已下线；HeaderFeatureId.CheckUpdate 迁移到全局工具箱「维护」分组。
-  // settingsShowIds 现为空数组，这里暂无需要处理的 action。
-}
-
-const batteryOptimizationStore = useBatteryOptimizationStore();
-
 // 首次进入时加载设置
 onMounted(async () => {
   await refreshCurrentWallpaperPath();
-});
-
-onActivated(async () => {
-  if (!IS_ANDROID) return;
-  await batteryOptimizationStore.checkAndPromptIfNeeded();
 });
 </script>
 

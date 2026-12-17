@@ -1,5 +1,5 @@
 <template>
-  <section class="settings-section">
+  <section>
     <!-- 分区标题：中性正文色的小标题（不再用强调色） -->
     <h2 class="m-0 mb-2 p-0 text-[15px] font-600 leading-6 text-kb-fg">
       {{ title }}
@@ -22,9 +22,3 @@ withDefaults(
   },
 );
 </script>
-
-<style scoped>
-.settings-section + .settings-section {
-  margin-top: 24px;
-}
-</style>

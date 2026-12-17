@@ -1,13 +1,15 @@
-use kabegame_core::storage::{RangedSurfRecords, SurfRecord};
+use kabegame_core::storage::{RangedSurfRecords, Storage, SurfRecord};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_opener::OpenerExt;
+use url::Url;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfSessionStatus {
-    pub active: bool,
-    /// 当前畅游站点 host（对外索引键，与路由 `/surf/:host/images` 一致）
-    pub surf_host: Option<String>,
+    /// 正在畅游的全部站点 host，排序后去重（对外索引键，与路由 `/surf/:host/images` 一致）。
+    /// 桌面一个站点一个窗口，安卓一个站点一个任务；同一站点最多一个会话。
+    /// 事件 `surf-session-changed` 的载荷与它同形：`{ activeHosts: string[] }`。
+    pub active_hosts: Vec<String>,
 }
 
 pub(crate) fn parse_external_url(raw: &str) -> Result<url::Url, String> {
@@ -225,6 +227,31 @@ pub(crate) fn normalize_surf_host(host: &str) -> String {
     host.trim().to_lowercase()
 }
 
+/// 按地址打开时的站点记录（没有就建一条）与起始地址。
+pub(crate) fn record_for_url(url: &str) -> Result<(SurfRecord, Url), String> {
+    let parsed = parse_external_url(url.trim())?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "URL 缺少 host".to_string())?
+        .to_lowercase();
+    let record = Storage::global().get_or_create_surf_record(&host, &resolve_root_url(&parsed))?;
+    Ok((touch_record(record)?, parsed))
+}
+
+/// 按记录打开时的站点记录。
+pub(crate) fn record_for_host(host: &str) -> Result<SurfRecord, String> {
+    Storage::global()
+        .get_surf_record_by_host(&normalize_surf_host(host))?
+        .ok_or_else(|| "畅游记录不存在".to_string())
+}
+
+/// 记一次访问，返回更新后的记录。
+pub(crate) fn touch_record(record: SurfRecord) -> Result<SurfRecord, String> {
+    let storage = Storage::global();
+    storage.update_surf_record_visit(&record.id)?;
+    Ok(storage.get_surf_record(&record.id)?.unwrap_or(record))
+}
+
 /// 与 `host` 对应的畅游记录 host 候选：先精确匹配，再试 `www.` 前缀的有无
 /// （畅游打开 `xiaohongshu.com` 与插件 `kbBaseUrl` 写 `www.xiaohongshu.com` 应视为同一站点）。
 #[cfg(any(target_os = "android", test))]
@@ -303,9 +330,9 @@ pub async fn surf_update_name<R: Runtime>(
     name: String,
 ) -> Result<serde_json::Value, String> {
     let result = kabegame_core::commands::surf::surf_update_name(host.clone(), name)?;
-    // 已固定到桌面的快捷方式跟着改名。
+    // 已固定到桌面的快捷方式与这个站点开着的畅游任务卡片跟着改名。
     #[cfg(target_os = "android")]
-    super::surf_android::refresh_shortcut(&app, &host).await;
+    super::surf_android::refresh_site_appearance(&app, &host).await;
     Ok(result)
 }
 

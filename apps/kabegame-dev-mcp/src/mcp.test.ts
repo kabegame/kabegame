@@ -332,6 +332,42 @@ describe("一对一工具", () => {
     );
   });
 
+  test("settings_get / settings_set：走 dev 命令，参数与结果原样；前端抛的错带层；空 values 不发", async () => {
+    const rest = await fakeRest((_req, body, res) => {
+      const { name, args } = body as { name: string; args: { values?: Record<string, unknown> } };
+      if (name === "settings.get") return sendJson(res, 200, { value: { wpeFps: 30 } });
+      if (args.values?.nope) return sendJson(res, 422, { error: "没有这个设置：nope", layer: "app", cmd: name });
+      sendJson(res, 200, { value: { changed: { wpeFps: { from: 30, to: 60 } }, restore: { wpeFps: 30 } } });
+    });
+    const mcp = await connect(rest.port);
+    try {
+      const got = await mcp.call("settings_get", { keys: ["wpe"] });
+      assert.deepEqual(JSON.parse(textOf(got)), { wpeFps: 30 });
+      const set = await mcp.call("settings_set", { values: { wpeFps: 60 } });
+      assert.deepEqual(JSON.parse(textOf(set)).restore, { wpeFps: 30 });
+      const bad = await mcp.call("settings_set", { values: { nope: 1 } });
+      assert.equal(bad.isError, true);
+      assert.match(textOf(bad), /^\[app\].*\n没有这个设置：nope/);
+      assert.equal((await mcp.call("settings_set", { values: {} })).isError, true);
+      assert.deepEqual(rest.seen, [
+        { method: "POST", path: "/__kabegame_dev/cmd", body: { name: "settings.get", args: { keys: ["wpe"] } } },
+        {
+          method: "POST",
+          path: "/__kabegame_dev/cmd",
+          body: { name: "settings.set", args: { values: { wpeFps: 60 } }, timeoutMs: 90_000 },
+        },
+        {
+          method: "POST",
+          path: "/__kabegame_dev/cmd",
+          body: { name: "settings.set", args: { values: { nope: 1 } }, timeoutMs: 90_000 },
+        },
+      ]);
+    } finally {
+      await mcp.close();
+      await rest.close();
+    }
+  });
+
   test("host_render：缺省缩小回传，save 落原图（自动命名带图片 id），元数据在文本里", async () => {
     const big = bigPng(1800, 900);
     const meta = { width: 1800, height: 900, sha256: "pix", format: "rgba8unorm" };

@@ -7,8 +7,16 @@ export class Cmd {
   static readonly BUILD = "build";
   static readonly CHECK = "check";
   static readonly TEST = "test";
+  static readonly CLI = "cli";
 
-  static readonly ALL = [Cmd.DEV, Cmd.START, Cmd.BUILD, Cmd.CHECK, Cmd.TEST];
+  static readonly ALL = [
+    Cmd.DEV,
+    Cmd.START,
+    Cmd.BUILD,
+    Cmd.CHECK,
+    Cmd.TEST,
+    Cmd.CLI,
+  ];
 
   constructor(private cmd: string) {}
 
@@ -30,6 +38,10 @@ export class Cmd {
 
   get isTest(): boolean {
     return this.cmd === Cmd.TEST;
+  }
+
+  get isCli(): boolean {
+    return this.cmd === Cmd.CLI;
   }
 }
 

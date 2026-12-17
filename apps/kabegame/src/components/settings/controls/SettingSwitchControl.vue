@@ -9,7 +9,7 @@
 
 <script setup lang="ts">
 import Switch from "@/components/ui/Switch.vue";
-import { useSettingKeyState } from "../../../composables/useSettingKeyState";
+import { useSettingKeyState } from "../../../composables/settings/useSettingKeyState";
 import { type AppSettingKey } from "../../../stores/settings";
 
 const props = defineProps<{

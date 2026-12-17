@@ -112,6 +112,7 @@ surf:
     address: "アドレス"
     collect: "このページのメディアをすべてダウンロード"
     cancel: "ダウンロードをキャンセル"
+    openApp: "Kabegame に戻る"
     openInBrowser: "ブラウザーで開く"
     close: "閉じる"
     closePopup: "ポップアップを閉じる"

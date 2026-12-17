@@ -18,12 +18,7 @@
     "strict": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "noFallthroughCasesInSwitch": false,
-
-    /* Path aliases */
-    "paths": {
-      "@kabegame/pathql-client": ["./packages/kabegame-pathql-client/index.ts"],
-    }
+    "noFallthroughCasesInSwitch": false
   },
   "include": [
     "apps/**/src/**/*.ts",

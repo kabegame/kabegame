@@ -127,7 +127,7 @@ import { useTaskRerun } from "@/composables/useTaskRerun";
 import { normalizeTaskEvent, normalizeTaskRow } from "@/services/tasks";
 import { messageBox } from "@/components/ui/messageBox";
 import { kbEvent$, on, pathqlRequest$, usePathqlLooker } from "@/services/kbEvents";
-import { encodeSeg } from "@kabegame/pathql-client";
+import { encodeSeg } from "@/utils/pathqlSegment";
 import type { CrawlTask } from "@/stores/crawler";
 
 const { t } = useI18n();

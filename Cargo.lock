@@ -4698,7 +4698,7 @@ dependencies = [
 
 [[package]]
 name = "kabegame"
-version = "4.7.1"
+version = "4.7.2"
 dependencies = [
  "arboard",
  "async-trait",
@@ -4706,6 +4706,9 @@ dependencies = [
  "base64 0.22.1",
  "block2",
  "cef",
+ "chrono",
+ "clap",
+ "console",
  "core-foundation 0.10.1",
  "core-graphics",
  "deno_fs",
@@ -4717,6 +4720,7 @@ dependencies = [
  "gtk",
  "image",
  "include_dir",
+ "indicatif",
  "kabegame-core",
  "kabegame-i18n",
  "libc",
@@ -4771,30 +4775,12 @@ dependencies = [
  "winver",
  "x11-dl",
  "zbus",
-]
-
-[[package]]
-name = "kabegame-cli"
-version = "4.7.1"
-dependencies = [
- "chrono",
- "clap",
- "console",
- "dirs 5.0.1",
- "include_dir",
- "indicatif",
- "kabegame-core",
- "pathql-rs",
- "regex",
- "serde_json",
- "tokio",
- "tracing",
  "zip",
 ]
 
 [[package]]
 name = "kabegame-core"
-version = "4.7.1"
+version = "4.7.2"
 dependencies = [
  "aes 0.8.3",
  "arc-swap",
@@ -6171,7 +6157,7 @@ checksum = "df94ce210e5bc13cb6651479fa48d14f601d9858cfe0467f43ae157023b938d3"
 
 [[package]]
 name = "pathql-rs"
-version = "4.7.1"
+version = "4.7.2"
 dependencies = [
  "arc-swap",
  "indexmap 2.13.0",
@@ -9114,8 +9100,6 @@ dependencies = [
 [[package]]
 name = "tao"
 version = "0.37.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f37f381f4e048e6cdf038b5705f8cf14ad108279d46eb968140a7b291aba9400"
 dependencies = [
  "bitflags 2.10.0",
  "block2",
@@ -9154,8 +9138,6 @@ dependencies = [
 [[package]]
 name = "tao-macros"
 version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f7eeb6d99155545da6150a1795945f16ac9c178deb2a5f2e74d776107bd5849"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -9594,6 +9576,7 @@ dependencies = [
  "url",
  "windows 0.62.2",
  "windows-sys 0.52.0",
+ "zbus",
 ]
 
 [[package]]
@@ -11872,7 +11855,7 @@ dependencies = [
 
 [[package]]
 name = "wpesl2wgsl"
-version = "4.7.1"
+version = "4.7.2"
 dependencies = [
  "naga",
  "serde",

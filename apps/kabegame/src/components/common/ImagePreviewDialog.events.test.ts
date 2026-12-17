@@ -287,7 +287,7 @@ describe("WPE 壁纸预览的右键菜单与工具条", () => {
     );
     const wrapper = await sceneFixture({ Tooltip: slot });
     expect(wrapper.find('[data-testid="preview-force-render"]').text()).toContain("gallery.wpeForceRenderTitle");
-    expect(wrapper.findComponent(ImageContent).props("offerForceRender")).toBe(true);
+    expect(wrapper.findComponent(ImageContent).props("offerFailureRemedy")).toBe(true);
     wrapper.unmount();
     wrappers.splice(wrappers.indexOf(wrapper), 1);
     forceRender = false;

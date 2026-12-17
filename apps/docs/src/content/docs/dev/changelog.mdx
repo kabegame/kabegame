@@ -48,6 +48,12 @@ import { Badge } from '@astrojs/starlight/components';
 | `downloadImage` 的 `relocate` 选项；虚拟路径可以是 Wallpaper Engine 壁纸目录 | V8 / WebView | <Badge text="4.7.0" variant="note" /> |
 | SDK 的 `downloadWpeWallpaper` | V8 / WebView | <Badge text="4.7.0" variant="note" /> |
 
+## 4.7.2
+
+### 变更
+
+- `kabegame-cli` 改为随 Kabegame 应用安装，三个桌面平台都装在主程序旁边（Linux `/usr/bin/kabegame-cli`，macOS `Kabegame.app/Contents/MacOS/kabegame-cli`，Windows 安装目录下的 `kabegame-cli.exe`），发布页不再提供单独下载的命令行文件。子命令、参数、输出与退出码都不变，`kabegame --cli <子命令…>` 与之等同。以前单独下载的 `kabegame-cli` 在 IPC 协议不变期间仍可使用，建议换成随应用安装的这一个。见 [命令行参考 · 启动与定位](/reference/cli/#启动与定位)。
+
 ## 4.7.0
 
 ### 新增

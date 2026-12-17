@@ -35,7 +35,6 @@ vi.mock("@/header/globalToolsRegistry", () => ({
     ],
   }),
 }));
-vi.mock("vue-router", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/composables/useBusyTasks", () => ({
   useBusyTasks: () => ({ count: 0, hasUnseenFailure: false }),
 }));

@@ -63,11 +63,64 @@
             <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
         </activity>
 
+        <!--
+            畅游内容页：每个会话一个任务（最近任务里各自一张卡片），同 CrawlerActivity。
+            tao 拉起时不带 flag，任务归属由 documentLaunchMode="always" 决定。
+            autoRemoveFromRecents：Activity 结束时卡片一起消失（页内后退到头、工具栏关闭、Rust 关闭、
+            渲染进程退出）。用户从最近任务划掉卡片等同关闭会话：onDestroy 在 isFinishing 下发 closed。
+            persistableMode="persistNever"：卡片不跨重启保留。进程回收后卡片仍在最近任务里，点开时
+            SurfActivity 原地请求窗口，重开原来的站点与页面。
+            不导出：外部入口只经下面的跳板。
+        -->
         <activity
             android:name=".SurfActivity"
             android:exported="false"
+            android:documentLaunchMode="always"
+            android:autoRemoveFromRecents="true"
+            android:persistableMode="persistNever"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize" />
+
+        <!--
+            畅游的外部入口（桌面快捷方式、别的应用打开网址与分享链接）的跳板：解析 intent、拉起 SurfActivity 后立刻结束，没有界面。
+            taskAffinity 为空、不进最近任务、不留历史：点快捷方式时不会把主界面的任务带到前台。
+            普通 Activity，不加载 Rust 库。
+            documentLaunchMode=always：不同站点的入口 intent 只差 extra，系统当成同一个；冷启动时连点两个，
+            第二个会被送给还没结束的第一个跳板而丢掉。
+        -->
+        <activity
+            android:name=".SurfEntryActivity"
+            android:exported="true"
+            android:documentLaunchMode="always"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!--
+            跳板对外的两种用法：打开网址、分享链接。任务归属等属性跟随跳板。
+            不直接写在跳板里：tauri-build 会往每个带结束标签的 activity 里写一份 .kgpg 文件关联，
+            跳板有了子节点就会多出一个打不开 .kgpg 的「Kabegame」。
+        -->
+        <activity-alias
+            android:name=".SurfLinkEntry"
+            android:targetActivity=".SurfEntryActivity"
+            android:exported="true">
+            <!-- Android 12 起普通链接直接交给默认浏览器，这里对应「用其他应用打开」与设成默认浏览器。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+            <!-- 网址在分享的文字里。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
 
         <!--
             WebView 爬虫宿主：只当 wry 的宿主，页面由 CrawlerHost 停靠到主界面下，Activity 自己

@@ -50,7 +50,7 @@
 | chip 计数 | `run_configs://<其它过滤>/state\|last\|mode\|plugin` | 打开下拉时按去掉本维度后的上下文 `GROUP BY` |
 | 单行 | `tasks://id_<id>` / `run_configs://id_<id>` | 详情观察及命令写后返回使用 |
 
-段值必须使用 `@kabegame/pathql-client` 的 `encodeSeg`；它执行 PathQL 引擎层转义，不是 URL 编码。
+段值必须使用 `@/utils/pathqlSegment` 的 `encodeSeg`；它执行 PathQL 引擎层转义，不是 URL 编码。
 任务根查询 `LEFT JOIN run_configs` 并带出 `run_config_name`，因此一页任务不需要逐项查配置。配置已删除时
 该列为 `NULL`。运行配置根查询反向 `LEFT JOIN tasks`：join 条件用相关子查询按
 `(run_config_id, start_time DESC)` 取最新任务，命中 `idx_tasks_run_config`，同时投影 `last_task_*`、

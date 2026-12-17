@@ -59,16 +59,26 @@ ffmpeg 仅保留了常用视频的解码以及mp4的编码。
 deno task build:ffmpeg
 ```
 
-### v8
-rusty_v8 官方没有继续支持安卓二进制，kabegame自己编译了aarch64版本的
+### v8（仅安卓）
+rusty_v8 官方没有继续支持安卓二进制，kabegame自己编译了aarch64版本的。只构建桌面端不需要这一步。
+
+**直接下载**：没升级 v8、没改 `third-patches/rusty_v8` 的话，用 [kabegame-cef-builds](https://github.com/kabegame/kabegame-cef-builds/releases) 的预编译包（和 CEF 放在一起），Linux、macOS 宿主都能用：
+
+```sh
+deno task build:v8 --prebuilt
+```
+
+包名里的 `rusty_v8@<指纹>` 由 `Cargo.lock` 里 v8 的版本、仓库记录的 `third/rusty_v8` 提交和补丁内容算出来，脚本据此找包、校验 sha256 后解压成 `bin/android/arm64/rusty_v8-build/`。需要 `zstd` 与 `tar`。找不到就说明这三样有变化，要自己编。
+
+**自己编**（只能在 x86_64 Linux 上，首次约 15 GB、要联网）：
 
 ```sh
 deno task build:v8
 ```
 
-注意还需要安装NDK工具链。
+注意还需要安装NDK工具链。编好之后 `deno task build:v8 --pack` 把产物打成预编译包放到 `.kabegame/release/`，上传到 kabegame-cef-builds 的 Release，CI 的 Android job 才找得到。
 
-### cef
+### cef（仅桌面）
 
 cef 是最重的（official build + PGO，第一次要编好几个小时）。官方预编译版不带 H.264 / AAC，而且 Kabegame 要给 CEF 打补丁，所以要用 Kabegame 自己编的。
 
@@ -115,7 +125,7 @@ deno task build:wpesl2wgsl
 ```
 这会输出两个wasm文件到 [bin/wasm](./bin/wasm/)。
 
-### Plasma 壁纸插件（Linux）
+### Plasma 壁纸插件（仅Linux plasma桌面，不编也能运行，但不能设置壁纸）
 
 KDE Plasma 桌面的插件模式要一个 Plasma 6 壁纸插件（C++ QML 模块，源码在 [src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin](./src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugin/)）。开发时用系统的 Qt 就行：
 
@@ -141,13 +151,6 @@ deno task build:plasma-plugin --qt ~/Qt/6.6.3/gcc_64
 
 ## 五、开发运行
 
-开始dev之前，要先打包release版本的cli，cli会用来打包插件目录下的插件，用来在dev下使用。
-
-```sh
-deno task b -c kabegame-cli --release
-```
-
-之后运行
 ```sh
 deno task dev -c kabegame 
 ```
@@ -156,9 +159,9 @@ deno task dev -c kabegame
 
 ## 六、dev harness（可选）
 
-[wpe-renderdoc](./.claude/mcps/wpe-renderdoc/) 下的 python mcp要启动需要安装 `RenderDoc` 以及相关的python依赖。
+[wpe-renderdoc](./.claude/mcps/wpe-renderdoc/) （仅windows）下的 python mcp要启动需要安装 `RenderDoc` 以及相关的python依赖。
 
-[kbp skills](./.claude/skills/kbp-tools/) 需要安装 Frida。
+[kbp skills](./.claude/skills/kbp-tools/) （仅windows）需要安装 Frida。
 
 ## 七、打包
 
@@ -185,8 +188,24 @@ Linux 一次构建同时出两个包，内容相同、只是包装不同：
 程序多链接了一个系统库时，`tauri.conf.json.handlebars` 里 deb 的 `depends`（写包名）与 rpm 的 `depends`（写库名，如
 `libgtk-3.so.0()(64bit)`）要一起加，否则对应发行版上装得上却起不来。
 
-构建安卓用 `deno task b -c kabegame --mode android --release`
+构建安卓用 `deno task b -c kabegame --mode android --release`（先准备好安卓的 FFmpeg 与上面的 v8）。
+产物复制到 `.kabegame/release/Kabegame_<版本>_android-preview.apk`，只含 arm64-v8a。release 签名读安卓工程根的 `keystore.properties`（被 git 忽略，
+`storeFile` 相对 `app/`、`keyAlias`、`password`），没有它时退回 `~/.android/debug.keystore`；CI 从仓库 secret 还原它（见 `.github/workflows/build-android.yml`）。
+发版的 APK 用新旧两把 key 签：Android 13 起认新 key（`keystore.properties` 的 `newStoreFile` / `newKeyAlias` / `newPassword`），12 及以下认旧 key，装过旧版的都能直接覆盖升级。
+没配新 key 时照样能出包，只是不能拿去发版，原因见 `scripts/android-signing.ts`。
+CI 的 Android job 不打插件包，从 [插件仓库](https://github.com/kabegame/crawler-plugins/releases) 的 Release 下载 `src-crawler-plugins` 记录的那个提交对应的版本。
+所以更新了 `src-crawler-plugins` 之后，要先在插件仓库发版，再发主程序或推测试标签，否则 Android job 会报错停下。
+
 构建web用 `deno task build:web`，这会启动一个docker容器构建，固定的 aliyun centos 分发系统镜像构建。
+
+想在 GitHub Actions 上试打包，推一个测试标签即可，安装包挂在那次运行的 artifact 里，不会发布：
+
+| 标签 | 跑哪些 | 例子 |
+| --- | --- | --- |
+| `v<版本>-ci-test.<序号>` | 四个平台全跑 | `v4.7.1-ci-test.1` |
+| `v<版本>-ci-test-<平台>.<序号>` | 只跑一个，平台是 `macos` / `linux` / `windows` / `android` | `v4.7.1-ci-test-android.1` |
+
+`<版本>` 要与 `Cargo.toml` 一致。测试标签能读 main 存下的构建缓存，自己不存。
 
 当前版本通过以下命令设置，例如 4.7.0
 
@@ -195,3 +214,8 @@ deno task set-version v4.7.0
 ```
 
 这会替换几个文件里的字符串达到目的（`Cargo.toml`、前端的 `.env`、Tauri 配置模板、两个 SDK 包、README 里的下载链接、AUR 包的 `PKGBUILD` 与 `.SRCINFO`），目前没有试过alpha等实验标签。
+
+两个 npm 包 `@kabegame/types`、`@kabegame/plugin-sdk` 不在主仓库发：版本改好后先提交、推送 `packages/kabegame-types`，它的流水线发到 npm、
+打 `v<版本>` tag；发完再推 `packages/kabegame-plugin-sdk`（它从 npm 装同版本的 types）。插件仓库照它自己的流程发版。最后主仓库把三个子模块指针
+更新到打了 tag 的提交、合进 `main`：`release.yml` 的 gate 要求这三个提交上都有 tag，否则不构建。`set-version` 跑完会打印这几步，
+细节见 [packages/AGENTS.md](packages/AGENTS.md)。

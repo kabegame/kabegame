@@ -1,6 +1,6 @@
 ---
 name: test-kabegame
-description: 跑 Kabegame 后端 Rust 测试（cargo test，经 deno task test 自动注入 FFmpeg/CEF 环境）并汇总结果。想 test / 跑测试 / 验证某个 crate 的单测或集成测试（kabegame | kabegame-core | kabegame-cli）时使用。前端没有测试；不要手敲裸 cargo test。
+description: 跑 Kabegame 后端 Rust 测试（cargo test，经 deno task test 自动注入 FFmpeg/CEF 环境）并汇总结果。想 test / 跑测试 / 验证某个 crate 的单测或集成测试（kabegame | kabegame-core；命令行的测试在 kabegame 里）时使用。前端没有测试；不要手敲裸 cargo test。
 ---
 
 # test-kabegame
@@ -31,8 +31,8 @@ Kabegame 后端测试的统一入口。`deno task test` 会先注入 `FFMPEG_PKG
 # kabegame-core 的集成测试 target（tests/ 下有 dsl_e2e、run_config_commands 与默认忽略的手动探针 zz_scratch_albums）
 .claude/skills/test-kabegame/driver.sh kabegame-core --test dsl_e2e
 
-# kabegame-cli 全部测试
-.claude/skills/test-kabegame/driver.sh kabegame-cli
+# 命令行的测试（命令行并入了主程序，测试在主 crate 的 cli:: 模块下，共 27 个）
+.claude/skills/test-kabegame/driver.sh kabegame --lib cli::
 
 # 主 app crate（链 CEF，编译最重）：按名过滤
 .claude/skills/test-kabegame/driver.sh kabegame rotator
@@ -41,8 +41,8 @@ Kabegame 后端测试的统一入口。`deno task test` 会先注入 `FFMPEG_PKG
 .claude/skills/test-kabegame/driver.sh kabegame-core --lib kgpg -- --nocapture
 ```
 
-第一个参数若是 `kabegame | kabegame-cli | kabegame-core` 则选中该 crate，否则默认
-`kabegame-core`；其余参数原样交给 cargo test（测试名过滤、`--lib`、`--test <target>`
+第一个参数若是 `kabegame | kabegame-core` 则选中该 crate，否则默认
+`kabegame-core`（`kabegame-cli` crate 已删除，传它会报错并提示改用 `kabegame --lib cli::`）；其余参数原样交给 cargo test（测试名过滤、`--lib`、`--test <target>`
 都行），driver 负责补 `--`。
 
 **输出**：末尾固定一段汇总，只需要看它——
@@ -75,13 +75,13 @@ crate     : kabegame-core
 
 ```bash
 deno task test -c kabegame-core -- --lib kgpg
-deno task test -c kabegame-cli
+deno task test -c kabegame --skip vue -- --lib cli::
 ```
 
 ## Gotchas
 
-- **全量套件没有既有失败**：2026-11-28 在 Linux 上三个 crate 加 `--no-fail-fast`
-  都是 0 失败（core 760、cli 27、app 307），看到失败就是真问题，别当既有失败放过。
+- **全量套件没有既有失败**：2026-11-28 在 Linux 上当时的三个 crate 加 `--no-fail-fast`
+  都是 0 失败（core 760、cli 27、app 307；cli 的 27 个现在在 app 的 `cli::` 下），看到失败就是真问题，别当既有失败放过。
   验证自己的改动按名过滤更快；改到进程级单例的初始化（`Storage`、`Settings`、
   `AppPaths` 等，同一个测试进程里多个模块会并发初始化）时跑一遍全量。
   全量要带 `--no-fail-fast`，否则 lib 失败后不跑集成测试与 doc-test。
@@ -89,15 +89,15 @@ deno task test -c kabegame-cli
   「运行超过 60 秒」是在排队，不是卡死）。macOS / Windows 上未核对
   （10 月底 macOS 上记过 3 个 `wpe` 的 Windows 路径用例失败）。
 - **首次编译很慢**：test profile 的产物和 dev 不完全共享，实测冷缓存下
-  `kabegame-core --lib` 约 3 分钟、`kabegame-cli` 约 4.5 分钟（要编 deno_core/V8）。
+  `kabegame-core --lib` 约 3 分钟；`kabegame` 要编 deno_core/V8 并链 CEF，更久。
   增量情况下秒级到几十秒。别当卡死。
-- **同一时间只跑一个 driver**：三个 crate 共用 `target-dev/`（dev / check 也用它，
+- **同一时间只跑一个 driver**：两个 crate 共用 `target-dev/`（dev / check 也用它，
   见 `scripts/target-dir.ts`），并行的第二个 cargo 会
   `Blocking waiting for file lock on build directory` 干等（实测白等了 100s+ 才轮到）。
   串行跑。
 - **`-c kabegame` 会做 CEF 检查**：注入 `CEF_PATH`（dev/check/test/build 共用 cef-build），
-  机器上没有导出的 CEF runtime 会直接报 `CEF runtime not found`。core/cli 不链
-  CEF，无此要求。
+  机器上没有导出的 CEF runtime 会直接报 `CEF runtime not found`。core 不链
+  CEF，无此要求；命令行的测试在 `kabegame` 里，同样要 CEF。
 - **Windows 上 app 在跑的时候 `-c kabegame` 会炸**：cef-dll-sys build script 往
   `target-dev/` 复制 CEF 运行时，文件被占用（os error 32）。Linux 上它先删再拷，
   跑着的 dev 拿的是旧 inode，不受影响（2026-11-28 dev 在跑时全量通过），driver 的
@@ -114,6 +114,6 @@ deno task test -c kabegame-cli
 |---|---|
 | `error: no test target named ...` | `--test <name>` 的 target 不存在；`kabegame-core/tests/` 下现有 `dsl_e2e`、`run_config_commands`、`zz_scratch_albums` |
 | bindgen/rsmpeg 报找不到 FFmpeg 头文件 | 手敲了裸 `cargo test`；走本 driver 或 `deno task test` |
-| `CEF runtime not found in: .../cef-build` | `-c kabegame` 需要本机 CEF runtime（`deno task build:chromium`），或者改测 kabegame-core/cli |
-| `不存在的组件名称 ...` | crate 名拼错；只接受 kabegame / kabegame-cli / kabegame-core |
+| `CEF runtime not found in: .../cef-build` | `-c kabegame` 需要本机 CEF runtime（`deno task build:chromium`），或者改测 kabegame-core |
+| `不存在的组件名称 ...` | crate 名拼错；只接受 kabegame / kabegame-core（`kabegame-cli` 已删除，driver 会先拦下并提示） |
 | `failed to auto-clean cache data ... os error 13` | cargo 缓存权限噪音，忽略 |

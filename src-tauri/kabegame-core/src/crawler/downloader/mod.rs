@@ -1428,18 +1428,10 @@ pub async fn postprocess_downloaded_image(
                     generate_thumbnail_from_bytes(b).await
                 } else {
                     // 溢写文件已删除，改用系统 content URI 缩略图。
-                    use crate::crawler::content_io::get_content_io_provider;
-                    let thumbnails_dir = crate::app_paths::AppPaths::global().thumbnails_dir();
-                    let _ = tokio::fs::create_dir_all(&thumbnails_dir).await;
-                    let thumb_path = thumbnails_dir
-                        .join(format!("{}.jpg", uuid::Uuid::new_v4()));
-                    match get_content_io_provider()
-                        .get_image_thumbnail(&local_path, thumb_path.to_str().unwrap_or(""))
+                    Ok(compress::generate_content_image_thumbnail(&local_path)
                         .await
-                    {
-                        Ok(()) => Ok(Some(thumb_path)),
-                        Err(_) => Ok(None),
-                    }
+                        .inspect_err(|e| tracing::warn!("content thumbnail failed: {e}"))
+                        .ok())
                 }
                 #[cfg(not(target_os = "android"))]
                 if let Some(b) = bytes {

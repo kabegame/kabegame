@@ -7,7 +7,6 @@ import surf from "./surf.json";
 import tasks from "./tasks.json";
 import albums from "./albums.json";
 import plugins from "./plugins.json";
-import help from "./help.json";
 import import_ from "./import.json";
 import contextMenu from "./contextMenu.json";
 import autoConfig from "./autoConfig.json";
@@ -27,7 +26,6 @@ export default {
   tasks,
   albums,
   plugins,
-  help,
   import: import_,
   contextMenu,
   autoConfig,

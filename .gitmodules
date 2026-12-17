@@ -58,3 +58,6 @@
 [submodule "third/pipewire-rs"]
 	path = third/pipewire-rs
 	url = https://gitlab.freedesktop.org/pipewire/pipewire-rs.git
+[submodule "third/tao"]
+	path = third/tao
+	url = https://github.com/tauri-apps/tao.git

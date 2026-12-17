@@ -1,4 +1,4 @@
-import { decodeSeg, encodeSeg } from "@kabegame/pathql-client";
+import { decodeSeg, encodeSeg } from "@/utils/pathqlSegment";
 import { parseSearchExpr, printSearchExpr, type SearchExpr } from "./searchExpr";
 
 /**

@@ -1,6 +1,6 @@
 /**
  * 宿主任务的取回与粒子接口的参数透传：用 `node:vm` 造一个真的执行表达式的假 CDP（主窗口与宿主各一个上下文），
- * 宿主里放假探针，主窗口里放假 `__TAURI_INTERNALS__.invoke`。
+ * 宿主里放假探针，主窗口里放假的 dev 命令入口（只认 `app.invoke`）。
  */
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -96,22 +96,21 @@ async function fixture(
   );
   const host = pageContext({ __kabegameSceneProbe: wrapped });
   const main = pageContext({
-    __TAURI_INTERNALS__: {
-      invoke: async (command: string, args: unknown) => {
-        invokes.push({ command, args: JSON.parse(JSON.stringify(args)) });
-        if (command === "wpe_scene_target") return target;
-        if (command === "wpe_scene_files") return SCENE_FILES;
-        if (command === "get_wpe_web_properties") {
-          return {
-            metadataId: 3,
-            items: [
-              { kind: "group", key: "g", value: null },
-              { kind: "slider", key: "speed", value: 2 },
-            ],
-          };
-        }
-        throw new Error(`没有命令 ${command}`);
-      },
+    __kabegameDevCmd: async (name: string, { command, args }: { command: string; args: unknown }) => {
+      if (name !== "app.invoke") throw new Error(`没有 dev 命令 ${name}`);
+      invokes.push({ command, args: JSON.parse(JSON.stringify(args)) });
+      if (command === "wpe_scene_target") return target;
+      if (command === "wpe_scene_files") return SCENE_FILES;
+      if (command === "get_wpe_web_properties") {
+        return {
+          metadataId: 3,
+          items: [
+            { kind: "group", key: "g", value: null },
+            { kind: "slider", key: "speed", value: 2 },
+          ],
+        };
+      }
+      throw new Error(`没有命令 ${command}`);
     },
   });
   const conn = vmConnection({ M: main, H: host });

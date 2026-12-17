@@ -119,15 +119,16 @@ jobs:
             fi
           fi
 
+          # PKGBUILD 的 package() 给这几个文件 chmod 755，少一个 makepkg 就会失败，所以先在这里查。
+          # usr/bin/kabegame-cli 是命令行的薄封装（等同于 kabegame --cli），4.7.2 起才随 deb 安装：
+          # 手动给 v4.7.1 及更早的 tag 重发 AUR 会停在这里，那几版要用当时的 PKGBUILD
           DATA_LIST=$(bsdtar -xOf "${DEB_PATH}" 'data.tar.*' | bsdtar -tf -)
-          if ! grep -qxE '(\./)?usr/bin/kabegame' <<<"${DATA_LIST}"; then
-            echo "::error::Missing usr/bin/kabegame inside ${ASSET_NAME}"
-            exit 1
-          fi
-          if ! grep -qxE '(\./)?usr/lib/kabegame/kabegame-cef-helper' <<<"${DATA_LIST}"; then
-            echo "::error::Missing usr/lib/kabegame/kabegame-cef-helper inside ${ASSET_NAME}"
-            exit 1
-          fi
+          for f in usr/bin/kabegame usr/bin/kabegame-cli usr/lib/kabegame/kabegame-cef-helper; do
+            if ! grep -qxE "(\./)?${f}" <<<"${DATA_LIST}"; then
+              echo "::error::Missing ${f} inside ${ASSET_NAME}"
+              exit 1
+            fi
+          done
 
           {
             echo "pkgver=${PKGVER}"

@@ -1,7 +1,8 @@
 /**
  * kabegame-dev REST 的请求与响应形状。vite 侧与 `apps/kabegame-dev-mcp/src/client.ts` 共用这一份：只有类型和一个判别函数，
- * 不 import 任何东西，客户端引用它不会带进 vite 侧的依赖。
+ * 除了 dev 命令的类型包不 import 任何东西，客户端引用它不会带进 vite 侧的依赖。
  */
+import type { PreviewInfo } from "@kabegame/dev-mcp-bridge";
 
 /** 目标写法：`main` / `wallpaper` / `url:<URL 子串>` / `host:<宿主句柄或 kbInstance>`。 */
 export type TargetSpec = string;
@@ -208,25 +209,6 @@ export interface MainState {
   /** 开着的预览弹窗是哪张图；没开为 null。 */
   previewImageId: string | null;
   grid: string;
-}
-
-/** 主窗口里的图片预览弹窗（依赖 Vue 内部：`ImagePreviewDialog` 的 `previewVisible` 与 `image` prop）。 */
-export interface PreviewInfo {
-  open: boolean;
-  /** 弹窗的目标图片 id（没开为 null）。 */
-  imageId: string | null;
-  /** 弹窗画的确实是这张（单图路线要等按 id 取回）。 */
-  resolved: boolean;
-  /**
-   * `in-view`：图在当前视图里，网格已跳到它所在的页；`single`：不在视图里（或关了「预览自动跟随视图翻页」），
-   * 降级成单图预览；`locating`：还拿着旧对象、网格在跳页。
-   */
-  mode: "in-view" | "single" | "locating" | null;
-  /** 网格当前持有的行里有没有这张。 */
-  inView: boolean;
-  /** 网格当前页码（1 起）与每页条数。 */
-  page: number | null;
-  pageSize: number | null;
 }
 
 /** 主窗口在不在前台。 */

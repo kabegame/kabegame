@@ -3,19 +3,40 @@ title: kabegame-cli 命令行参考
 description: kabegame-cli 子命令、参数、数据目录与退出码的完整参考。
 ---
 
-`kabegame-cli` 是 Kabegame 的命令行可执行文件，用于脚手架、打包、导入并运行爬虫插件，导入本地媒体，以及生成或查询 PathQL。碰数据库或主程序运行时状态的命令会优先经 IPC 交给正在运行的同数据目录主程序；连不上时才在 CLI 进程内初始化必要运行时。`pathql query` 是例外：它总在 CLI 进程内只读打开数据库并直接查询。CLI **不随主程序打包**，需要时从发布页单独下载。
+`kabegame-cli` 是 Kabegame 的命令行，用于脚手架、打包、导入并运行爬虫插件，导入本地媒体，以及生成或查询 PathQL。碰数据库或主程序运行时状态的命令会优先经 IPC 交给正在运行的同数据目录主程序；连不上时才在命令行进程内初始化必要运行时。`pathql query` 是例外：它总在命令行进程内只读打开数据库并直接查询。
+
+命令行就是主程序本身：`kabegame-cli` 装在主程序旁边，只把参数原样交给主程序，`kabegame-cli plugin run x.kgpg` 等同于 `kabegame --cli plugin run x.kgpg`。以命令行模式运行时主程序不建窗口、不启动浏览器内核，也不会唤起正在运行的主窗口。装了 Kabegame 就有命令行，不用另外下载。
 
 ## 启动与定位
 
-二进制名：
+三个桌面平台的安装包都带有 `kabegame-cli`（Windows 上是 `kabegame-cli.exe`），和主程序装在同一个目录：
 
-- Windows：`kabegame-cli.exe`
-- macOS / Linux：`kabegame-cli`
+| 平台 | 位置 | 放进 `PATH` |
+| --- | --- | --- |
+| Linux（deb、rpm、AUR） | `/usr/bin/kabegame-cli` | 已经在 `PATH` 里，直接用 |
+| macOS | `/Applications/Kabegame.app/Contents/MacOS/kabegame-cli` | 建议软链到 `/usr/local/bin`，见下 |
+| Windows | `<安装目录>\kabegame-cli.exe`，安装目录默认是 `%LOCALAPPDATA%\Kabegame`（安装时可以改） | 安装器不改 `PATH`，需要时自己加，见下 |
+| Android、Web 版 | 没有命令行 | — |
 
-获取方式：
+macOS 上软链到 `/usr/local/bin`（经软链调用也能找到主程序）：
 
-- **Windows / macOS / Linux**：从 [GitHub Releases](https://github.com/kabegame/kabegame/releases/latest) 单独下载对应平台的资产：`kabegame-cli-standard_<版本>_windows_x64.exe`、`kabegame-cli-standard_<版本>_macos_aarch64`（Apple 芯片）或 `kabegame-cli-standard_<版本>_linux_amd64`。三者都是可直接运行的单文件，不是安装包。改名为 `kabegame-cli`（Windows 为 `kabegame-cli.exe`）后放到 PATH 或直接用绝对路径调用；macOS / Linux 需 `chmod +x`，macOS 还需 `xattr -d com.apple.quarantine kabegame-cli` 去掉未签名文件的隔离标记。
-- **Android**：不提供 CLI。
+```bash
+sudo mkdir -p /usr/local/bin
+sudo ln -sf /Applications/Kabegame.app/Contents/MacOS/kabegame-cli /usr/local/bin/kabegame-cli
+```
+
+Windows 上把安装目录加进用户级 `PATH`。在 PowerShell 里执行下面几行，然后重开终端。这里先读出用户级的 `Path` 再追加；不要用 `$env:Path`，它是系统级与用户级拼在一起的结果，写回去会把系统级的条目复制进用户级：
+
+```powershell
+$dir = "$env:LOCALAPPDATA\Kabegame"   # 安装时改过目录的，换成实际的安装目录
+$path = [Environment]::GetEnvironmentVariable("Path", "User")
+if (-not $path) { $path = $dir } elseif (($path -split ";") -notcontains $dir) { $path = "$path;$dir" }
+[Environment]::SetEnvironmentVariable("Path", $path, "User")
+```
+
+也可以直接用主程序：任何平台上 `kabegame --cli <子命令…>` 与 `kabegame-cli <子命令…>` 相同（`--cli` 必须是第一个参数，`kabegame --cli` 不带子命令时打印帮助、退出码 `2`）。但 Windows 的主程序是图形程序，从终端直接运行时提示符不等它结束、日志会混在提示符里、也拿不到退出码，所以 Windows 上请用 `kabegame-cli.exe`：它是控制台程序，会等主程序结束、返回它的退出码，`Ctrl-C` 也照常取消任务。
+
+以前从发布页单独下载的 `kabegame-cli` 在 IPC 协议不变期间仍然能用，但建议删掉，改用随应用安装的这一个：它和应用的版本始终一致，升级应用时一起升级。
 
 除 clap 自带的 `--help` / `-h` 与 `--version` / `-V` 外，还有全局参数 `--via`：
 
@@ -23,12 +44,12 @@ description: kabegame-cli 子命令、参数、数据目录与退出码的完整
 | --- | --- |
 | `auto` | 默认。主程序连得上、`ipcProtocol` 兼容且两端 `dataDir` 相同时用 app；否则回退 local。单纯“未运行”静默回退，协议或目录不匹配会在 stderr 提示。 |
 | `app` | 强制经主程序执行；连接、协议或数据目录校验失败立即报错。 |
-| `local` | 强制在 CLI 进程初始化 Storage / Provider / 任务运行时。 |
+| `local` | 强制在命令行进程内初始化 Storage / Provider / 任务运行时。 |
 
-`plugin new`、`plugin pack`、`pathql generate` 和 `pathql query` 不经 `Backend`；其中 `pathql query` 忽略 `--via`。`.kgpg` 的包解析也始终在 CLI 本地完成。
+`plugin new`、`plugin pack`、`pathql generate` 和 `pathql query` 不经 `Backend`；其中 `pathql query` 忽略 `--via`。`.kgpg` 的包解析也始终在命令行进程本地完成。
 
-**数据目录**没有运行时参数，由构建时的 `kabegame_data` 决定：发布页下载的 CLI 与默认构建都使用系统用户数据目录；
-仓库内用 `deno task b -c kabegame-cli --data dev` 构建的 CLI 使用 `.kabegame/debug/`（与 `deno task dev` 起的应用共用）。
+**数据目录**没有运行时参数：命令行用的就是装好的这一版应用的数据目录（见[安装与首次启动 · 数据目录](/guide/installation/#首次启动后的数据目录)），和图形界面共用一份图库。
+在仓库里开发时用 `deno task cli <子命令…>`（不用写 `--cli`），它编出与 `deno task dev` 同一份 debug 主程序再运行，使用仓库内的 `.kabegame/debug/`，和 `deno task dev` 起的应用共用；命令在你所在的目录里执行。
 
 ```bash
 kabegame-cli --help
@@ -267,7 +288,7 @@ kabegame-cli task concurrency <task-id> <正整数|global>
 生成 TypeScript PathQL 客户端。输出目录不存在时会自动创建；传 `--out -` 可将生成物写到标准输出。
 
 ```bash
-kabegame-cli pathql generate --target typescript --out packages/kabegame-pathql-client/client.ts
+kabegame-cli pathql generate --target typescript --out pathql-client.ts
 ```
 
 | 参数       | 必填 | 说明                                      |
@@ -275,7 +296,7 @@ kabegame-cli pathql generate --target typescript --out packages/kabegame-pathql-
 | `--target` | 否   | 生成目标，当前仅支持 `typescript`（默认）。 |
 | `--out`    | 是   | 输出文件路径；`-` 表示标准输出。          |
 
-生成物不入库；修改 provider DSL 后需手动重新生成。在 kabegame 仓库内推荐用 `deno task pathql:generate`——先增量构建 debug CLI 再生成，避免旧二进制（DSL 编译期内嵌）静默产出旧客户端。
+provider DSL 在编译期内嵌进 CLI，生成物只反映这个 CLI 自带的 DSL，升级 CLI 后需重新生成。
 
 ### pathql query
 
@@ -313,13 +334,13 @@ CLI 使用三种退出码：
 | --- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `0` | 成功。子命令完成并输出结果或成功信息。                                                                                  |
 | `1` | 子命令执行失败。包括 IPC 校验失败、插件名非法、文件缺失、画册路径无法解析、插件配置错误或 local 模式运行 WebView 插件等。 |
-| `2` | clap 参数解析错误，例如缺少必填参数或未知子命令。由 clap 在进入 `main()` 之前抛出。                                                 |
+| `2` | 参数错误，例如缺少必填参数、未知子命令或没有给子命令。命令行模式一开始就解析参数，出错时在 stderr 打印用法后退出，不连接主程序，也不执行子命令。`--help` / `--version` 正常输出，退出码为 `0`。 |
 
 ## 平台差异
 
 | 能力                             | Windows     | macOS | Linux    | Android |
 | -------------------------------- | ----------- | ----- | -------- | ------- |
-| 发布页单独下载 CLI               | 是          | 是    | 是       | 不适用  |
+| 随应用安装 `kabegame-cli`        | 是          | 是    | 是       | 不适用  |
 | `plugin new` / `pack` / `import` | 是          | 是    | 是       | 不适用  |
 | `plugin run`                     | 是          | 是    | 是       | 不适用  |
 | `task concurrency`               | 是          | 是    | 是       | 不适用  |
@@ -336,4 +357,3 @@ CLI 使用三种退出码：
 ## 延伸阅读
 
 - [插件管理](/guide/plugins-usage/)
-- [命令行（入门指南）](/guide/command-line/)

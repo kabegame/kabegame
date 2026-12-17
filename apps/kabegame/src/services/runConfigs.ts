@@ -1,6 +1,6 @@
 import { pathqlFetch, pathqlList } from "@/services/pathql";
 import type { CrawlTask, RunConfig, RunConfigLastResult, RunConfigLastTask, ScheduleSpec } from "@/stores/crawler";
-import { encodeSeg } from "@kabegame/pathql-client";
+import { encodeSeg } from "@/utils/pathqlSegment";
 import { normalizeTaskEvent, normalizeTaskRow } from "@/services/tasks";
 
 export const RUN_CONFIG_PAGE_SIZE = 20;

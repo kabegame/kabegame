@@ -44,6 +44,7 @@ function fakeBackend(overrides: Partial<DevBackend> = {}): { backend: DevBackend
     click: record("click", { clicked: true as const, x: 1, y: 2, tag: "div" }),
     text: record("text", "文本"),
     invoke: record("invoke", "window"),
+    devCmd: record("devCmd", { wpeFps: 30 }),
     consoleStart: record("consoleStart", { id: "c-1", target: "main", targetId: "T", startedAt: "" }),
     consoleRead: record("consoleRead", { id: "c-1", entries: [], next: 0, ended: null, dropped: 0 }),
     consoleStop: record("consoleStop", { id: "c-1", stopped: true as const, total: 0 }),
@@ -150,6 +151,22 @@ describe("REST 路由", () => {
       assert.equal(res.headers.get("content-type"), "application/json; charset=utf-8");
       const body = await res.json();
       assert.equal(body.vite, true);
+    });
+  });
+
+  test("cmd 把命令名、参数、超时交给后端；args 不是对象时 400", async () => {
+    const { backend, calls } = fakeBackend();
+    await withServer(backend, async (base) => {
+      const url = `${base}/__kabegame_dev/cmd`;
+      const res = await post(url, { name: "settings.get", args: { keys: ["wpe"] }, timeoutMs: 5 });
+      assert.deepEqual(await res.json(), { value: { wpeFps: 30 } });
+      await post(url, { name: "app.state" });
+      assert.equal((await post(url, { name: "app.state", args: [1] })).status, 400);
+      assert.equal((await post(url, {})).status, 400);
+      assert.deepEqual(calls, [
+        ["devCmd", "settings.get", { keys: ["wpe"] }, 5],
+        ["devCmd", "app.state", {}, undefined],
+      ]);
     });
   });
 

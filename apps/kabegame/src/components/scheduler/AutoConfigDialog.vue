@@ -128,7 +128,7 @@ import { guardDesktopOnly } from "@/utils/desktopOnlyGuard";
 import { cloneScheduleSpec } from "@/utils/scheduleText";
 import { normalizeRunConfigRow } from "@/services/runConfigs";
 import { on, pathqlRequest$, usePathqlLooker } from "@/services/kbEvents";
-import { encodeSeg } from "@kabegame/pathql-client";
+import { encodeSeg } from "@/utils/pathqlSegment";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useRouter } from "vue-router";
 

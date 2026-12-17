@@ -14,7 +14,9 @@
 
 Android 的 FFmpeg 由 `deno task build:ffmpeg --target android` 用环境 NDK 交叉编译出 aarch64 静态库（产物在 `bin/android/arm64/FFmpeg-build/install/`，gitignore，不入库，靠命令复现，见 [../../scripts/build-ffmpeg.ts](../../scripts/build-ffmpeg.ts)）。
 
-Android 视频源是 `content://` URI，FFmpeg 无法直接打开。改由 `ContentIoProvider.open_fd(uri)`（PickerPlugin Kotlin `openFileDescriptor(uri,"r").detachFd()`）拿到 detach 的原始 fd，Rust 侧用 `file` 协议打开 `/proc/self/fd/N` 交给 rsmpeg —— 不再把整段视频落盘/读进内存。fd 由 `OwnedFd` 在转码结束后关闭。
+Android 视频源是 `content://` URI，FFmpeg 无法直接打开。改由 `ContentIoProvider.open_fd(uri)`（PickerPlugin Kotlin `openFileDescriptor(uri,"r").detachFd()`）拿到 detach 的原始 fd，以 `/proc/self/fd/N` 传递 —— 不再把整段视频落盘/读进内存。fd 由 `OwnedFd` 在转码结束后关闭。
+
+**打开一律经 `media::open`**（`open_input` 给 FFmpeg、`open_file` 给 `image` crate）。按 `/proc/self/fd/N` 再开一次时内核会重新检查文件权限：应用自己存的媒体能开，从文件夹（SAF）、别的应用选来的会报 `EACCES`（FFmpeg 日志里是 `OpenInputError(-13)`），只有那个 fd 能读。`open_file` 先按路径开，被拒时复制那个 fd、从头读；`open_input` 再用 FFmpeg 的 `fd:` 协议打开。能重开就重开，因为复制的 fd 与原来的共用读写位置，同一个 fd 不能同时给两处读。
 
 原始视频始终保留不变，前端优先使用 `compatible_path` 播放。
 
@@ -23,7 +25,7 @@ Android 视频源是 `content://` URI，FFmpeg 无法直接打开。改由 `Cont
 | 构建目标 | 视频实现 |
 |---------|---------|
 | Windows/macOS/Linux standard desktop | rsmpeg/FFmpeg（本机静态库 `bin/{platform}/{arch}/FFmpeg-build/install/`）；兼容副本 H.264/AAC MP4，缩略图首帧 JPEG |
-| kabegame-cli | rsmpeg/FFmpeg（同桌面） |
+| 命令行（`kabegame --cli` / `kabegame-cli`） | 就是桌面主程序的命令行模式，同上 |
 | Android（aarch64） | rsmpeg/FFmpeg（交叉编译静态库 `bin/android/arm64/FFmpeg-build/install/`，含 gif 编码器/muxer + palettegen/paletteuse/fps 滤镜）；缩略图为 **10fps GIF**（`run_ffmpeg_gif`），`content://` 经 `open_fd` → `/proc/self/fd/N` 读取。视频**宽高**仍由 `ContentIoProvider.get_video_dimensions`（Kotlin `MediaMetadataRetriever`）提供 |
 
 依赖门控（[../../src-tauri/kabegame-core/Cargo.toml](../../src-tauri/kabegame-core/Cargo.toml)）：`rsmpeg`/`rusty_ffmpeg` 现在 `cfg(not(target_os = "ios"))`（桌面 + Android，仅排除 iOS），与 V8/deno 同块。
@@ -54,7 +56,7 @@ Android 视频源是 `content://` URI，FFmpeg 无法直接打开。改由 `Cont
 1. 新增视频处理调用点：桌面传文件路径；Android 传 `content://` URI，由 `generate_video_thumbnail` 内部经 `open_fd` → `/proc/self/fd/N` 解析。桌面缩略图首帧 JPEG、兼容副本 H.264/AAC MP4；Android 缩略图 10fps GIF、无兼容副本。
 2. “补充兼容格式”只补缺失的 `compatible_path`。已有兼容副本不做平台迁移式重建。
 3. 不要新增 `video` / `video-ingest` Cargo feature gate。视频能力不是构建模式开关。
-4. Android 视频**预览/兼容处理**现在直接用 rsmpeg；但读取 `content://` 必须经 `open_fd` 拿 fd，不要把 URI 当普通文件路径，也不要先整段落盘。视频**宽高**仍走 `ContentIoProvider.get_video_dimensions`（`MediaMetadataRetriever`，快，非编码插件）。
+4. Android 视频**预览/兼容处理**现在直接用 rsmpeg；但读取 `content://` 必须经 `open_fd` 拿 fd、经 `media::open` 打开，不要把 URI 当普通文件路径，也不要先整段落盘。视频**宽高**仍走 `ContentIoProvider.get_video_dimensions`（`MediaMetadataRetriever`，快，非编码插件）。
 5. 桌面 FFmpeg 依赖由 `deno task build:ffmpeg` 产出，Android 由 `deno task build:ffmpeg --target android` 产出；构建脚本通过 `FFMPEG_PKG_CONFIG_PATH` 等环境变量定位。
 
 ## 画廊播放

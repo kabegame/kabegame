@@ -88,6 +88,8 @@ import {
   useAttrs,
   watch,
 } from "vue";
+import type { PreviewState } from "@kabegame/dev-mcp-bridge";
+import { listenDevCmd } from "@/api";
 import { gridTotalKey } from "@/components/imageGrid/gridTotal";
 import { gridViewKey } from "@/components/imageGrid/gridViewPath";
 import type { Subscription } from "rxjs";
@@ -116,7 +118,7 @@ import {
 import { normalizeGalleryPageSize } from "@/utils/galleryPageSize";
 import { locateImageRowIndex, pageOfRowIndex } from "@/services/imageLocate";
 import EmptyState from "@/components/common/EmptyState.vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useActiveWallpaperImageIds } from "@/composables/useWallpaperTarget";
 import { useSettingsStore } from "@/stores/settings";
 import { kameMessage } from "@/utils/kameMessage";
@@ -586,13 +588,21 @@ refreshCtx = {
 
 // 字段补丁（image-changed / images-change、收藏与隐藏成员）只打到已在手的行与预览对象上，不发请求。
 let imagePatchSubscription: Subscription | null = null;
+/** 预览的 dev 命令：网格是预览的主人，换页时跟着网格挂上、摘下 */
+let devCmdStops: Array<() => void> = [];
 onMounted(() => {
   imagePatchSubscription = imagePatches$(GRID_REFRESH_WAIT_MS, {
     patchHidden: () => !adapter.viewState().hide,
   }).subscribe(patchMany);
+  devCmdStops = [
+    listenDevCmd("preview.state", devPreviewState),
+    listenDevCmd("preview.open", ({ imageId }) => coreRef.value?.openPreviewById?.(imageId)),
+    listenDevCmd("preview.close", () => coreRef.value?.closePreview?.()),
+  ];
 });
 onBeforeUnmount(() => {
   imagePatchSubscription?.unsubscribe();
+  devCmdStops.forEach((stop) => stop());
   pendingPreviewLocate = null;
 });
 
@@ -724,6 +734,27 @@ const previewProp = computed<string | CoreImageInfo | null>(() => {
   if (previewImageInfo.value?.id === id) return previewImageInfo.value;
   return previewSingleImage.value ? id : null;
 });
+
+/** dev 命令 `preview.state`：预览弹窗与网格此刻的样子。 */
+function devPreviewState(): PreviewState {
+  const { open = false, shownId = null } = coreRef.value?.previewState?.() ?? {};
+  const target = previewProp.value;
+  const imageId = open ? ((typeof target === "string" ? target : target?.id) ?? null) : null;
+  const inView = open && previewImageInView.value != null;
+  const rows = images.value;
+  return {
+    preview: {
+      open,
+      imageId,
+      resolved: imageId != null && shownId === imageId,
+      mode: !open ? null : typeof target === "string" ? "single" : inView ? "in-view" : "locating",
+      inView,
+      page: open ? gridCurrentPage.value : null,
+      pageSize: open ? gridPageSize.value : null,
+    },
+    grid: `${rows.length}:${rows[0]?.id ?? ""}..${rows.at(-1)?.id ?? ""}`,
+  };
+}
 
 // 切图/关闭使旧定位失效；新 id 的 ImageInfo 由 reconcilePreview 在同一轮渲染前接上。
 watch(

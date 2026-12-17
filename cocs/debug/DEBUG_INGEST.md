@@ -196,7 +196,8 @@ KABEGAME_DEBUG_TEE_CONSOLE=true
 
 同一个 Vite middleware 还兼职一个与 debug ingest 无关的用途：寄存 CEF 的 CDP（Chrome DevTools Protocol）端口，
 消费方是同一个 vite 里的 `kabegame-dev` 插件（`scripts/kabegame-dev/`）。插件读登记、持有到 app 的唯一一条 CDP 连接，
-对外提供 `/__kabegame_dev/*` 的 REST（截图、求值、调应用命令、场景宿主、长任务等），`kabegame-chromium` skill 与
+对外提供 `/__kabegame_dev/*` 的 REST（截图、求值、调应用命令、读写设置、场景宿主、长任务等；主窗口里的事经前端用 `listenDevCmd`
+挂的 dev 命令，见该 skill 的「dev 命令」），`kabegame-chromium` skill 与
 stdio MCP `kabegame-dev`（`apps/kabegame-dev-mcp/`）都经这组 REST 驱动 app。
 
 dev 下 `scripts/plugins/component-plugin.ts` 注入 `KABEGAME_CEF_DEBUG_PORT=random`，

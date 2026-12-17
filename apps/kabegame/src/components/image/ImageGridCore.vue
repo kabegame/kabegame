@@ -1432,6 +1432,8 @@ defineExpose({
     if (img) emit("preview-open", { image: img });
   },
   closePreview: () => previewRef.value?.close?.(),
+  /** 预览弹窗开没开、此刻画的是哪张 */
+  previewState: () => ({ open: isPreviewOpen.value, shownId: previewRef.value?.shownImage?.id ?? null }),
 });
 </script>
 

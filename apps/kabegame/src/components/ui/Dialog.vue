@@ -42,7 +42,17 @@
         </footer>
         <!-- 关闭按钮放在最后：打开时自动聚焦的是第一个可聚焦元素，应落在正文而不是 × 上 -->
         <DialogClose v-if="!hideClose" as-child>
-          <Button variant="ghost" size="icon-sm" class="!absolute right-3 top-3.5" :aria-label="t('common.close')">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="!absolute"
+            :class="
+              fullscreen
+                ? 'right-[calc(var(--kb-safe-right)_+_12px)] top-[calc(var(--kb-safe-top)_+_14px)]'
+                : 'right-3 top-3.5'
+            "
+            :aria-label="t('common.close')"
+          >
             <X />
           </Button>
         </DialogClose>
@@ -93,7 +103,7 @@ const props = withDefaults(
     bodyClass?: string;
     /** 固定高度（默认随内容、最高 85vh）：正文自己管内部滚动的工作台类对话框用 */
     height?: number | string;
-    /** 铺满窗口（自绘标题栏之下）、去掉圆角（紧凑档的大对话框） */
+    /** 铺满窗口（自绘标题栏之下）、去掉圆角，内容让出安全区（紧凑档的大对话框） */
     fullscreen?: boolean;
     /** 打开方标记（如看板娘自己的对话框传 "kamechan"），常驻浮层排层级时据此排除自己打开的，见 layer.ts */
     layerOwner?: string;
@@ -117,6 +127,7 @@ const contentStyle = computed(() => {
       height: "calc(100vh - var(--kb-titlebar-h, 0px))",
       maxHeight: "none",
       borderRadius: 0,
+      padding: "var(--kb-safe-top) var(--kb-safe-right) var(--kb-safe-bottom) var(--kb-safe-left)",
     };
   }
   return {

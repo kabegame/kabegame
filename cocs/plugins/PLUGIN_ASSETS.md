@@ -102,7 +102,7 @@
 | 侧 | 文件 | 用途 |
 |---|---|---|
 | Rust | `src-tauri/kabegame-core/src/plugin/assets.rs::normalize_asset_path` | 打包校验、加载建表 |
-| TS | `apps/kabegame/src/utils/assetPath.ts::normalizeAssetPath` | 文档渲染时查表、判外链 |
+| TS | `apps/kabegame/src/utils/assetPath.ts::normalizeAssetPath` | 文档渲染时查表、判外链；插件仓库打包脚本 `package-plugin.ts` 的校验也引用它 |
 
 改规则必须同时改两处，顺序也要一致。两边漂移只影响「这张图找不找得到」，不涉及安全边界
 —— 包内路径合法性由 `validate_kb_rel_path` 在打包期与加载期各把一次。
@@ -116,8 +116,8 @@ Rust 侧的用例表（`assets.rs` 的 `#[test] normalize_asset_path_follows_sha
 ```
 package.json (kbAssets + kbDoc + kbChangelog)
     │
-    ├─ 打包 kabegame-cli plugin pack
-    │     pack_plugin_v3()：
+    ├─ 打包 kabegame-cli plugin pack：pack_plugin_v3()
+    │     （插件仓库批量打包走 package-plugin.ts 的 collectFiles()，同一套规则另写了一份）
     │       1) 解析清单：逐项归一化 + 归一化后冲突检测 + 存在性 + 扩展名 + 2MB 硬上限
     │       2) 交叉校验（无条件执行，不管有没有 kbAssets 字段）：
     │          扫 kbDoc + kbChangelog 的 md，引用了但未声明 → 硬报错（附建议 JSON 片段）
@@ -211,7 +211,7 @@ best-effort：
 | 走马灯 | `apps/kabegame/src/components/plugin/PluginQuickPreviewCarousel.vue` |
 | 悬浮面板 | `apps/kabegame/src/components/plugin/PluginQuickPreviewPanel.vue` |
 | 交互（hover 延迟或右键触发/长按/定位翻转/抽屉形态） | `apps/kabegame/src/components/common/HoverRevealPanel.vue` |
-| 示例图装配 | `apps/kabegame/src/utils/assetPath.ts::bannerPreviewImages` |
+| 示例图装配 | `apps/kabegame/src/services/pluginFiles.ts::useBannerPreviewImages`（快捷预览面板与详情页文档顶部共用） |
 | 接入 | `apps/kabegame/src/views/PluginBrowser.vue`、`apps/kabegame/src/components/PluginPickerField.vue` |
 
 > **弹出容器是组件不是 composable**：`HoverRevealPanel` 把触发器放默认插槽、面板内容放
@@ -245,11 +245,12 @@ best-effort：
 | 归一化 / 建表 / 常量 | `src-tauri/kabegame-core/src/plugin/assets.rs` | `normalize_asset_path`、`build_asset_index`、`mime_for_asset`、两个限额常量 |
 | 引用提取 | `src-tauri/kabegame-core/src/plugin/mod.rs` | `extract_local_refs(md)` —— 只回原始引用串，按插件根解析，不拼 md 目录 |
 | 加载 | `src-tauri/kabegame-core/src/plugin/mod.rs` | `read_locale_md_field`（kbDoc / kbChangelog 共用）、`load_plugin_v3_from_zip` 的资源段、`Plugin.assetKeys` / `Plugin.packageJson` |
-| 打包 | `src-tauri/kabegame-cli/src/main.rs` | `pack_plugin_v3` 清单解析 + 无条件交叉校验 + `collect_v3_entries` 全量白名单收集（只收清单显式引用的文件） |
+| 打包 | `src-tauri/kabegame/src/cli/pack.rs` | `pack_plugin_v3` 清单解析 + 无条件交叉校验 + `collect_v3_entries` 全量白名单收集（只收清单显式引用的文件） |
+| 打包（插件仓库） | `src-crawler-plugins/package-plugin.ts` | `collectFiles`：同上，`deno task dev` / `b` / `package` 走这一份，不依赖编译产物 |
 | PathQL | `src-tauri/kabegame-core/src/providers/programmatic/plugin_resource.rs` | `plugin://installed/{id}/{version}/asset/{path}`、`plugin://installed/{id}/{version}/changelog`，MIME 复用 `mime_for_asset` |
 | MCP | `src-tauri/kabegame/src/mcp_capabilities.rs`、`mcp_server.rs` | capability `plugin.read.asset` / `plugin.read.changelog`，资源模板与说明文案 |
 | MCP bundle | `mcpb/kabegame-gallery-node/server/index.js` | `read_plugin` 工具的 `resource` 枚举（`asset` / `changelog`） |
-| 前端归一化 | `apps/kabegame/src/utils/assetPath.ts` | `normalizeAssetPath`、`bannerPreviewImages` |
+| TS 归一化 | `apps/kabegame/src/utils/assetPath.ts` | `normalizeAssetPath`、`isBannerAsset`；纯函数、不引入别的模块，前端与 `package-plugin.ts` 共用 |
 | 文档渲染 | `apps/kabegame/src/components/plugin/PluginDocRenderer.vue` | 查 `assetKeys`，用 `pluginFileUrl` 生成 HTTP 图片 URL |
 
 格式规范另见 `docs/PLUGIN_FORMAT.md`、`apps/docs/src/content/docs/dev/format.mdx`、

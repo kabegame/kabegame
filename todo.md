@@ -4,7 +4,7 @@
 - [x] `4.4.0` PathQL 路径中自定义标签斜线出现解析失败问题
 - [x] `4.5.0` linux直接拖拽图片无法拖到浏览器中
 - [x] `4.5.0` linux打开文件所在文件夹有时不能自动定位到文件所在位置，虽然确实打开了文件夹
-- [ ] linux打开应用，系统任务栏出现两个项目，鼠标旋转一段几秒之后一个多余的项目消失。
+- [x] linux打开应用，系统任务栏出现两个项目，鼠标旋转一段几秒之后一个多余的项目消失。
 - UI
     - [x] `4.5.0` 画册页面的header左侧少了一个小 padding
 - 文件夹画册
@@ -13,6 +13,9 @@
 - [x] `4.5.0` pathql的~~应该继承fields,不然之前的fields都不见了
 - [x] `4.5.1` 幻灯片播放在全屏查看下，换页的时候退出全屏并且停止播放（偶发一次，之后未复现）
 - [x] `4.6.0` 用户默认配置对于必填应该去掉校验
+- [ ] Linux 插件模式（Plasma，PipeWire 推流）桌面全黑：离屏壁纸窗口的共享纹理采集第一帧就分配不到缓冲，CEF 的帧采集器直接 `Stop()`，整个会话不再出帧，也没有任何错误信号（AMD RX 7900 GRE、3440×1440 用户反馈；stderr 为 `frame_sink_video_capturer_impl.cc:939 Unable to allocate frame for first frame capture: OOM?`）。设 `KABEGAME_PIPEWIRE_RENDER_NODE=off` 关掉 dmabuf、改走 `OnPaint` 共享内存后正常
+    - 插件模式加零帧看门狗：离屏壁纸窗口建好后若干秒一帧都没收到，就 `disable_dmabuf_for_session` 并重建窗口（现有的自动回退只接在 layer-shell 的健康检查上）
+    - 查分配失败的原因：自编 CEF 里把 `RenderableMappableSharedImageVideoFramePool` 的 `DLOG(ERROR) "Failed to allocate shared image for frame"` 改成 `LOG`，用户日志里才看得到
 
 ## issue
 - [x] `4.3.0` 扩展cli功能，修复cli bug
@@ -39,7 +42,7 @@
     ~~- 进一步地，直接抽象一个anchor组件，可以用来打开本地和远程路径，适配各种url~~(没有需求)
 - [x] `4.4.0` (fork element icon)美化应用图标体系（Recraft AI ）
 - [x] `4.4.0` 将task cancelled 改成result失败原因枚举中，而非字符串推断
-- [ ] 视频封面生成，优化画廊视频显示
+- [x] `4.7.0` 视频封面生成，优化画廊视频显示
 - [ ] surf 和 crawler 爬虫窗口图标优化
 - [x] `4.3.0` 连续删除的时候性能变差（第一次删除很快，第二次要等一两秒，需要定位原因）
 - [x] `4.7.0` 应用标题能够反映当前预览的图片、画册路径、所在插件文档页面等详细信息
@@ -56,6 +59,8 @@
 - [ ] 去掉隐藏画册，改成 is_hidden 字段
 - [ ] 用相邻webview作为执行容器，而不是注入js。尽量用纯eval。
 - [ ] 画册页面当太窄的时候直接再过滤处添加一个按钮，展开画册树布局，不占着左侧空间
+- [ ] Linux 场景壁纸：合成器那块卡做不了 WebGPU interop 时（GL 没有 `GL_EXT_memory_object_fd` / `GL_EXT_semaphore_fd`，如 virgl、老核显）换另一块卡渲染。只能用 `--render-node-override`，它对整个 GPU 进程生效：虚拟机实测（niri 在 virgl 上、4070 直通）壁纸能渲染（layer-shell 自动退到 wl_shm），但主窗口缓冲也去了 4070、合成器导不进，主窗口上不了屏
+    - 先在真机（核显合成 + 独显）确认主窗口能不能上屏，再决定要不要做成可选项；详见 `.claude/plans/linux-webgpu-adapter/README.md`「不做的与后续」
 
 ## feat
 - [x] `4.2.0` 自动同步文件夹画册
@@ -87,9 +92,9 @@
 
 ### 应用
 - [ ] 操作撤销功能
-- [ ] 添加托盘操作
-    - [ ] 壁纸过渡方式切换
-    - [ ] 壁纸填充方式切换
+- [x] `4.7.1` 添加托盘操作
+    - [x] 壁纸过渡方式切换
+    - [x] 壁纸填充方式切换
 - [x] `4.2.0` 自动github更新，浏览小漫画查看更新日志
 - ~~[ ] ! 局域网数据共享（复用爬虫插件，通过http访问peer，并提供可扩展的发现协议）~~
     - ~~可以抽象一个应用数据融合功能，从而能够把融合目标改成本地或者远程~~
@@ -102,7 +107,7 @@
 - [x] `4.7.0` 多显示器支持
 - [ ] 本机空间占用面板
 - [x] `4.6.0` 插件更新新版提示
-
+- [ ] 千千壁纸下载与格式渲染
 
 ### 插件
 - [x] `4.4.0` 插件能够请求打开webview窗口，等待用户登录，降低需cookie爬虫的难度
@@ -132,9 +137,6 @@
 - [ ] `alignment` 的 Free（自由定位）：现在对齐被 Kabegame 全局壁纸样式覆盖，Free 走不到
 - [ ] 图像滤镜 `wcc_v`（24 个 LUT 预设，`assets/materials/lut/*.tex`）+ 滤镜强度 `wcc_amt`：CSS 滤镜做不了 3D 查色表，要解 .tex、走 WebGL / canvas
 
-### CLI
-- [ ] 读写插件的package.json，操作之
-
 ## refactor
 - [x] `4.2.0` 吉祥物气泡消息
 - [x] `4.3.0` 从rhai转到js插件, node 子进程或者 rusty_v8 两种技术方案待选择（直接给AI喂Deno core的源代码）
@@ -143,3 +145,31 @@
 
 ## stash
 - [ ] 需要重构一下 modal 为key-value对
+
+
+## 问题
+~~1. GitHub Release 不知道下哪一个~~(直接干掉cli)
+2. MacOS 下载之后无法打开
+~~3. MacOS 下全屏导致关闭后黑屏~~
+~~4. 任务通用配置放在底下，插件配置放在上边~~
+5. 应该提供几个试用的图片
+6. Kabegame Server 插件性能问题，卡住不动。
+7. README 没有第一屏放gif。
+
+流水线：tauri cli这一步费时间（不能跳过，因为我们依赖bin补丁）； Qt6版本这个问题需要确认。
+
+安卓:
+- 后台任务task卡片上没有任何内容
+- 日志界面css问题
+- organize可以加上了
+- 删除图片没有真的能进入系统回收站，以及文案改成保存最近删除项目中
+- wpe下载与渲染
+- photoswipe还有提前播放上一张或下一张视频的bug
+- photoseipe左上角的数字显示 x/3, 要么显示当页位置要么直接去掉
+- 壁纸支持wallpaper
+- “抱到桌面上”文案和图标都不准确
+- 视频放大
+- 畅游做到单独的任务栈，这样能切回应用、打开多个会话。并且返回退回桌面不关闭畅游会话
+- 考虑是否用树状路径而非content uri
+
+两个主要bug：壁纸平铺模式出错；windows逐屏独立

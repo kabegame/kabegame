@@ -13,7 +13,10 @@ deno task dev -c kabegame --mode local     # 开发模式，所有插件均在�
 deno task dev -c kabegame --mode android   # Android 开发模式
 deno task dev -c kabegame --data prod      # 使用系统数据目录开发（而非仓库内的 .kabegame/debug/）
 deno task dev:frontend            # 仅启动前端（不含 Tauri，端口 1420）
+deno task cli <子命令…>           # 命令行：编出 dev 同一份 debug 主程序与 kabegame-cli 再运行后者（不用写 --cli）
 ```
+
+`deno task cli` 只编 `kabegame` 与 `kabegame-cli` 两个 bin（`target-dev/debug/`），不打包插件、不编 CEF helper、不构建前端；用 dev 数据（`.kabegame/debug`，与 `deno task dev` 同一份库），命令在调用者所在的目录里跑（`INIT_CWD`），标准输出只留给命令自己，构建日志走标准错误，Ctrl+C 与退出码直达命令行进程。在子仓库（如 `src-crawler-plugins/`，它有自己的 `package.json` 任务）里要写 `deno task --cwd <主仓库根> cli …`。要给命令行进程发信号的脚本先 `deno task cli --version` 编好，再直接运行 `target-dev/debug/kabegame-cli`，不要隔着 `deno task`。
 
 桌面三平台的 `deno task dev -c kabegame` 统一走 `tauri dev`；`kabegame-cef-helper` bin 在 dev 下由 ComponentPlugin `beforeBuild` 在主程序编译前先行构建（`tauri dev` 走 `cargo run`，无法同调用多编一个 bin）；build 下由 tauri.conf.json 顶层 `bins`（fork patch 09，见 cocs/tauri/TAURI_CLI_FORK.md）驱动 `tauri build` 随主编译一并产出——cargo 收到逐个 `--bin` 而非 `--bins` 全量（cef-example 不进 release），Windows 的 helper 由 NSIS 原生装到安装根（不再 stage 进 resources/bin）。CEF framework 为构建期直链（`third/cef-rs` fork），经 `target/Frameworks` 符号链接（cef-dll-sys 自动创建，指向 `CEF_PATH`）由 dyld 解析；helper 是 exe 旁的扁平 `kabegame-cef-helper`，三平台一致。
 
@@ -23,7 +26,7 @@ Plasma 壁纸插件 `src-tauri/kabegame/packages/kabegame-plasma-wallpaper-plugi
 
 ### 构建
 ```bash
-deno task b                            # 构建全部组件（kabegame + kabegame-cli）
+deno task b                            # 构建主应用（同 -c kabegame；kabegame-cli 随它一起编进安装包）
 deno task b -c kabegame                    # 仅构建主应用
 deno task b -c kabegame --skip cargo       # 仅构建 Vue
 deno task b -c kabegame --skip vue         # 仅构建 Cargo
@@ -45,9 +48,9 @@ deno task build:web                    # Web 发布版（demo.kabegame.com）：
                                        # 见 cocs/web/CDN_MEDIA.md。
 ```
 
-对于仅含 Cargo 的 `kabegame-cli` 组件，`deno task b` 默认执行 **debug** 构建；传入 `--release` 才会执行 release 构建。主应用的桌面端/Android 构建始终通过 `tauri build`，无论是否传入 `--release` 都是 release 构建。
+主应用的桌面端 / Android 构建始终通过 `tauri build`，无论是否传入 `--release` 都是 release 构建。`deno task b` 只有 `kabegame` 一个组件；桌面构建经 tauri.conf.json 顶层 `bins` 一并编出 `kabegame-cli`（薄封装，`src-tauri/kabegame/src/bin/kabegame-cli.rs`）并装进三个平台的安装包，没有单独构建命令行的组件。
 
-`kabegame-cli` 启用了 `kabegame-core` 的 `plugin-runtime`、`ipc-client` 和 `ipc-server` feature。`plugin run <id|path.kgpg>` 优先在同数据目录的主程序中执行（因此 app 模式支持 WebView）；回退本地模式时才在 CLI 进程初始化任务与事件运行时、执行 V8 插件。两种模式都支持已安装 id 与临时 `.kgpg` 路径，并在固定进度条上方渲染任务日志。CLI 没有运行时 `--data` 参数，数据目录只由构建时的 `kabegame_data` cfg 决定：插件开发请用 `deno task b -c kabegame-cli`（不带 `--release` 默认即 `--data dev`）构建并搭配 `kabegame-plugin` skill；需要强制隔离运行时加 `--via local`。参见 `apps/docs/src/content/docs/reference/cli.md` 与 `cocs/cli/CLI_IPC.md`。
+命令行是主程序的 `--cli` 模式（`src-tauri/kabegame/src/cli/`，cargo feature `cli`，只有桌面 `standard` 打开）。`plugin run <id|path.kgpg>` 优先在同数据目录的主程序中执行（因此 app 模式支持 WebView）；回退本地模式时才在命令行进程初始化任务与事件运行时、执行 V8 插件。两种模式都支持已安装 id 与临时 `.kgpg` 路径，并在固定进度条上方渲染任务日志。命令行没有运行时 `--data` 参数，数据目录只由构建时的 `kabegame_data` cfg 决定：插件开发请用 `deno task cli`（dev 数据）并搭配 `kabegame-plugin` skill；需要强制隔离运行时加 `--via local`。参见 `apps/docs/src/content/docs/reference/cli.md` 与 `cocs/cli/CLI_IPC.md`。
 
 在 macOS 上，两个二进制文件都是位于 `target/<profile>` 中的扁平 Cargo 产物；CEF framework 通过 cef-dll-sys 创建的 `target/Frameworks` 符号链接进行解析。裸跑时 Chromium 到 exe 旁找 ANGLE，所以 `OSPlugin` 在 dev / start 前把 `libEGL.dylib`、`libGLESv2.dylib` 软链到 `target/<profile>`（缺了会退回软件合成，WebGL 与 WebGPU 都不可用）；打包版是 `.app`，走 framework 的 `Libraries`。参见 `src-tauri/tauri-runtime-kbcef/README.md`。
 
@@ -75,12 +78,12 @@ Android（`--mode android --skip vue`）使用 fork 版的 `cargo tauri android 
 
 ```bash
 .claude/skills/test-kabegame/driver.sh kabegame-core --lib kgpg   # 按名过滤 core 单测
-.claude/skills/test-kabegame/driver.sh kabegame-cli               # cli 全部测试
+.claude/skills/test-kabegame/driver.sh kabegame --lib cli::       # 命令行的测试（在主 crate 里）
 ```
 
-driver 封装了 `deno task test -c <crate> --skip vue`（crate：kabegame | kabegame-cli |
-kabegame-core），剩余参数自动补 `--` 传给 cargo test；全量套件没有既有失败（2026-11-28
-Linux 上三个 crate 都是 0 失败），看到失败就是真问题。验证改动按名过滤更快，改到进程级单例的
+driver 封装了 `deno task test -c <crate> --skip vue`（crate：kabegame | kabegame-core），
+剩余参数自动补 `--` 传给 cargo test；全量套件没有既有失败（2026-11-28 Linux 上当时的三个
+crate 都是 0 失败；命令行并入主程序后它的测试在 `kabegame` 里），看到失败就是真问题。验证改动按名过滤更快，改到进程级单例的
 初始化时跑一遍全量（带 `--no-fail-fast`）。它固定只跑 Rust——把前端混进来会污染它按
 `N passed` 累加的汇总。
 
@@ -105,7 +108,7 @@ deno task --cwd apps/kabegame test:watch            # watch 模式，改哪跑�
 | 命令 | cargo 产物目录 |
 |---|---|
 | `deno task b` | `target/` |
-| `deno task dev` / `start` / `check` / `test` | `target-dev/` |
+| `deno task dev` / `start` / `check` / `test` / `cli` | `target-dev/` |
 | rust-analyzer（VSCode 后台 `cargo check`） | `target/rust-analyzer/`（`.vscode/settings.json` 的 `rust-analyzer.cargo.targetDir`，**该文件被 gitignore，要各自在本地配**） |
 
 由 `scripts/target-dir.ts` 在 `scripts/run.ts` 的第一个 import 里按命令注入（显式设了
@@ -136,19 +139,11 @@ Linux 不 panic、静默落到 `/usr/lib/<productName>/resources`，症状是场
 代价是每个目录各存一份依赖产物（CEF / V8 / FFmpeg 都不小），换来的是「改完代码 → check →
 dev」不再每轮全量重编。
 
-**预先构建好的工具不跟着隔离走**。打包 `.kgpg` 用的 `kabegame-cli` 由 `deno task b -c kabegame-cli`
-（build 命令）产出，固定在 `target/`；dev / check / test 流程只是拿来用，所以 `target-dir.ts` 在注入
-`target-dev` 的同时用 `KABEGAME_CLI` 把它指回 `target/release`（没有就退 `target/debug`）。
-`src-crawler-plugins/package-plugin.ts` 默认按 `CARGO_TARGET_DIR` 找 cli——那是给
-`CARGO_TARGET_DIR=target-22` 的隔离构建准备的（那种场景下 cli 确实同处一个 target），不指回去的话
-dev 启动时的插件打包会报「找不到 cli `target-dev/release/kabegame-cli.exe`」。
-`kabegame-plugin` skill 用的也是 `target/debug/kabegame-cli`，路径不变。
-
-反过来，fork 的 `cargo-tauri`（`TauriCliPlugin`）**要**跟着隔离走：它是构建环节的一部分，和主构建
+fork 的 `cargo-tauri`（`TauriCliPlugin`）也跟着隔离走：它是构建环节的一部分，和主构建
 共享依赖产物，各目录内自洽才不会被 `-Awarnings` 之类的差异掀翻，代价只是 `target-dev` 里多编一份。
 
 ### 数据目录模式（`--data`）
-- `dev`（所有不带 `--release` 的命令的默认值：`dev` / `b` / `start` / `check` / `test`）：使用仓库内的 `.kabegame/debug/data`、`.kabegame/debug/cache` 和 `.kabegame/debug/tmp` 目录——与已安装应用隔离
+- `dev`（所有不带 `--release` 的命令的默认值：`dev` / `b` / `start` / `check` / `test`；`cli` 不收参数，恒为 dev）：使用仓库内的 `.kabegame/debug/data`、`.kabegame/debug/cache` 和 `.kabegame/debug/tmp` 目录——与已安装应用隔离
 - `prod`（只在带 `--release` 时成为默认值）：使用系统用户数据目录（Windows 上为 `%LOCALAPPDATA%\Kabegame`，Linux/macOS 上为 `~/.local/share/Kabegame`）
 - 默认值按 `--release` 而不是按命令区分，是为了让同一个 cargo profile 下所有命令的 `kabegame_data` cfg 一致：值一变，`kabegame` / `kabegame-core` 的 build script 就 `EnvVarChanged`，两个 crate 连同 `kabegame.exe` / `kabegame-cef-helper` 全量重编
 - 开发时使用 `--data prod` 可针对实际安装数据进行测试；release 构建中使用 `--data dev` 可实现 CI/测试隔离
@@ -178,8 +173,6 @@ deno task format                 # Prettier 格式化前端源码（apps/ 与 pa
                                  # 规则见 .cursor/rules/code-formatting.mdc；packages 范围与排除项
                                  # 见 packages/AGENTS.md
 deno task format:check           # 同上但只检查不写入（prettier --check），退出码非 0 即有文件不合规
-deno task pathql:generate        # 生成 PathQL 客户端 packages/kabegame-pathql-client/index.ts
-                                 # 生成方式与入库边界见 packages/AGENTS.md
 deno task patch deno             # 将 third/deno 重置到干净基线，然后应用完整补丁序列
 deno task patch deno -r          # 将 third/deno 重置到干净基线
 deno task patch --all --check    # 试运行所有由补丁管理器管理的 third-patches/* 序列
@@ -189,7 +182,7 @@ deno task patch cef --gen --from 05 --out third-patches/cef/06-xxx.patch
                                  # 省略 --from 取系列最后一个，--from none 以纯净基线为底
 deno task build:ffmpeg           # 从源码构建 x264（third/x264）+ FFmpeg libav* 库（本机）
                                  # x264 已内置（无需系统 libx264）；Linux 构建使用
-                                 # 执行标准/CLI Cargo 构建前必须先运行此命令。
+                                 # 执行标准版 Cargo 构建前必须先运行此命令。
                                  # 输出：bin/{platform}/{arch}/{FFmpeg,x264}-build/（已被 git 忽略）。
                                  # Linux 上仅允许 Ubuntu 22.04（glibc 最低版本 2.35，
                                  # 参见 cocs/build/LINUX_BUILD_WORKFLOW.md）；可用 KB_ALLOW_HOST_BUILD=1 绕过。
@@ -212,7 +205,7 @@ deno task build:chromium --prebuilt  # 不编：按 third/cef 打好补丁的源
                                  # 包格式按本机有什么工具挑：有 zstd + tar 就取更小的 .tar.zst，否则取内容相同的
                                  # .zip（unzip / bsdtar / Windows 的 Expand-Archive），所以 CI 上不必为它装 zstd。
                                  # 有 GH_TOKEN / GITHUB_TOKEN 就带上（放宽 API 限流）。
-                                 # .github/workflows/release.yml 用它取 CEF。
+                                 # CI 的三个桌面平台用它取 CEF。
 deno task build:wpesl2wgsl       # 把 src-tauri/wpesl2wgsl（WPE 着色器 → WGSL）编成 wasm，
                                  # 输出 bin/wasm/wpesl2wgsl/wpesl2wgsl.wasm（已被 git 忽略，与平台无关）。
                                  # 需要 rustup 目标 wasm32-unknown-unknown（缺失时报错并给出 rustup target add 命令）；
@@ -237,6 +230,17 @@ deno task build:wpefont          # 把 FreeType 2.14.3 + HarfBuzz 15.0.0 + msdfg
 deno task build:ffmpeg --target android  # 通过环境中的 NDK（NDK_HOME 等）交叉编译 aarch64 FFmpeg
                                  # 输出到已被 git 忽略的 bin/android/arm64/FFmpeg-build/（可通过
                                  # 命令重现，不提交）。执行 Android Cargo 构建/检查前必须先运行此命令。
+deno task build:v8               # 从 third/rusty_v8 胖树交叉编译 aarch64-linux-android 的 librusty_v8.a（仅 Linux，
+                                 # 首次约 15 GB），导出到 bin/android/arm64/rusty_v8-build/（git 忽略）。其余参数交给 cargo build。
+                                 # 见 third-patches/rusty_v8/README.md。
+deno task build:v8 --prebuilt    # 不编：按 Cargo.lock 的 v8 版本、仓库记录的 third/rusty_v8 提交与补丁内容算出
+                                 # rusty_v8@<指纹>，从 kabegame/kabegame-cef-builds 的 Releases 找
+                                 # `*-aarch64-linux-android-rusty_v8@<指纹>.tar.zst`，校验 sha256 后解压替换
+                                 # bin/android/arm64/rusty_v8-build/。不用检出 third/rusty_v8，宿主不限 Linux；要 zstd + tar。
+                                 # .github/workflows/build-android.yml 用它取 V8。
+deno task build:v8 --pack        # 核对胖树检出的是仓库记录的提交、补丁都打着、导出的 .a 与胖树产物相同，
+                                 # 再打成 .kabegame/release/kabegame-<版本>-aarch64-linux-android-rusty_v8@<指纹>.tar.zst
+                                 # （tar 的排序 / 属主 / 时间钉死），打印 sha256；上传到 kabegame-cef-builds 的 Release 由人来做。
 ```
 
 ### 验证流程

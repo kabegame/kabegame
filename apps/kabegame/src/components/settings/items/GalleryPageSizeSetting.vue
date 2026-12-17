@@ -10,7 +10,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import KbSegmentedControl from "@/components/common/form/KbSegmentedControl.vue";
 import { DEFAULT_GALLERY_PAGE_SIZE, GALLERY_PAGE_SIZE_OPTIONS, isGalleryPageSizeOption } from "@/utils/galleryPageSize";
 
@@ -24,8 +24,6 @@ const segmentOptions = computed(() => options.map((n) => ({ label: String(n), va
 const onChange = async (v: string) => {
   const n = Number(v);
   if (!isGalleryPageSizeOption(n)) return;
-  await set(n, {
-    source: location.pathname === "/settings" ? "settings_page" : "settings_dialog",
-  });
+  await set(n, { source: "settings_dialog" });
 };
 </script>

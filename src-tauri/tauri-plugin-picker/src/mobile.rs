@@ -12,7 +12,8 @@ use crate::models::{
     GetImageDimensionsResponse, GetImageThumbnailArgs, GetMimeTypeArgs, GetMimeTypeResponse,
     GetVideoDimensionsArgs, GetVideoDimensionsResponse, IsDirectoryArgs, IsDirectoryResponse,
     ListContentChildrenArgs, ListContentChildrenResponse, OpenFdArgs, OpenFdResponse,
-    ReadFileBytesArgs, ReadFileBytesResponse, TakePersistablePermissionArgs,
+    ReadContentHeadsArgs, ReadContentHeadsResponse, ReadFileBytesArgs, ReadFileBytesResponse,
+    TakePersistablePermissionArgs,
 };
 
 // initializes the Kotlin or Swift plugin classes
@@ -163,6 +164,20 @@ impl<R: Runtime> Picker<R> {
                     display_name,
                 },
             )
+            .await
+            .map_err(crate::Error::from)?;
+        Ok(result)
+    }
+
+    /// 逐个打开一批 `content://`，读开头最多 `length` 字节（0 = 只看能不能打开）。
+    pub async fn read_content_heads(
+        &self,
+        uris: Vec<String>,
+        length: usize,
+    ) -> crate::Result<ReadContentHeadsResponse> {
+        let result: ReadContentHeadsResponse = self
+            .0
+            .run_mobile_plugin_async("readContentHeads", ReadContentHeadsArgs { uris, length })
             .await
             .map_err(crate::Error::from)?;
         Ok(result)

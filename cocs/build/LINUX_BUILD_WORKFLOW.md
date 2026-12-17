@@ -17,14 +17,15 @@ Debian 13=2.41、Fedora 41…），报 `version 'GLIBC_2.43' not found`。
 
 | 谁 | 在哪跑 | 落点 |
 |---|---|---|
-| 开发迭代（`dev` / `check` / `test`，一律 debug） | host | `target/debug/` |
-| release 构建（`deno task b --release`） | **只在 guest** | `target/release/` |
+| 开发迭代（`dev` / `check` / `test` / `cli`，一律 debug） | host | `target-dev/debug/` |
+| release 构建（`deno task b`，桌面主程序总是 release；出货加 `--release`） | **只在 guest** | `target/release/` |
 | FFmpeg/x264 产物构建（`deno task build:ffmpeg`） | **只在 guest** | `bin/linux/x86_64/{FFmpeg,x264}-build/` |
 | chromium/CEF（`deno task build:chromium`） | host 或 guest 均可 | `$CEFBUILD`（须在仓库外） → `bin/linux/x86_64/cef-build/` |
 | rusty_v8 android（`deno task build:v8`） | host 或 guest 均可 | `bin/android/arm64/rusty_v8-build/` |
 
-- **同一个 `target/`**：debug 与 release 是 cargo 的两个 profile 子目录，`.o` 与 build-script
-  产物天然不共享，不需要独立 `CARGO_TARGET_DIR`。`target-22` 已退役。
+- **host 与 guest 共用同一棵 target**：debug 与 release 是 cargo 的两个 profile 子目录，`.o` 与 build-script
+  产物天然不共享，不需要为 guest 另设 `CARGO_TARGET_DIR`，`target-22` 已退役。（dev 系命令落在 `target-dev/`、
+  `deno task b` 落在 `target/`，这是按命令分的，与 host / guest 无关，见 `scripts/AGENTS.md`「产物目录隔离」。）
 - **同一份 FFmpeg 产物**：只保留 guest 产的那份（glibc 2.35 地板）。host 上 debug 开发直接
   链接它——低地板向上兼容，链接无碍；host 因此不再产生任何 glibc 2.43 的污染源。
 - **chromium/v8 豁免**：chromium 自带 Debian sysroot 控制 glibc 地板；v8 产物是
@@ -34,7 +35,7 @@ Debian 13=2.41、Fedora 41…），报 `version 'GLIBC_2.43' not found`。
 
 `scripts/paths.ts` 的 `requireUbuntu2204(what)` 读 `/etc/os-release`，非 Ubuntu 22.04 直接报错：
 
-- `deno task b --release`（Linux、非 android/web）→ 守卫
+- `deno task b`（Linux、非 android/web；`mode-plugin.ts` 对所有 build 生效，桌面主程序的 `tauri build` 本来就是 release）→ 守卫
 - `deno task build:ffmpeg`（Linux native 目标）→ 守卫
 
 逃生阀：`KB_ALLOW_HOST_BUILD=1`（明知在做什么时才用，例如临时验证一个不发布的构建）。
@@ -62,8 +63,6 @@ Debian 13=2.41、Fedora 41…），报 `version 'GLIBC_2.43' not found`。
     在 22.04 段错误、必须自编"的说法经实测证伪，自编 CLI 已整个停用。
   - **`cargo-tauri`**：fork 的版本必须自建，但这由 `TauriCliPlugin` 在构建流程里自动完成，
     产物落 `target/release/`，无需手工准备。
-  - `.vm/` 只留 guest 本地的构建日志与 `run-build.sh`（git 本地忽略，见 `.git/info/exclude`）。
-  - `.vm/cef-prod` 已废除：CEF distrib 就在树内 `bin/linux/x86_64/cef-build/`。
 - **guest 依赖**（apt）：`build-essential pkg-config cmake git curl file zlib1g-dev
   libssl-dev libgtk-3-dev libglib2.0-dev clang libclang-dev libayatana-appindicator3-dev
   nasm libpipewire-0.3-dev libspa-0.2-dev`；`ubuntu-test` 开了免密 sudo；加了 6G swapfile 防链接期 OOM。
@@ -113,27 +112,23 @@ sudo mount -a
 passthrough 模式按**数字 uid** 映射：host `cm`=1000 = guest `ubuntu-test`=1000，
 guest 内读写即以属主身份进行，无需额外权限配置（踩坑 7）。
 
-## 构建步骤（`.vm/run-build.sh`）
+## 构建步骤
 
-```
-ssh ubuntu22 'setsid bash /home/cm/code/kabegame/.vm/run-build.sh > \
-  /home/cm/code/kabegame/.vm/build.log 2>&1 < /dev/null &'
-```
-
-共四步。`run-build.sh` 只做 1、2、4（每段失败写不同 rc 到 `.vm/build.done`；脚本是 guest 本地文件、不入库），第 3 步的插件目前手动跑：
+在 guest 里、仓库根目录下依次执行（`ssh ubuntu22` 后 `cd /home/cm/code/kabegame`）。构建耗时长，ssh 断开会中断前台进程，
+可以放进 `tmux`，或用 `setsid <命令> > <日志> 2>&1 < /dev/null &` 放到后台：
 
 1. **重编 x264+FFmpeg**：`deno task build:ffmpeg`（踩坑 1），校验 `libx264.a` 无 `__isoc23`。
-   产物落 `bin/linux/x86_64/{FFmpeg,x264}-build/`，host 的 debug 开发也用这一份。
-2. **构建 kabegame-cli（release）**：`deno task b -c kabegame-cli --release`，并 `--version`
-   自检**能在 guest glibc 2.35 上运行**。cli 是打包 `.kgpg` 的工具，主构建的插件打包步骤
-   会调用它（踩坑 4）。
-3. **构建 Plasma 壁纸插件**：`deno task build:plasma-plugin --qt ~/Qt/6.6.3/gcc_64`，日志最后一行应是「用的 Qt
+   产物落 `bin/linux/x86_64/{FFmpeg,x264}-build/`，host 的 debug 开发也用这一份。产物已经是 guest 编的就不用每次重跑；
+   在宿主上跑过 web 构建后必须重跑（踩坑 8）。
+2. **构建 Plasma 壁纸插件**：`deno task build:plasma-plugin --qt ~/Qt/6.6.3/gcc_64`，日志最后一行应是「用的 Qt
    6.6.3」。产物在树内 `bin/linux/x86_64/plasma-wallpaper-plugin-build/package/`，下一步打包时拷进 resources；没有产物
    时 deb 照常出、只是不带插件（插件模式只在已经装过插件的 Plasma 6 上可选）。CMake 构建目录按系统与 Qt 分开
    （`cmake-r<修订>-ubuntu-22.04-6.6.3-gcc_64`），不会和 host 开发用的那份互相污染。
-4. **构建主程序 + deb + rpm**：`deno task b -c kabegame --release` → `target/release/bundle/deb/*.deb` 与
-   `target/release/bundle/rpm/*.rpm`（Linux 打包目标是 `deb` 与 `rpm`，无 appimage；rpm 见下「rpm 包」）。
-   `--release` 触发 **ReleasePlugin**：`-C codegen-units=1`、构建后自动把两个包以规范名
+3. **构建主程序 + deb + rpm**：`deno task b --release`（只有 `kabegame` 一个组件，同 `-c kabegame`）→
+   `target/release/bundle/deb/*.deb` 与 `target/release/bundle/rpm/*.rpm`（Linux 打包目标是 `deb` 与 `rpm`，无 appimage；
+   rpm 见下「rpm 包」）。命令行不用单独构建：`tauri.conf.json` 顶层 `bins` 让 `tauri build` 一并编出薄封装 `kabegame-cli`，
+   deb / rpm 的 `files` 把它装到 `/usr/bin/kabegame-cli`；打包 `.kgpg` 由 `src-crawler-plugins/package-plugin.ts` 自己完成，
+   也不需要命令行。`--release` 触发 **ReleasePlugin**：`-C codegen-units=1`、构建后自动把两个包以规范名
    `Linux-Kabegame-<mode>_<ver>_amd64.deb`（即 GitHub Release 与 AUR 用的资产名）、
    `Linux-Kabegame-<mode>_<ver>_x86_64.rpm` 复制到共享盘的 `release/`（host 直接可见），无需手拷。
 
@@ -145,9 +140,11 @@ dpkg-deb -x <deb> root
 objdump -T root/usr/bin/kabegame | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail
 # 新名符号：必须为 0
 objdump -T root/usr/bin/kabegame | grep -c __isoc23
+# 命令行薄封装在包里、能在 guest 上运行（打印 kabegame-cli <版本>）
+root/usr/bin/kabegame-cli --version
 ```
 
-## GitHub Actions（`build.yml` 的 `linux` job）
+## GitHub Actions（`build-linux.yml`）
 
 CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04（`ubuntu-22.04`），守卫直接放行，不用挂载：
 
@@ -158,9 +155,13 @@ CI 照着上面的虚拟机流程做，只是 runner 本身就是 Ubuntu 22.04�
   虚拟机里平时碰不到这个问题：wpefont 的产物在共享的树里，`--if-stale` 见指纹没变就跳过。
 - **CEF**：`build:chromium --prebuilt`，不在 CI 里编；改了 `third-patches/cef` 要先在本机编好、发到 `kabegame-cef-builds`。
 - **缓存**：FFmpeg / x264 的 `install/` 按两个子模块的提交与构建脚本缓存（`.pc` 里的绝对路径在 runner 上固定）；Qt 6.6.3 按版本缓存。
+  只有 main 存，测试标签只读（原因见 `build.yml` 的文件头）。
 - **Plasma 插件**：对着 aqtinstall 装的 Qt 6.6.3 编，产物不在就让这一步失败（打包时没有产物只告警）。
-- **检查**：打包后解开 deb，主程序、helper 与 `libcef.so` 的 `GLIBC_` 上限不得超过 2.35、不得引用 `__isoc23_*`（同「验证」），
-  插件的 `metadata.json` 要在包里。
+- **检查**：打包后解开 deb，主程序、`kabegame-cli`、helper 与 `libcef.so` 的 `GLIBC_` 上限不得超过 2.35、不得引用 `__isoc23_*`（同「验证」），
+  解出来的 `usr/bin/kabegame-cli --version` 要打印 `kabegame-cli <版本>`，rpm 里要有 `/usr/bin/kabegame-cli`，插件的 `metadata.json` 要在包里。
+- **单独跑**：四个平台各一个 `build-<平台>.yml`，推 `v<版本>-ci-test-linux.<序号>` 标签只跑 Linux（见 `release-ci-test.yml` 的文件头）。
+  `build-android.yml` 也跑在 `ubuntu-22.04` 上，但不编宿主的 FFmpeg（Android 也没有命令行）：内置插件包（`.kgpg`）从插件仓库
+  `kabegame/crawler-plugins` 的 Release 下载，取 `src-crawler-plugins` 记录的提交对应的 tag，那个提交没发版就报错停下。
 - 不用腾磁盘：runner 的系统盘 146 GB、开始时可用 87 GB（2026-12-08），删预装工具链那一步只会白白多花几分钟。
 
 ## rpm 包
@@ -229,9 +230,9 @@ host 的 debug 迭代不会污染 guest 的 release 产物。真正要防的是�
 
 **4. 构建脚本里写死的 `target/release`。** 多处曾用绝对 `ROOT/target` 而非
 `CARGO_TARGET_DIR`，导致隔离 target 构建时误用旧产物。已改为统一从 `TARGET_DIR` 取
-（见"涉及文件"）。其中 `src-crawler-plugins/package-plugin.ts` 最隐蔽：它 `spawn`
+（见"涉及文件"）。其中 `src-crawler-plugins/package-plugin.ts` 最隐蔽：它曾 `spawn`
 `target/release/kabegame-cli` 来打包 `.kgpg`——在 guest 上会去跑 **host 那份 cli**。
-修复 = 该脚本按 `CARGO_TARGET_DIR` 定位 cli + **先把 cli 构建出来**。
+4.7.2 起由这个脚本自己打包、不再 `spawn` cli，这一例不存在了。
 同类第二例：`tauri.conf.json.handlebars` 的 bundle files 源路径曾写死
 `../../target/release/kabegame-cef-helper`——修复 = component-plugin 往模板注入
 `targetDir`（= `TARGET_DIR`），模板改用 `{{targetDir}}/release/kabegame-cef-helper`。
@@ -262,7 +263,7 @@ virtiofs passthrough 按数字 uid 映射（host `cm`=1000=guest `ubuntu-test`=1
 只把 `.pc` 的 `/src` 改成本机路径**不够**：容器在 glibc 2.28 上用 `-ffast-math` 编的 `libx264.a`
 经 `<bits/math-finite.h>` 引用了 9 个 `__exp2_finite` / `__log2f_finite` / `__pow_finite` 之类的符号，
 glibc 2.31 起它们只剩非默认版本的兼容符号（`objdump -T libm.so.6` 显示为 `(GLIBC_2.15)`），新链接绑不上，
-22.04 guest 与宿主都会在链接 `kabegame` / `kabegame-cli` 时报 `undefined symbol: __exp2_finite`（引用方
+22.04 guest 与宿主都会在链接 `kabegame` 时报 `undefined symbol: __exp2_finite`（引用方
 `set.c` 的 `x264_8_cqm_init`）。FFmpeg 的六个库不受影响，但照样整套重编。
 另外容器种进来的 `install/` 归 root 所有，guest 重编前先在宿主 `sudo chown -R cm:cm bin/linux/x86_64/{FFmpeg,x264}-build/install`。
 
@@ -292,7 +293,6 @@ glibc 2.31 起它们只剩非默认版本的兼容符号（`objdump -T libm.so.6
 - `scripts/plugins/tauri-cli-plugin.ts` —— fork cargo-tauri 显式 `--target-dir`、`BIN_DIR`。
 - `scripts/plugins/component-plugin.ts` —— 模板变量 `targetDir`（helper 等 bundle files 源路径）。
 - `src-tauri/kabegame/tauri.conf.json.handlebars` —— helper 源路径 `{{targetDir}}/release/...`。
-- `src-crawler-plugins/package-plugin.ts` —— 打包 `.kgpg` 的 `CLI_EXE` 按 `CARGO_TARGET_DIR` 定位。
+- `src-crawler-plugins/package-plugin.ts` —— 自己校验清单、写出 `.kgpg`，不调用命令行（4.7.2 起，见踩坑 4）。
 - `scripts/build-ffmpeg.ts` —— x264+FFmpeg 源码构建（Linux 目标带属地守卫）。
 - `src-tauri/tauri-runtime-kbcef/README.md`、`../../third-patches/cef/README.md` —— CEF 构建/直链。
-- `.vm/run-build.sh` —— guest 内的一键构建脚本（git 本地忽略；环境由 guest 自备，仓库不下发 env 脚本）。

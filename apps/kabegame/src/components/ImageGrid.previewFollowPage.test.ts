@@ -103,7 +103,7 @@ vi.mock("@/composables/usePagedGallery", () => ({
     };
   },
 }));
-vi.mock("@/composables/useSettingKeyState", () => ({
+vi.mock("@/composables/settings/useSettingKeyState", () => ({
   useSettingKeyState: () => ({ settingValue: previewImageId, set: vi.fn(async () => {}) }),
 }));
 vi.mock("@/composables/useImageMetadataCache", () => ({

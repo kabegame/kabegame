@@ -486,7 +486,7 @@ const suggestions = computed<SurfSuggestion[]>(() => {
 /** 点候选，或用方向键选中后回车；直接回车（没选候选）由 Autocomplete 的 submit 提交输入框原文。 */
 const onSuggestionSelect = async (s: SurfSuggestion) => {
   inputUrl.value = s.value;
-  // 历史记录走 handleRecordClick（它带上记录自己的 rootUrl 语义）
+  // 历史记录走 handleRecordClick（按记录打开：站点已经开着时只切过去）
   if (s.kind === "history" && s.host) {
     const record = surfStore.records.find((r) => r.host === s.host);
     if (record) return handleRecordClick(record);
@@ -587,14 +587,16 @@ async function deleteRecordFromDetail() {
 const handleRecordClick = async (record: SurfRecord) => {
   try {
     inputUrl.value = record.rootUrl;
-    await surfStore.startSession(record.rootUrl);
-    kameMessage.success(t("surf.sessionStartSuccess"));
+    // 已经开着时只是切过去，不提示「已启动」。
+    const wasActive = isActiveSurf(record);
+    await surfStore.openRecord(record.host);
+    if (!wasActive) kameMessage.success(t("surf.sessionStartSuccess"));
   } catch (e: any) {
     kameMessage.error(e?.message || String(e) || t("surf.sessionStartFailed"));
   }
 };
 
-const isActiveSurf = (record: SurfRecord) => surfStore.sessionActive && surfStore.activeHost === record.host;
+const isActiveSurf = (record: SurfRecord) => surfStore.isSessionActive(record.host);
 
 const handleCloseSurf = async (record: SurfRecord) => {
   try {

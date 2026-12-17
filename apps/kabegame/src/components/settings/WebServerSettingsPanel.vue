@@ -93,7 +93,7 @@ import { Copy } from "@lucide/vue";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import KbNumber from "@/components/common/form/KbNumber.vue";
 import Switch from "@/components/ui/Switch.vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { kameMessage } from "@/utils/kameMessage";
 
 const { t } = useI18n();

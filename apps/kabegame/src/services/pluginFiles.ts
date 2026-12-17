@@ -1,6 +1,7 @@
-import { ref, watch, type Ref } from "vue";
+import { ref, shallowRef, watch, type Ref } from "vue";
 import { useI18n, resolveManifestDoc } from "@kabegame/i18n";
 import type { Plugin } from "@/stores/plugins";
+import { isBannerAsset } from "@/utils/assetPath";
 import { initHttpServerBaseUrl, pluginFileUrl } from "@/utils/fileUrl";
 import { invoke } from "@/api";
 import { IS_ANDROID, IS_WEB } from "@/env";
@@ -136,6 +137,35 @@ export function usePluginLocaleFile(plugin: Readonly<Ref<Plugin | null | undefin
 
 export function usePluginDescriptionTemplate(plugin: Readonly<Ref<Plugin | null | undefined>>) {
   return usePluginFile(plugin, () => plugin.value?.packageJson?.kbDescriptionTemplate ?? "");
+}
+
+/** 按清单顺序异步解析 banner 图；插件或文件缓存失效时重取。 */
+export function useBannerPreviewImages(pluginRef: Readonly<Ref<Plugin | null | undefined>>) {
+  const images = shallowRef<{ key: string; src: string }[]>([]);
+  watch(
+    [pluginRef, pluginFilesGeneration],
+    async ([plugin], _, onCleanup) => {
+      let current = true;
+      onCleanup(() => {
+        current = false;
+      });
+      images.value = [];
+      if (!plugin) return;
+      const keys = (plugin.assetKeys ?? []).filter(isBannerAsset);
+      const resolved = await Promise.all(
+        keys.map(async (key) => {
+          try {
+            return { key, src: await pluginAssetUrl(plugin, key) };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      if (current) images.value = resolved.filter((item): item is { key: string; src: string } => item !== null);
+    },
+    { immediate: true },
+  );
+  return images;
 }
 
 export function recommendedConfigPaths(plugin: Plugin): string[] {

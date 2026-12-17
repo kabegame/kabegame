@@ -1,24 +1,21 @@
 /**
- * 应用级操作：调应用命令、主窗口状态、开关预览（Vue 内部）、显示主窗口、按深链接打开图片预览、应用状态快照。
+ * 应用级操作：调应用命令、主窗口状态、开关预览、显示主窗口、按深链接打开图片预览、应用状态快照。
+ * 页面里的事都经前端挂的 dev 命令（`devCmd.ts`）。
  */
-import { randomUUID } from "node:crypto";
+import type { PreviewInfo, PreviewState } from "@kabegame/dev-mcp-bridge";
 import { hostParams, isMain, isSceneHost, isWallpaper } from "./cdp.ts";
+import { DevCmdError, devCmd } from "./devCmd.ts";
 import { DevError, badRequest, errorMessage } from "./errors.ts";
-import { evalValue, pageError } from "./page.ts";
+import { pageError } from "./page.ts";
 import type { DevSession } from "./session.ts";
 import type {
   AppState,
   MainState,
   OpenImagePreviewRequest,
   OpenImagePreviewResult,
-  PreviewInfo,
   ShowWindowResult,
   WindowFrontState,
 } from "./types.ts";
-
-async function mainTargetId(s: DevSession): Promise<string> {
-  return (await s.resolveTarget("main")).targetId;
-}
 
 /** 应用命令拒绝（invoke 的 Promise reject）。 */
 export class AppCommandError extends DevError {
@@ -28,10 +25,7 @@ export class AppCommandError extends DevError {
   }
 }
 
-/**
- * 在主窗口调 `window.__TAURI_INTERNALS__.invoke`（只调用，不包装它）。
- * 命令 reject 时抛 `AppCommandError`（422，layer `app`）。
- */
+/** 调应用命令（dev 命令 `app.invoke`）。命令 reject 时抛 `AppCommandError`（422，layer `app`）。 */
 export async function invoke<T = unknown>(
   s: DevSession,
   command: string,
@@ -42,117 +36,63 @@ export async function invoke<T = unknown>(
     throw badRequest(`command 不合法：${JSON.stringify(command)}`);
   }
   if (args === null || typeof args !== "object" || Array.isArray(args)) throw badRequest("args 要是对象");
-  const outcome = await evalValue<{ ok: boolean; value?: unknown; error?: unknown }>(
-    s,
-    await mainTargetId(s),
-    `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)}).then(
-      (value) => ({ ok: true, value: value === undefined ? null : value }),
-      (error) => ({ ok: false, error: error instanceof Error ? String(error.message) : error }),
-    )`,
-    timeoutMs,
-  );
-  if (!outcome?.ok) throw new AppCommandError(command, outcome?.error ?? "未知错误");
-  return outcome.value as T;
+  try {
+    return (await devCmd(s, "app.invoke", { command, args }, timeoutMs)) as T;
+  } catch (error) {
+    if (error instanceof DevCmdError && !error.missing) throw new AppCommandError(command, error.detail);
+    throw error;
+  }
 }
 
-/**
- * 页面里求当前图片预览弹窗的表达式（结果是 `PreviewInfo`）。依赖 Vue 内部（dev 构建才有 `__vueParentComponent`）：
- * - 弹窗是 `ImagePreviewDialog`：`exposed.previewVisible` 是开关的唯一真源，`props.image` 是目标（ImageInfo 或裸 id），
- *   `setupState.previewImage` 是它实际在画的那张；
- * - 桌面从 `.image-preview-dialog`（el-dialog 的根，首次打开后才渲染）往上找；安卓（PhotoSwipe）没有这个类，
- *   从网格 `.image-grid-container` 往上找到 `ImageGridCore`，再经它的 `previewRef` 取弹窗；
- * - 页码与持有的行取外层 `ImageGrid` 的 `exposed`（`jumpToPage`、`images`、`currentPage`、`pageSize`）。
- * keep-alive 缓存的视图不在文档里，找不到，也就不算。
- */
-export const PREVIEW_PROBE = `(() => {
-  const unref = (v) => (v && typeof v === "object" && v.__v_isRef ? v.value : v);
-  const dialogs = new Set();
-  for (const el of document.querySelectorAll(".image-preview-dialog")) {
-    let inst = el.__vueParentComponent;
-    while (inst && !(inst.exposed && "previewVisible" in inst.exposed && "close" in inst.exposed)) inst = inst.parent;
-    if (inst) dialogs.add(inst);
+const pageState = (s: DevSession, timeoutMs?: number) => devCmd(s, "app.state", {}, timeoutMs);
+
+const NO_PREVIEW: PreviewInfo = {
+  open: false,
+  imageId: null,
+  resolved: false,
+  mode: null,
+  inView: false,
+  page: null,
+  pageSize: null,
+};
+
+/** 图片预览与网格的状态（dev 命令 `preview.state`，由图片网格挂）；页面上没有网格就没有预览。 */
+async function gridState(s: DevSession, timeoutMs?: number): Promise<PreviewState> {
+  try {
+    return await devCmd(s, "preview.state", {}, timeoutMs);
+  } catch (error) {
+    if (error instanceof DevCmdError && error.missing) return { preview: NO_PREVIEW, grid: "0:.." };
+    throw error;
   }
-  for (const el of document.querySelectorAll(".image-grid-container")) {
-    let core = el.__vueParentComponent;
-    while (core && !core.setupState?.previewRef) core = core.parent;
-    const inst = core?.setupState?.previewRef?.$;
-    if (inst) dialogs.add(inst);
-  }
-  let open = null;
-  for (const inst of dialogs) {
-    if (!inst.isMounted || inst.isUnmounted) continue;
-    if (!unref(inst.exposed?.previewVisible)) continue;
-    open = inst;
-    break;
-  }
-  if (!open) return { open: false, imageId: null, resolved: false, mode: null, inView: false, page: null, pageSize: null };
-  const prop = open.props?.image;
-  const single = typeof prop === "string";
-  const imageId = single ? prop : (prop?.id ?? null);
-  const shown = unref(open.setupState?.previewImage);
-  let grid = open.parent;
-  while (grid && !(grid.exposed && "jumpToPage" in grid.exposed)) grid = grid.parent;
-  const rows = unref(grid?.exposed?.images) ?? [];
-  const inView = imageId != null && Array.isArray(rows) && rows.some((row) => row?.id === imageId);
-  const page = unref(grid?.exposed?.currentPage);
-  const pageSize = unref(grid?.exposed?.pageSize);
-  return {
-    open: true,
-    imageId: imageId == null ? null : String(imageId),
-    resolved: imageId != null && shown?.id === imageId,
-    mode: single ? "single" : inView ? "in-view" : "locating",
-    inView,
-    page: typeof page === "number" ? page : null,
-    pageSize: typeof pageSize === "number" ? pageSize : null,
-  };
-})()`;
+}
 
 /** 主窗口状态：可见性、路由、预览开没开（按预览弹窗本身）与是哪张、网格持有的行（确认收尾时没有跳页）。 */
 export async function mainState(s: DevSession): Promise<MainState> {
-  return evalValue<MainState>(
-    s,
-    await mainTargetId(s),
-    `(() => {
-      const preview = ${PREVIEW_PROBE};
-      return {
-        vis: document.visibilityState,
-        route: location.pathname + location.search,
-        preview: preview.open,
-        previewImageId: preview.open ? preview.imageId : null,
-        grid: (() => {
-          let inst = document.querySelector(".image-grid-container")?.__vueParentComponent;
-          while (inst && !inst.props?.images) inst = inst.parent;
-          const rows = inst?.props.images ?? [];
-          return rows.length + ":" + (rows[0]?.id ?? "") + ".." + (rows.at(-1)?.id ?? "");
-        })(),
-      };
-    })()`,
-  );
+  const page = await pageState(s);
+  const { preview, grid } = await gridState(s);
+  return {
+    vis: page.visibilityState,
+    route: page.route,
+    preview: preview.open,
+    previewImageId: preview.imageId,
+    grid,
+  };
 }
 
-/** 主窗口当前的预览弹窗。 */
-export async function previewInfo(s: DevSession): Promise<PreviewInfo> {
-  return evalValue<PreviewInfo>(s, await mainTargetId(s), PREVIEW_PROBE);
-}
-
-/** 开主窗口预览（依赖 Vue 内部 `openPreviewById`）。成功返回 `"ok"`，否则返回原因。 */
+/** 开主窗口预览。成功返回 `"ok"`，否则返回原因。 */
 export async function openPreview(s: DevSession, imageId: string): Promise<string> {
-  return evalValue<string>(
-    s,
-    await mainTargetId(s),
-    `(() => {
-      let inst = document.querySelector(".image-grid-container")?.__vueParentComponent;
-      while (inst && !inst.exposed?.openPreviewById) inst = inst.parent;
-      if (!inst) return "主窗口没有图片网格（不在画廊类页面）";
-      inst.exposed.openPreviewById(${JSON.stringify(String(imageId))});
-      return "ok";
-    })()`,
-  );
+  try {
+    await devCmd(s, "preview.open", { imageId: String(imageId) });
+    return "ok";
+  } catch (error) {
+    if (error instanceof DevCmdError && error.missing) return "主窗口没有图片网格（不在画廊类页面）";
+    throw error;
+  }
 }
 
-/** 关主窗口预览：先 Esc，没关掉再调 Vue 内部 `closePreview`。返回之后的主窗口状态。 */
+/** 关主窗口预览：先 Esc，没关掉再让网格自己关。返回之后的主窗口状态。 */
 export async function closePreview(s: DevSession): Promise<MainState> {
-  const targetId = await mainTargetId(s);
+  const { targetId } = await s.resolveTarget("main");
   for (const type of ["keyDown", "keyUp"]) {
     await s.sendTo(targetId, "Input.dispatchKeyEvent", {
       type,
@@ -164,16 +104,7 @@ export async function closePreview(s: DevSession): Promise<MainState> {
   await sleep(800);
   let after = await mainState(s);
   if (after.preview) {
-    await evalValue(
-      s,
-      targetId,
-      `(() => {
-        let inst = document.querySelector(".image-grid-container")?.__vueParentComponent;
-        while (inst && !inst.exposed?.closePreview) inst = inst.parent;
-        inst?.exposed.closePreview();
-        return true;
-      })()`,
-    );
+    await devCmd(s, "preview.close", {});
     await sleep(800);
     after = await mainState(s);
   }
@@ -184,13 +115,8 @@ export async function closePreview(s: DevSession): Promise<MainState> {
 
 const isFront = (state: WindowFrontState) => state.visibilityState === "visible" && state.hasFocus;
 
-async function windowFrontState(s: DevSession, targetId: string): Promise<WindowFrontState> {
-  const page = await evalValue<{ visibilityState: string; hasFocus: boolean }>(
-    s,
-    targetId,
-    `({ visibilityState: document.visibilityState, hasFocus: document.hasFocus() })`,
-    5000,
-  );
+async function windowFrontState(s: DevSession): Promise<WindowFrontState> {
+  const page = await pageState(s, 5000);
   const flag = (command: string) =>
     invoke<boolean>(s, command, { label: "main" }, 5000).then(
       (value) => (typeof value === "boolean" ? value : null),
@@ -205,12 +131,12 @@ async function windowFrontState(s: DevSession, targetId: string): Promise<Window
 }
 
 /** 轮询到「页面可见且有焦点」或超时，回最后一次的状态。可见性由 Chromium 的遮挡计算异步更新，要等一会儿。 */
-async function waitFront(s: DevSession, targetId: string, limitMs: number): Promise<WindowFrontState> {
+async function waitFront(s: DevSession, limitMs: number): Promise<WindowFrontState> {
   const started = Date.now();
-  let state = await windowFrontState(s, targetId);
+  let state = await windowFrontState(s);
   while (!isFront(state) && Date.now() - started < limitMs) {
     await sleep(150);
-    state = await windowFrontState(s, targetId);
+    state = await windowFrontState(s);
   }
   return state;
 }
@@ -223,7 +149,6 @@ async function waitFront(s: DevSession, targetId: string, limitMs: number): Prom
  */
 export async function showWindow(s: DevSession): Promise<ShowWindowResult> {
   if (s.android) throw new DevError(400, "platform", "显示主窗口只在桌面可用（当前是安卓 dev）");
-  const targetId = await mainTargetId(s);
   const steps: string[] = [];
   const call = async (command: string, args: Record<string, unknown> = {}) => {
     try {
@@ -233,23 +158,23 @@ export async function showWindow(s: DevSession): Promise<ShowWindowResult> {
       steps.push(`${command}：失败（${errorMessage(error)}）`);
     }
   };
-  const before = await windowFrontState(s, targetId);
+  const before = await windowFrontState(s);
   if (before.minimized !== false) await call("plugin:window|unminimize");
   else steps.push("plugin:window|unminimize：跳过（没最小化）");
   if (before.visible !== true) await call("plugin:window|show");
   else steps.push("plugin:window|show：跳过（已可见）");
   await call("plugin:window|set_focus");
-  let after = await waitFront(s, targetId, 2000);
+  let after = await waitFront(s, 2000);
   if (isFront(after)) return { front: true, path: "focus", before, after, steps };
 
   const onTop = await invoke<boolean>(s, "plugin:window|is_always_on_top", { label: "main" }, 5000).catch(() => null);
   if (onTop !== true) await call("plugin:window|set_always_on_top", { value: true });
   await call("plugin:window|set_focus");
-  after = await waitFront(s, targetId, 2000);
+  after = await waitFront(s, 2000);
   if (onTop !== true) {
     await call("plugin:window|set_always_on_top", { value: false });
     await sleep(300);
-    after = await windowFrontState(s, targetId);
+    after = await windowFrontState(s);
   }
   return { front: isFront(after), path: "always-on-top", before, after, steps };
 }
@@ -287,54 +212,41 @@ export async function openImagePreview(
     throw new DevError(422, "app", `图片 ${imageId} 不存在（images://gallery/by_id/${imageId} 没有行）`, { imageId });
   }
 
-  const targetId = await mainTargetId(s);
-  const marker = randomUUID();
-  const before = await evalValue<{ route: string; url: string; preview: PreviewInfo }>(
-    s,
-    targetId,
-    `(() => {
-      window.__kbDevNavMarker = ${JSON.stringify(marker)};
-      const url = new URL(location.href);
-      url.pathname = "/gallery";
-      url.searchParams.set("pvwimgid", ${JSON.stringify(imageId)});
-      return { route: location.pathname + location.search, url: url.href, preview: ${PREVIEW_PROBE} };
-    })()`,
-  );
+  const { targetId } = await s.resolveTarget("main");
+  const page = await pageState(s);
+  const before = { route: page.route, preview: (await gridState(s)).preview };
+  const url = new URL(page.url);
+  url.pathname = "/gallery";
+  url.searchParams.set("pvwimgid", imageId);
   try {
-    const nav = await s.sendTo<{ errorText?: string }>(targetId, "Page.navigate", { url: before.url }, 20_000);
-    if (nav?.errorText) throw new DevError(422, "page", `主窗口导航失败：${nav.errorText}`, { url: before.url });
+    const nav = await s.sendTo<{ errorText?: string }>(targetId, "Page.navigate", { url: url.href }, 20_000);
+    if (nav?.errorText) throw new DevError(422, "page", `主窗口导航失败：${nav.errorText}`, { url: url.href });
   } catch (error) {
     if (error instanceof DevError) throw error;
     pageError(error, "导航主窗口");
   }
 
   const deadline = started + timeoutMs;
-  const poll = async <T>(expression: string): Promise<T | null> => {
-    try {
-      return await evalValue<T>(s, targetId, expression, 5000);
-    } catch {
-      // 导航中执行上下文会换掉，求值可能失败或超时，下一轮再试
-      return null;
-    }
-  };
+  // 导航中执行上下文会换掉、新页面的命令还没挂上，求值可能失败或超时，下一轮再试
+  const poll = async <T>(read: () => Promise<T>): Promise<T | null> => read().catch(() => null);
   let loaded = false;
   while (Date.now() < deadline) {
-    const state = await poll<{ marker: string | null; ready: string }>(
-      `({ marker: window.__kbDevNavMarker ?? null, ready: document.readyState })`,
-    );
-    if (state && state.marker !== marker && state.ready === "complete") {
+    const state = await poll(() => pageState(s, 5000));
+    if (state && state.loadedAt !== page.loadedAt && state.readyState === "complete") {
       loaded = true;
       break;
     }
     await sleep(200);
   }
-  if (!loaded) throw new DevError(504, "page", `主窗口 ${timeoutMs} ms 内没重载完`, { url: before.url });
+  if (!loaded) throw new DevError(504, "page", `主窗口 ${timeoutMs} ms 内没重载完`, { url: url.href });
 
   let last: { route: string; pvwimgid: string | null; preview: PreviewInfo } | null = null;
   while (Date.now() < deadline) {
-    last = await poll(
-      `({ route: location.pathname + location.search, pvwimgid: new URLSearchParams(location.search).get("pvwimgid"), preview: ${PREVIEW_PROBE} })`,
-    );
+    last = await poll(async () => {
+      const now = await pageState(s, 5000);
+      const { preview } = await gridState(s, 5000);
+      return { route: now.route, pvwimgid: new URL(now.url).searchParams.get("pvwimgid"), preview };
+    });
     const preview = last?.preview;
     if (preview?.open && preview.imageId === imageId && preview.resolved && preview.mode !== "locating") break;
     await sleep(250);
@@ -351,7 +263,7 @@ export async function openImagePreview(
   const shown = request.show === false ? null : await showWindow(s);
   return {
     imageId,
-    before: { route: before.route, preview: before.preview },
+    before,
     route: last!.route,
     preview,
     window: shown,
@@ -383,7 +295,7 @@ export async function appState(s: DevSession): Promise<AppState> {
     // 轮播路径与位置、样式、过渡、当前壁纸都挂在壁纸目标上（目标 id → 配置）
     targets: await call("get_wallpaper_targets"),
     rotationEnabled: await call("get_wallpaper_rotation_enabled"),
-    route: await evalValue<string>(s, await mainTargetId(s), "location.pathname + location.search"),
+    route: (await pageState(s)).route,
     sceneHosts,
   };
 }

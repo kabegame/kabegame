@@ -1,0 +1,103 @@
+diff --git a/src/platform_impl/android/mod.rs b/src/platform_impl/android/mod.rs
+index 2c258313cabbb727ef915277701ff3b024d6d984..a2b805f93b926c64e4fd198a7a1d501dea8963f3 100644
+--- a/src/platform_impl/android/mod.rs
++++ b/src/platform_impl/android/mod.rs
+@@ -734,7 +734,7 @@ impl Window {
+   }
+ 
+   pub fn outer_size(&self) -> PhysicalSize<u32> {
+-    MonitorHandle.size()
++    window_metrics_size(ndk_glue::activity_window_manager(self.activity_id))
+   }
+ 
+   pub fn set_min_inner_size(&self, _: Option<Size>) {}
+@@ -960,6 +960,46 @@ pub(crate) use crate::icon::NoIcon as PlatformIcon;
+ #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+ pub struct MonitorHandle;
+ 
++/// Size reported by the given window manager, or zero if it cannot be read.
++fn window_metrics_size(window_manager: Option<ndk_glue::GlobalRef>) -> PhysicalSize<u32> {
++  let zero = PhysicalSize::new(0, 0);
++
++  // TODO decide how to get JNIENV
++  let Some(window_manager) = window_manager else {
++    return zero;
++  };
++  let Some(ctx) = ndk_glue::main_android_context() else {
++    return zero;
++  };
++  let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.java_vm.cast()) }) else {
++    return zero;
++  };
++  let Ok(mut env) = vm.attach_current_thread() else {
++    return zero;
++  };
++
++  // The event loop thread never returns to Java, so without a frame the local references (which
++  // keep the activity alive through its window metrics) would never be released.
++  let size = env.with_local_frame(16, |env| -> jni::errors::Result<_> {
++    let sdk_int = env
++      .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
++      .i()?;
++
++    Ok(if sdk_int >= 30 {
++      current_window_metrics_size(env, window_manager.as_obj())
++    } else {
++      legacy_display_metrics_size(env, window_manager.as_obj())
++    })
++  });
++
++  // any of the steps above, including pushing the frame, may have left an exception pending
++  if env.exception_check().unwrap_or(false) {
++    let _ = env.exception_clear();
++  }
++
++  size.ok().flatten().unwrap_or(zero)
++}
++
+ fn current_window_metrics_size(
+   env: &mut jni::JNIEnv<'_>,
+   window_manager: &jni::objects::JObject<'_>,
+@@ -1023,40 +1063,8 @@ impl MonitorHandle {
+   }
+ 
+   pub fn size(&self) -> PhysicalSize<u32> {
+-    // TODO: support multi-window (main_window_manager might be incorrect)
+-
+-    // TODO decide how to get JNIENV
+-    let window_manager = ndk_glue::main_window_manager();
+-    let Some(w) = window_manager.as_ref() else {
+-      return PhysicalSize::new(0, 0);
+-    };
+-    let Some(ctx) = ndk_glue::main_android_context() else {
+-      return PhysicalSize::new(0, 0);
+-    };
+-    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.java_vm.cast()) }) else {
+-      return PhysicalSize::new(0, 0);
+-    };
+-    let Ok(mut env) = vm.attach_current_thread() else {
+-      return PhysicalSize::new(0, 0);
+-    };
+-    let window_manager = w.as_obj();
+-
+-    let sdk_int = env
+-      .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")
+-      .and_then(|v| v.i())
+-      .unwrap_or(0);
+-
+-    let metrics_size = if sdk_int >= 30 {
+-      current_window_metrics_size(&mut env, window_manager)
+-    } else {
+-      legacy_display_metrics_size(&mut env, window_manager)
+-    };
+-
+-    if metrics_size.is_none() && env.exception_check().unwrap_or(false) {
+-      let _ = env.exception_clear();
+-    }
+-
+-    metrics_size.unwrap_or(PhysicalSize::new(0, 0))
++    // a monitor is not tied to an activity, any window manager will do
++    window_metrics_size(ndk_glue::main_window_manager())
+   }
+ 
+   pub fn position(&self) -> PhysicalPosition<i32> {

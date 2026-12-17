@@ -9,7 +9,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { useSettingKeyState } from "../../../composables/useSettingKeyState";
+import { useSettingKeyState } from "../../../composables/settings/useSettingKeyState";
 import { type AppSettingKey } from "../../../stores/settings";
 import KbSegmentedControl from "../../common/form/KbSegmentedControl.vue";
 

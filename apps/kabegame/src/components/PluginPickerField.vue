@@ -131,7 +131,6 @@ import HoverRevealPanel from "@/components/common/HoverRevealPanel.vue";
 import Combobox from "@/components/ui/Combobox.vue";
 import PluginLabelTags from "@/components/plugin/PluginLabelTags.vue";
 import PluginQuickPreviewPanel, { type QuickPreviewPluginLike } from "@/components/plugin/PluginQuickPreviewPanel.vue";
-import { bannerPreviewImages } from "@/utils/assetPath";
 import { VERSION_INCOMPATIBLE_LABEL_ID, type PluginLabel } from "@/stores/pluginLabels";
 import { useUiStore } from "@/stores/ui";
 import { usePluginStore, type Plugin } from "@/stores/plugins";
@@ -225,7 +224,7 @@ function quickPreviewProps(plugin: Plugin) {
   return {
     plugin: { ...plugin, labels: labelsFor(plugin) } as QuickPreviewPluginLike,
     iconSrc: pluginStore.pluginIconSrc(plugin.id),
-    images: bannerPreviewImages(plugin),
+    bannerPlugin: plugin,
   };
 }
 

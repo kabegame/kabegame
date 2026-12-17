@@ -9,7 +9,7 @@
 - `src-tauri/kabegame/src/commands/app_logs.rs`：`get_app_logs` / `start_app_log_stream` / `stop_app_log_stream` / `open_logs_dir`。
 - `src-tauri/kabegame/src/web/server.rs`（`GET /logs`）、`web/dispatch.rs`（`get_app_logs`）。
 - `src-tauri/kabegame-core/src/ipc/ipc.rs`（`IpcRequest::AppLogs`）、`ipc/events.rs`（`AppEvent::Log`、`AppEventKind::default_kinds`）。
-- `src-tauri/kabegame-cli/src/log_tail.rs`：`log tail`。
+- `src-tauri/kabegame/src/cli/log_tail.rs`：命令行的 `log tail`（命令行是主程序的 `--cli` 模式，订阅器装配在 `src-tauri/kabegame/src/cli/mod.rs`）。
 - 前端：`apps/kabegame/src/utils/logger.ts`、`services/appLogs.ts`、`stores/appLogs.ts`、`components/logs/AppLogDialog.vue`，工具箱条目在 `header/globalToolsRegistry.ts`。
 
 ## 订阅器结构
@@ -43,7 +43,7 @@ KABEGAME_LOG=info                              # 依赖 crate 默认级别改为
 
 - 目录 `AppPaths::logs_dir()` = `<data_dir>/logs`（dev 为 `.kabegame/debug/data/logs`），文件名 `kabegame.YYYY-MM-DD.log`，日期由 `tracing-appender` 按 **UTC** 切分；行内时间戳是本地时区。保留 14 个文件（`logging::MAX_LOG_FILES`）。
 - 直接用 `RollingFileAppender` 同步写，不用 `tracing_appender::non_blocking`：发布版是 `panic = "abort"`，后台写线程的 guard 放在 static 里永远不会 drop，崩溃前最后几行必丢；info 级别写入量小，同步写可以接受。
-- 订阅器在 `run()` 开头就装好，但 `AppPaths` 要等 `tauri-plugin-pathes` setup 后才有，所以文件层晚绑定：`init_pre` 第一步调用 `logging::attach_log_dir`（Web 在 `init_app_paths_for_web` 之后）。绑定前的日志只在控制台和环形缓冲里。
+- 订阅器在 `run()` 开头就装好，但 `AppPaths` 要等 `tauri-plugin-pathes` setup 后才有，所以文件层晚绑定：`init_pre` 第一步调用 `logging::attach_log_dir`（Web 在 `core_init::init_headless_paths` 之后）。绑定前的日志只在控制台和环形缓冲里。
 - CLI 不绑定文件，只打 stderr；CLI 面向用户的输出仍走 stdout。
 - 控制台与文件共用 `logging/format.rs` 的单行格式 `时间 级别 target: 消息 k=v`，与查看器「复制」、CLI `log tail` 一致；不打印 span。不用 tracing-subscriber 的默认格式，是因为它会把前端日志打成 `log{w=main}: : 消息 =<调用位置>`（插件的空 target、外层 span 与空名字段）；这里与 `AppLogLayer` 共用 `record_target` / `RecordVisitor`，同样改写成 `webview:<窗口>` 并丢掉位置字段。
 - `install_panic_hook` 在原 hook 之前记一条 `kabegame::panic` 的 error（线程名、位置、消息）。

@@ -44,12 +44,11 @@ Kabegame 的**唯一正规校验入口**。`deno task check` 会先注入 `CEF_P
 
 # Android 交叉检查（cargo check --target aarch64-linux-android）——需额外前置，见 Gotchas
 .claude/skills/check-kabegame/driver.sh --mode android --skip vue
-
-# 换组件
-.claude/skills/check-kabegame/driver.sh -c kabegame-cli
 ```
 
-不给 `-c` 时默认补 `-c kabegame`；其余参数原样透传给 `deno task check`。
+不给 `-c` 时默认补 `-c kabegame`；其余参数原样透传给 `deno task check`。`deno task check` 现在只有
+`kabegame` 一个组件：命令行并入了主程序（`src-tauri/kabegame/src/cli/`，cargo feature `cli`，桌面 `standard`
+打开），`-c kabegame` 就把它一起查了；`kabegame-cli` 组件已删除，driver 收到这个组件名直接报错退出。
 
 **输出**：末尾固定一段汇总，只需要看它——
 

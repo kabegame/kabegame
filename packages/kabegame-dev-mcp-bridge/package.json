@@ -1,0 +1,9 @@
+{
+  "name": "@kabegame/dev-mcp-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "dev 命令的类型：应用前端与 kabegame-dev MCP（含 vite 上的 kabegame-dev 插件）共用。",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts"
+}

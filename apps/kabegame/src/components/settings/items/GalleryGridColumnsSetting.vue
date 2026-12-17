@@ -26,7 +26,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { useUiStore } from "@/stores/ui";
 import KbNumber from "@/components/common/form/KbNumber.vue";
 import Switch from "@/components/ui/Switch.vue";

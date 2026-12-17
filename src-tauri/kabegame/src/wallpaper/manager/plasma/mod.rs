@@ -152,6 +152,10 @@ impl<R: Runtime> WallpaperManager for PlasmaPluginWallpaperManager<R> {
         switched.and(cleaned)
     }
 
+    fn recover_offscreen_dmabuf(&self, expected_gen: u64, label: &str) -> Result<(), String> {
+        self.window.recover_offscreen_dmabuf(expected_gen, label)
+    }
+
     fn init(&self) -> Result<(), String> {
         // 先建离屏窗口与流，再切插件：插件一加载就能找到节点
         let initialized = self.window.init();

@@ -125,7 +125,7 @@ export async function crawl(common, custom) {
 
 ## 开发循环
 
-整个循环只依赖 `kabegame-cli` 和已安装的 Kabegame 应用。CLI 不随应用安装，先按 [打包与发布 · 准备 kabegame-cli](/dev/packaging/#准备-kabegame-cli) 从 GitHub Releases 下载与应用同版本的 CLI。
+整个循环只依赖已安装的 Kabegame 应用：`kabegame-cli` 随应用一起安装，不用另外下载。它装在哪、怎么放进 `PATH`，见 [打包与发布 · 准备 kabegame-cli](/dev/packaging/#准备-kabegame-cli)。
 
 ### 1. 生成模板
 
@@ -165,7 +165,7 @@ Kabegame 应用正在运行时，CLI 会把任务交给应用执行，任务也�
 kabegame-cli plugin import ../my-plugin.kgpg
 ```
 
-发布版 CLI 和应用共用同一个系统用户数据目录，装好后应用里就能看到这个插件。也可以直接把 `.kgpg` 拖进应用，见下文 [在应用中导入插件](#在应用中导入插件)。
+命令行和应用共用同一个系统用户数据目录，装好后应用里就能看到这个插件。也可以直接把 `.kgpg` 拖进应用，见下文 [在应用中导入插件](#在应用中导入插件)。
 
 ## 打包与发布
 

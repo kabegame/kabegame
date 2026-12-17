@@ -33,7 +33,7 @@
 import { computed } from "vue";
 import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
 import { useI18n } from "@kabegame/i18n";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import { BUILTIN_COLOR_THEMES, colorThemeName, findColorTheme } from "@/theme/colorTheme";
 
 const { locale } = useI18n();
@@ -45,8 +45,6 @@ const currentId = computed(() => findColorTheme(settingValue.value as string | u
 
 const onChange = async (id: unknown) => {
   if (typeof id !== "string" || id === currentId.value) return;
-  await set(id, {
-    source: location.pathname === "/settings" ? "settings_page" : "settings_dialog",
-  });
+  await set(id, { source: "settings_dialog" });
 };
 </script>

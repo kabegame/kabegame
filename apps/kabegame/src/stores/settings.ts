@@ -74,13 +74,6 @@ export interface AppSettings {
   wpeSceneForceRender: boolean;
   /** WPE 安装目录（桌面）：为空时后端自动查找并写入，用户可覆盖 */
   wpeEngineDir: string | null;
-  windowState: {
-    x: number | null;
-    y: number | null;
-    width: number;
-    height: number;
-    maximized: boolean;
-  } | null;
 
   /** 导入插件推荐运行配置时是否默认启用定时（默认 true） */
   importRecommendedScheduleEnabled: boolean;

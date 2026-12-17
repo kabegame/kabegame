@@ -138,18 +138,19 @@
             :failure="loadFailure"
           />
         </Transition>
-        <!-- 显示不了：覆盖层收起后，红字原因留在缩略图底部（用户定），直到实时画面出来或换图 -->
+        <!-- 显示不了：进度覆盖层收起后，红字原因留在缩略图正中（用户定，2026-12-11 由底部改到正中），直到实时画面出来或换图 -->
         <Transition enter-active-class="transition-opacity duration-300" enter-from-class="opacity-0">
           <WpeLoadingOverlay
             v-if="wallpaperFailureCaption"
             class="absolute inset-0 z-4"
-            placement="bottom"
+            variant="caption"
             :scene="isWpeScene"
             :value="1"
             :stage="loadStage"
             :failure="loadFailure"
-            :force-render-prompt="forceRenderPrompt"
-            @force-render="emit('wallpaperForceRender')"
+            :remedy="failureRemedy"
+            :remedy-clickable="offerFailureRemedy"
+            @remedy="onFailureRemedy"
           />
         </Transition>
       </template>
@@ -201,9 +202,12 @@ import { Film, Image as ImageIcon } from "@lucide/vue";
 import ImageNotFound from "../common/ImageNotFound.vue";
 import WpeWallpaperContent from "../wallpaper/WpeWallpaperContent.vue";
 import WpeLoadingOverlay from "../wallpaper/WpeLoadingOverlay.vue";
+import { SCENE_ASSETS_MISSING } from "../wallpaper/targetKind";
+import { openSettings } from "../../composables/settings/useSettingsEntry";
 import { useWpeLoadProgress } from "../../composables/useWpeLoadProgress";
+import { kbEvent$ } from "../../services/kbEvents/eventSource";
 import type { ViewportPoint } from "../wallpaper/wpeContextMenu";
-import type { Mode, WallpaperPlayback, WallpaperTarget, WpeVideoProps } from "../wallpaper/types";
+import type { Mode, WallpaperPlayback, WallpaperTarget, WpeFailureRemedy, WpeVideoProps } from "../wallpaper/types";
 import {
   displayImageMimeType,
   isVideoMediaType,
@@ -325,11 +329,11 @@ interface Props {
    */
   playback?: WallpaperPlayback;
   /**
-   * 只对场景的 wallpaper 形态生效：显示不了、红字原因留在底部时，原因下面给「我就要看」链接（emit `wallpaperForceRender`，
-   * 调用方确认后打开强制渲染）。只有预览给 true：桌面的点击落在桌面上、应用背景不交互，都点不到；桌面（壁纸变体）改给一行
-   * 文字指向壁纸设置，应用背景一律强制渲染（`playback.sceneSettings.forceRender`），不给提示。
+   * 只对场景的 wallpaper 形态生效：显示不了、红字原因留在缩略图上时，原因下面给补救的链接：「我就要看」（emit `wallpaperForceRender`，
+   * 调用方确认后打开强制渲染），找不到 WPE 安装目录时是「打开设置」（直接打开，定位到那一项）。只有预览给 true：桌面的点击落在桌面上、
+   * 应用背景不交互，都点不到；桌面（壁纸变体）改给一行文字指向壁纸设置，应用背景不给。
    */
-  offerForceRender?: boolean;
+  offerFailureRemedy?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -345,7 +349,7 @@ const props = withDefaults(defineProps<Props>(), {
   variant: "default",
   wpeVideo: undefined,
   wallpaperTarget: null,
-  offerForceRender: false,
+  offerFailureRemedy: false,
 });
 
 /** 拖拽落盘的建议文件名：跟随当前实际加载的 source，退回 displayName / id。 */
@@ -427,7 +431,7 @@ const emit = defineEmits<{
   wallpaperFail: [reasons: string[]];
   /** wallpaper 形态：网页 / 场景壁纸里点了右键，坐标是本页面视口（见 `wpeContextMenu.ts`） */
   wallpaperContextmenu: [point: ViewportPoint];
-  /** 场景显示不了时点了「我就要看」（`offerForceRender`）：调用方确认后打开这张壁纸的强制渲染 */
+  /** 场景显示不了时点了「我就要看」（`offerFailureRemedy`）：调用方确认后打开这张壁纸的强制渲染 */
   wallpaperForceRender: [];
   /** 壁纸变体：当前画面换了（缩略层、原图层、视频出来），`displaySource()` 可能变了（桌面平铺重取图源） */
   displayChange: [];
@@ -622,7 +626,7 @@ let wallpaperReadySent = false;
 const isWpeScene = computed(() => isWpeSceneType(props.image.type));
 /** 进度覆盖层收起了：实时画面出来或确定显示不了之后，条走满、停 WALLPAPER_PROGRESS_HOLD_MS 再淡出。 */
 const loadSettled = ref(false);
-/** 显示不了的原因（`fail(reasons)`）：覆盖层先变红，收起后留在缩略图底部。 */
+/** 显示不了的原因（`fail(reasons)`）：覆盖层先变红，收起后留在缩略图正中。 */
 const loadFailure = ref<string[] | null>(null);
 let loadSettleTimer: number | undefined;
 
@@ -685,7 +689,7 @@ const isLost = computed(() => {
 
 /** wallpaper 形态的进度覆盖层显示中：跑实时画面、没丢失、还没收起（`settleLoad`） */
 const wallpaperLoading = computed(() => WPE_LIVE && mode.value === "wallpaper" && !isLost.value && !loadSettled.value);
-/** 失败原因留在缩略图底部：覆盖层收起之后、实时画面出来之前 */
+/** 失败原因留在缩略图正中：覆盖层收起之后、实时画面出来之前 */
 const wallpaperFailureCaption = computed(
   () =>
     WPE_LIVE &&
@@ -696,18 +700,27 @@ const wallpaperFailureCaption = computed(
     loadFailure.value !== null,
 );
 /**
- * 底部红字原因下面的强制渲染提示（用户定）：场景、还没开强制渲染、原因不是超时或宿主不可用（这两类是宿主卡住或起不来，强制也
- * 没用；开了强制还失败的是真画不出来）时，预览（`offerForceRender`）给「我就要看」链接，桌面（壁纸变体）给指向壁纸设置的文字，
- * 别处（应用背景本来就强制）不给。
+ * 红字原因下面的补救（用户定），只给场景：
+ * - 找不到 WPE 安装目录 → 打开设置，定位到「Wallpaper Engine 目录」；
+ * - 还没开强制渲染 → 强制渲染。超时、宿主不可用除外（宿主卡住或起不来，强制也没用）；开了强制还失败的是真画不出来，也不给。
+ *
+ * 预览（`offerFailureRemedy`）给链接，桌面（壁纸变体）点不到、给指路的文字，别处（应用背景）不给。
  */
-const forceRenderPrompt = computed<"action" | "settings" | null>(() => {
+const failureRemedy = computed<WpeFailureRemedy | null>(() => {
   if (!isWpeScene.value || !wallpaperFailureCaption.value) return null;
+  if (!props.offerFailureRemedy && !isWallpaperVariant.value) return null;
+  const reasons = loadFailure.value ?? [];
+  if (reasons.includes(SCENE_ASSETS_MISSING)) return "openSettings";
   if (props.playback?.sceneSettings?.forceRender) return null;
-  if ((loadFailure.value ?? []).some((reason) => reason === "render:timeout" || reason.startsWith("host:")))
-    return null;
-  if (props.offerForceRender) return "action";
-  return isWallpaperVariant.value ? "settings" : null;
+  if (reasons.some((reason) => reason === "render:timeout" || reason.startsWith("host:"))) return null;
+  return "forceRender";
 });
+
+/** 强制渲染要调用方确认、写这张壁纸的预览设置，所以往上抛；打开设置是全局动作，直接打开 */
+function onFailureRemedy() {
+  if (failureRemedy.value === "openSettings") openSettings({ focus: "wpeEngineDir" });
+  else if (failureRemedy.value === "forceRender") emit("wallpaperForceRender");
+}
 const {
   value: loadValue,
   stage: loadStage,
@@ -751,11 +764,28 @@ watch(
  * 这里回到加载初态、进度从 0 重走，不然打开后要等宿主整场重载完才有反应、看着像没生效。网页壁纸不看它，不重挂。
  */
 const wallpaperForced = computed(() => isWpeScene.value && !!props.playback?.sceneSettings?.forceRender);
+/** 找不到 WPE 安装目录之后重试的次数（见下面的 `engineMissing`），同样是刷新键的一部分。 */
+const engineRetry = ref(0);
 const wallpaperContentKey = computed(
-  () => `wallpaper:${props.image.id}:${wallpaperForced.value ? "forced" : "normal"}`,
+  () => `wallpaper:${props.image.id}:${wallpaperForced.value ? "forced" : "normal"}:${engineRetry.value}`,
 );
 watch(wallpaperForced, () => {
   if (mode.value === "wallpaper") restartWallpaperLoad();
+});
+
+/**
+ * 因为找不到 WPE 安装目录而显示不了时，盯着这一项设置：用户指定了目录（或从 Steam 拉取完写进设置）就从头加载一遍，不用关掉再打开。
+ * 只在这种失败期间订阅（网格里成百上千个本组件都不订）；走后端事件而不是设置 store，壁纸窗口不装那个 store。
+ */
+const engineMissing = computed(() => !!loadFailure.value?.includes(SCENE_ASSETS_MISSING));
+watch(engineMissing, (missing, _previous, onCleanup) => {
+  if (!missing) return;
+  const subscription = kbEvent$<{ changes?: Record<string, unknown> }>("setting-change").subscribe((event) => {
+    if (!Object.prototype.hasOwnProperty.call(event.payload.changes ?? event.payload, "wpeEngineDir")) return;
+    engineRetry.value++;
+    restartWallpaperLoad();
+  });
+  onCleanup(() => subscription.unsubscribe());
 });
 
 // wallpaper 形态换封面：缩略层从新封面重来（实时画面不受影响）
@@ -812,7 +842,7 @@ const onWallpaperLive = () => {
   settleLoad();
 };
 
-/** 实时画面显示不了：当原图加载失败，缩略层留着（缩略也死了 isLost 接手），原因先红字显示、再留在底部 */
+/** 实时画面显示不了：当原图加载失败，缩略层留着（缩略也死了 isLost 接手），原因先红字显示、再留在缩略图正中 */
 const onWallpaperFail = (reasons: string[]) => {
   wallpaperLive.value = false;
   wallpaperFailed.value = true;

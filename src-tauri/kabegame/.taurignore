@@ -1,5 +1,4 @@
 # kabegame 组件 dev 时排除的目录，避免无关 workspace 成员触发重建
-../kabegame-cli/
 ./resources/
 # Android Studio 工程（Gradle 的构建产物在里面；stock 的 gen/ 是 tauri-cli 内置忽略的，搬出来后要自己写）
 ./packages/kabegame-android/

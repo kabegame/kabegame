@@ -1,18 +1,23 @@
 name: Release (CI test)
 
-# 测试期的构建验证：只认 `v<版本>-ci-test.<序号>` 标签（如 v4.7.1-ci-test.1，同一版本可以反复打），
-# 构建后把三个平台的安装包挂成 workflow artifact，**不建 GitHub Release**。
+# 测试期的构建验证，由测试标签触发，把安装包挂成 workflow artifact，**不建 GitHub Release**：
+#
+#   v<版本>-ci-test.<序号>           四个平台全跑，如 v4.7.2-ci-test.1
+#   v<版本>-ci-test-<平台>.<序号>    只跑一个平台，如 v4.7.2-ci-test-android.1
+#
+# 平台是 macos / linux / windows / android；<版本> 要与 Cargo.toml 一致；同一版本可以反复打，序号不同就行。
+# 测试标签只读 main 的缓存、自己不存（见 build.yml）。
 #
 # 为什么测试包不能发成主仓库的 pre-release：4.7.0 及更早的应用内更新不跳过预发布，还把 `-` 后缀
 # 丢掉（v4.7.1-ci-test.1 当成 4.7.1），发了就会提示用户升级到测试包。跳过 prerelease 是 4.7.1
 # 起才有的，见 cocs/updater/AUTO_UPDATE_FLOW.md。
 #
-# 正式发布走 release.yml（同一套构建，另加打 tag、建 Release 与 changelog 归档）。它的触发器
-# 已经从 tag 换成 push main，本工作流仍然由测试标签触发，照常能读到 main 上的构建缓存。
+# 正式发布走 release.yml（同一套构建，另加打 tag、建 Release 与 changelog 归档），由推到 main 触发。
 on:
   push:
     tags:
-      - "v*.*.*-ci-test.*"
+      # 故意写得宽：平台名打错、漏了序号的标签也要触发，由 select 报错，而不是静悄悄什么都不跑
+      - "v*.*.*-ci-test*"
 
 permissions:
   contents: read
@@ -22,7 +27,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  select:
+    name: Select platform
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      platform: ${{ steps.select.outputs.platform }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Read the platform from the tag
+        id: select
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          release_tag="${TAG%%-ci-test*}"
+          suffix="${TAG#"$release_tag-ci-test"}"
+          case "$suffix" in
+            .?*) platform=all ;;
+            -macos.?* | -linux.?* | -windows.?* | -android.?*)
+              platform="${suffix#-}"
+              platform="${platform%%.*}"
+              ;;
+            *)
+              echo "::error::Tag $TAG is neither v<version>-ci-test.<n> nor v<version>-ci-test-<macos|linux|windows|android>.<n>"
+              exit 1
+              ;;
+          esac
+
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          echo "tag: $TAG, Cargo.toml: $version, platform: $platform"
+          if [ "$release_tag" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match Cargo.toml version $version (run deno task set-version v<version> first)"
+            exit 1
+          fi
+          echo "platform=$platform" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: select
     uses: ./.github/workflows/build.yml
     with:
       tag: ${{ github.ref_name }}
+      platform: ${{ needs.select.outputs.platform }}
+    # Android 的 APK 签名 secret
+    secrets: inherit

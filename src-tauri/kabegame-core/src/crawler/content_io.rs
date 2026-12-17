@@ -26,6 +26,13 @@ pub trait ContentIoProvider: Send + Sync {
     async fn get_mime_type(&self, uri: &str) -> Result<Option<String>, String>;
     async fn list_children(&self, uri: &str) -> Result<Vec<ContentEntry>, String>;
     async fn read_file_bytes(&self, uri: &str) -> Result<Vec<u8>, String>;
+    /// 逐个打开一批 content:// URI，读开头最多 `length` 字节，与 `uris` 同序；打不开或读不出的
+    /// （已删除、没有权限等）为 `None`，`length` 为 0 时只看能不能打开。查询本身失败返回 `Err`，不代表文件没了。
+    async fn read_heads(
+        &self,
+        uris: &[String],
+        length: usize,
+    ) -> Result<Vec<Option<Vec<u8>>>, String>;
     /// 打开 content:// URI 返回 detach 的原始 fd。调用方拥有该 fd 并负责关闭；
     /// 用于让进程内 FFmpeg 经 `/proc/self/fd/N` 读取视频（取代慢速 Kotlin 编码）。
     async fn open_fd(&self, uri: &str) -> Result<i32, String>;

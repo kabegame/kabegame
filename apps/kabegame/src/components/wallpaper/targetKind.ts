@@ -35,6 +35,17 @@ export function isSceneTarget(target: WallpaperTarget): boolean {
   return normalizedType(target) === "x-wpe/scene";
 }
 
+/**
+ * 场景壁纸找不到 WPE 安装目录时的退回原因（场景编译的能力键），宿主（`apps/wpe-scene/src/host.ts` 的 `SCENE_ASSETS_MISSING`）
+ * 报同一个键。内置着色器、材质与脚本基类都在 `<WPE 安装目录>/assets` 里，没有它任何场景都编不出来，强制渲染也没用。
+ */
+export const SCENE_ASSETS_MISSING = "assets:missing";
+
+/** 场景壁纸的目标没有 `sceneAssets`：后端没找到 WPE 安装目录，或设置里的目录失效（见 `WallpaperTarget.sceneAssets`）。 */
+export function isSceneEngineMissing(target: WallpaperTarget): boolean {
+  return isSceneTarget(target) && !target.sceneAssets?.length;
+}
+
 /** 是否按视频播放：优先看行类型，缺失时回退旧扩展名逻辑。 */
 export function isVideoTarget(target: WallpaperTarget): boolean {
   const type = normalizedType(target);

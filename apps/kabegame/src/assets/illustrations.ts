@@ -1,20 +1,9 @@
-// 插画按模式选版本：web 从 CDN 下载，用按显示尺寸（3 倍屏）压缩的 WebP；
-// 本地模式随安装包分发，用原图。IS_WEB 是编译期常量，另一份在代码里被折叠掉，
-// 其资源文件由 vite.config.ts 的 dropUnreferencedSrcAssets 从产物中删除。
-import { IS_WEB } from "@/env";
-import kamechanStandPng from "./kamechan/stand.png";
-import kamechanStandWebp from "./kamechan/stand.webp";
-import kamechanWavePng from "./kamechan/wave.png";
-import kamechanWaveWebp from "./kamechan/wave.webp";
-import lostPng from "./lost.png";
-import lostWebp from "./lost.webp";
-import albumEmptyPng from "./album-empty.png";
-import albumEmptyWebp from "./album-empty.webp";
-import swimPng from "./swim.png";
-import swimWebp from "./swim.webp";
+// 插画：都是按界面显示尺寸的 3 倍压缩的 WebP。新加插画照这个来，不要放未压缩的 PNG 原图：
+// 它们进每个平台的安装包，Web 版还要从 CDN 下载。
+import kamechanStandImageUrl from "./kamechan/stand.webp";
+import kamechanWaveImageUrl from "./kamechan/wave.webp";
+import lostImageUrl from "./lost.webp";
+import albumEmptyImageUrl from "./album-empty.webp";
+import swimImageUrl from "./swim.webp";
 
-export const kamechanStandImageUrl = IS_WEB ? kamechanStandWebp : kamechanStandPng;
-export const kamechanWaveImageUrl = IS_WEB ? kamechanWaveWebp : kamechanWavePng;
-export const lostImageUrl = IS_WEB ? lostWebp : lostPng;
-export const albumEmptyImageUrl = IS_WEB ? albumEmptyWebp : albumEmptyPng;
-export const swimImageUrl = IS_WEB ? swimWebp : swimPng;
+export { albumEmptyImageUrl, kamechanStandImageUrl, kamechanWaveImageUrl, lostImageUrl, swimImageUrl };

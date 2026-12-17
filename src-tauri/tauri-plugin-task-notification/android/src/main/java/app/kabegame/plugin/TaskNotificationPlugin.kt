@@ -13,6 +13,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 
 /** Activity 在 onCreate 前注册的通知权限 launcher，供插件在用户启动任务时调用。 */
 interface TaskNotificationPermissionHost {
@@ -22,8 +23,9 @@ interface TaskNotificationPermissionHost {
 @TauriPlugin
 class TaskNotificationPlugin(private val activity: Activity) : Plugin(activity) {
 
-    private val permissionLauncherHost: TaskNotificationPermissionHost? =
-        activity as? TaskNotificationPermissionHost
+    /** 取 Tauri 的当前 Activity（主界面每次 onCreate 都把自己设成它）：构造时的 activity 在主界面重建后是旧实例。 */
+    private val permissionLauncherHost: TaskNotificationPermissionHost?
+        get() = (PluginManager.activity ?: activity) as? TaskNotificationPermissionHost
     private val pendingPermissionInvokes = mutableListOf<Invoke>()
 
     /** downloadId → 子通知 ID（稳定映射，便于 upsert / 取消）。 */

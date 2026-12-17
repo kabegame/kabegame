@@ -63,7 +63,8 @@ identifier 派生源码目录（不存在则 `exit(1)`）、生成包名，且 a
    - 复用 cargo-mobile2 的 NDK `Env`：linker 与 `TARGET_CC`/`TARGET_CXX`/`TARGET_AR`
      （`env.ndk.compiler_path/ar_path`）、`ANDROID_NATIVE_API_LEVEL`（来自 `min_sdk`）全部由
      cargo-mobile2 推导——与 `tauri android build` **完全同源**，因此 kabegame 不再在
-     `mode-plugin.ts` 手写 target linker/CC/CXX/AR。
+     `mode-plugin.ts` 手写 target linker/CC/CXX/AR。ranlib 不在其列（cargo-mobile2 不设），仍由 `mode-plugin.ts`
+     的 `RANLIB_aarch64_linux_android` 指到 NDK 的 `llvm-ranlib`，供 vendored 的 OpenSSL 用。
    - 动机：让 `deno task check -c kabegame --mode android` 有一条快速类型/借用检查通道，且交叉工具链
      与真实 build 零漂移。FFmpeg / rusty_v8 / bindgen / `PKG_CONFIG_ALLOW_CROSS` 等 kabegame
      特有 env 仍由 `mode-plugin.ts` 注入,随 cargo-mobile2 的 `Env` 作为进程环境透传。

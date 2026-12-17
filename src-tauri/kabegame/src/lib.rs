@@ -14,10 +14,15 @@ mod commands;
 
 /// 构建变体上报（web/android/standard）。web 与桌面路径共用，故不随 web/not-web 门控。
 mod build_mode;
+/// 命令行（`kabegame --cli …`），只有桌面版编进来。
+#[cfg(feature = "cli")]
+mod cli;
 mod debug_ingest;
 pub mod logging_setup;
 mod plugin_file_server;
 
+#[cfg(target_os = "android")]
+mod android_window_host;
 #[cfg(all(not(feature = "web"), target_os = "android"))]
 mod content_io_provider;
 #[cfg(not(target_os = "android"))]
@@ -27,11 +32,16 @@ mod http_server;
 mod ipc;
 #[cfg(all(not(feature = "web"), target_os = "linux"))]
 mod linux_desktop;
+/// Linux：合成器的主显示设备，与按它对齐 Vulkan 设备（`main` 里调用）。
+#[cfg(all(feature = "standard", target_os = "linux"))]
+pub mod linux_gpu;
 #[cfg(not(target_os = "android"))]
 mod mcp_capabilities;
 #[cfg(not(target_os = "android"))]
 mod mcp_server;
 pub mod startup;
+#[cfg(all(not(feature = "web"), not(target_os = "android")))]
+mod taskbar_progress;
 #[cfg(all(not(feature = "web"), not(mobile)))]
 mod tray;
 #[cfg(all(not(feature = "web"), not(target_os = "android")))]
@@ -118,7 +128,7 @@ fn init(
 
 #[cfg(feature = "web")]
 fn init() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    crate::core_init::init_app_paths_for_web()?;
+    crate::core_init::init_headless_paths()?;
     init_pre()?;
     crate::core_init::init_heavy_globals()?;
     init_post()?;
@@ -322,6 +332,9 @@ fn init_post(
     // 初始化壁纸控制器
     #[cfg(not(feature = "web"))]
     init_wallpaper_controller(app_handle);
+    // 任务栏进度要在调度器跑任务之前订阅任务事件
+    #[cfg(all(not(feature = "web"), not(target_os = "android")))]
+    taskbar_progress::start(app_handle.clone());
     // 启动 TaskScheduler（启动 DownloadQueue 的 worker）
     start_task_scheduler();
     // 初始化download worker
@@ -413,6 +426,19 @@ fn spawn_local_folder_sync() {
 
 #[cfg(not(all(not(feature = "web"), not(target_os = "android"))))]
 fn spawn_local_folder_sync() {}
+
+// ---- 命令行入口 ----
+
+/// 命令行模式（第一个参数是 `--cli`）的入口，返回进程退出码。
+pub fn cli_main() -> i32 {
+    #[cfg(feature = "cli")]
+    return cli::main();
+    #[cfg(not(feature = "cli"))]
+    {
+        eprintln!("此构建不包含命令行");
+        2
+    }
+}
 
 // ---- web entry point ----
 #[cfg(feature = "web")]
@@ -593,6 +619,8 @@ pub(crate) fn configure_app(
         builder = builder.plugin(tauri_plugin_android_battery_optimization::init());
         builder = builder.plugin(commands::surf_android::plugin());
         builder = builder.plugin(commands::crawler_android::plugin());
+        // 安卓的 main 窗口由主界面请求建出（tauri.conf 不配窗口），畅游页自己当入口时同样来这里请求。
+        builder = builder.plugin(android_window_host::plugin());
     }
 
     #[cfg(not(target_os = "android"))]
@@ -767,6 +795,7 @@ pub(crate) fn configure_app(
             delete_task_failed_image,
             get_active_downloads,
             surf_start_session,
+            surf_open_record,
             surf_close_session,
             surf_get_session_status,
             #[cfg(target_os = "android")]
@@ -942,10 +971,9 @@ pub(crate) fn configure_app(
             // --- Window ---
             #[cfg(not(target_os = "android"))]
             toggle_fullscreen,
-            get_window_state,
-            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            #[cfg(not(target_os = "android"))]
             wallpaper_window_ready,
-            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            #[cfg(not(target_os = "android"))]
             wallpaper_pong,
             #[cfg(target_os = "linux")]
             push_window_pointer,
@@ -1103,11 +1131,8 @@ pub(crate) fn configure_app(
             #[cfg(target_os = "android")]
             get_http_server_base_url,
             commands::plugin::read_plugin_file,
-            #[cfg(not(target_os = "android"))]
             start_organize,
-            #[cfg(not(target_os = "android"))]
             get_organize_total_count,
-            #[cfg(not(target_os = "android"))]
             cancel_organize,
             start_hidden_cleanup,
             cancel_hidden_cleanup,

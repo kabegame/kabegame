@@ -49,11 +49,7 @@ pub fn resolve_image_dimensions_sync(local_path: &str) -> Option<(u32, u32)> {
 /// Useful as a fallback for image formats like AVIF that image crate can't decode,
 /// since the mp4/mov demuxer can read width/height from the container without a decoder.
 fn avformat_media_dimensions(path: &std::path::Path) -> Option<(u32, u32)> {
-    use rsmpeg::avformat::AVFormatContextInput;
-    use std::ffi::CString;
-
-    let path_c = CString::new(path.to_string_lossy().as_ref()).ok()?;
-    let fmt = AVFormatContextInput::open(&path_c).ok()?;
+    let fmt = crate::media::open::open_input(path).ok()?;
     if let Some(dimensions) = crate::media::decode::tile_grid_dimensions(&fmt) {
         return Some(dimensions);
     }
@@ -111,11 +107,7 @@ pub struct MediaProbeResult {
 /// 打开失败、无视频流、宽高非法或类型不受支持时返回 `None`。图片不走此函数。
 #[cfg(not(target_os = "ios"))]
 pub fn probe_media_sync(path: &std::path::Path) -> Option<MediaProbeResult> {
-    use rsmpeg::avformat::AVFormatContextInput;
-    use std::ffi::CString;
-
-    let path_c = CString::new(path.to_string_lossy().as_ref()).ok()?;
-    let fmt = AVFormatContextInput::open(&path_c).ok()?;
+    let fmt = crate::media::open::open_input(path).ok()?;
     let video_idx = crate::media::decode::largest_video_stream_index(&fmt)?;
     let codecpar = fmt.streams()[video_idx].codecpar();
     let (w, h) = (codecpar.width, codecpar.height);

@@ -53,6 +53,12 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 reqwest = { version = "0.11", features = ["stream", "native-tls"] }
 rmcp = { version = "3.0", features = ["server", "transport-streamable-http-server"] }
 include_dir = "0.7"
+# 命令行（src/cli），由 cli feature 开启
+chrono = { version = "0.4", optional = true }
+clap = { version = "4.5", features = ["derive"], optional = true }
+console = { version = "0.16", optional = true }
+indicatif = { version = "0.18", optional = true }
+zip = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 kabegame-core = {workspace = true, default-features = false, features = ["ipc-server", "plugin-runtime"] }
@@ -86,6 +92,8 @@ windows-sys = {workspace = true, features = [
   "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
   "Win32_System_DataExchange",
   "Win32_System_Memory",
   "Win32_UI_HiDpi",
@@ -210,7 +218,8 @@ tokio = { workspace = true, features = ["test-util"] }
 tauri-build = {workspace = true, optional = true}
 
 [features]
-default = []
+# 不写 default：`tauri dev` 恒带 --no-default-features，裸 cargo（`deno task cli`、dev 前编 CEF helper）不带。
+# 哪怕是空的 default，两边的 feature 集也差这一项，主 crate 会互相掀翻重编。
 
 # Wallpaper Engine 壁纸：发现、导入与运行。三个桌面平台随 standard 开启，Android / Web 不开。
 # windows 的这些 feature 都是 wpe_media 的系统接口；macOS / Linux 没有这个依赖，写在这里不生效。
@@ -253,8 +262,19 @@ wpe = [
     "windows/Win32_UI_WindowsAndMessaging",
 ]
 
+# 命令行（`kabegame --cli`）：只有桌面版有，Web 与 Android 不编。
+cli = [
+    "dep:chrono",
+    "dep:clap",
+    "dep:console",
+    "dep:indicatif",
+    "dep:zip",
+    "pathql-rs/client-codegen",
+]
+
 # Standard desktop build: shared Tauri stack + video ingestion
 standard = [
+    "cli",
     "wpe",
     "dep:tauri-plugin-wemt",
     "dep:tauri-plugin-cursor",
@@ -310,6 +330,12 @@ path = "src/main.rs"
 [[bin]]
 name = "kabegame-cef-helper"
 path = "src/bin/kabegame-cef-helper.rs"
+required-features = ["standard"]
+
+# 命令行的薄封装，等同于 `kabegame --cli`，装在主程序旁边。
+[[bin]]
+name = "kabegame-cli"
+path = "src/bin/kabegame-cli.rs"
 required-features = ["standard"]
 
 [[example]]

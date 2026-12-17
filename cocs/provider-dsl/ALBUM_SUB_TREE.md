@@ -25,4 +25,4 @@
 
 - `src-tauri/kabegame-core/src/providers/dsl/albums/albums_by_sub_tree_provider.json5`
 - `src-tauri/kabegame-core/src/providers/dsl/albums/albums_root_provider.json5`
-- `src-tauri/kabegame-cli/src/main.rs`
+- `src-tauri/kabegame/src/cli/data.rs`（`data import-image --album` 的画册路径解析）

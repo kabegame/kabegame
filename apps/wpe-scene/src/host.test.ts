@@ -9,6 +9,8 @@ import type { VideoSink } from "./video/sceneVideos";
 
 const subscribeAudio = vi.fn<(args: Record<string, unknown>) => Promise<void>>();
 const listeners = new Map<string, (event: { payload: unknown }) => void>();
+/** `wpe_scene_target` 回的 `sceneAssets`（空 = 后端没找到 WPE 安装目录） */
+const sceneTarget = vi.hoisted(() => ({ assets: ["P:/we/assets"] as string[] }));
 
 // 宿主依赖 IPC、Worker 编译与 WebGPU：都换成替身，只核对加载状态机（P3a 退回路径）与音频订阅（3c 点 0）
 vi.mock("@tauri-apps/api/core", () => ({
@@ -16,7 +18,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     onmessage: (message: unknown) => void = () => {};
   },
   invoke: vi.fn(async (command: string, args: Record<string, unknown>) => {
-    if (command === "wpe_scene_target") return { path: "P:/p", sceneAssets: [] };
+    if (command === "wpe_scene_target") return { path: "P:/p", sceneAssets: [...sceneTarget.assets] };
     if (command === "wpe_web_media_subscribe") return subscribeAudio(args);
     return undefined;
   }),
@@ -224,6 +226,52 @@ describe("SceneHost：退回预览图后的属性变化", () => {
     host.applyUserProperties(fx(true));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(compile).toHaveBeenCalledTimes(1);
+    host.dispose();
+  });
+});
+
+describe("SceneHost：找不到 WPE 安装目录", () => {
+  beforeEach(() => {
+    vi.stubGlobal("__SCENE_DEV__", false);
+    compile.mockReset();
+  });
+  afterEach(() => {
+    sceneTarget.assets = ["P:/we/assets"];
+    vi.unstubAllGlobals();
+  });
+
+  it("目标没有 sceneAssets：不编译，直接以专门的原因退回", async () => {
+    sceneTarget.assets = [];
+    compile.mockImplementation(async ({ userProperties }) => bundleFor(userProperties));
+    const report = reporter();
+    const host = new SceneHost({} as HTMLCanvasElement, { imageId: "1", report });
+
+    host.applyUserProperties(fx(false));
+    await vi.waitFor(() => expect(report.fallback).toHaveBeenCalledWith(["assets:missing"]));
+    expect(compile).not.toHaveBeenCalled();
+    expect(report.ready).not.toHaveBeenCalled();
+    host.dispose();
+  });
+
+  it("目标不缓存：指定目录后下一次加载重新取目标、照常渲染", async () => {
+    sceneTarget.assets = [];
+    compile.mockImplementation(async ({ userProperties }) => bundleFor(userProperties));
+    const report = reporter();
+    const host = new SceneHost({} as HTMLCanvasElement, { imageId: "1", report });
+
+    host.applyUserProperties(fx(false));
+    await vi.waitFor(() => expect(report.fallback).toHaveBeenCalledTimes(1));
+    // 退回后改属性重新加载：仍然没有目录，照样不编译
+    host.applyUserProperties(fx(true));
+    await vi.waitFor(() => expect(report.fallback).toHaveBeenCalledTimes(2));
+    expect(report.fallback).toHaveBeenLastCalledWith(["assets:missing"]);
+    expect(compile).not.toHaveBeenCalled();
+
+    sceneTarget.assets = ["P:/we/assets"];
+    host.applyUserProperties(fx(false));
+    await vi.waitFor(() => expect(report.ready).toHaveBeenCalledTimes(1));
+    expect(compile).toHaveBeenCalledTimes(1);
+    expect(compile.mock.calls[0][0]).toMatchObject({ sceneAssets: ["P:/we/assets"] });
     host.dispose();
   });
 });

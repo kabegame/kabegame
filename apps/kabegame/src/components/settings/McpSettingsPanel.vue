@@ -92,7 +92,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "@kabegame/i18n";
 import { kameMessage } from "@/utils/kameMessage";
 import { invoke } from "@/api/rpc";
-import { useSettingKeyState } from "@/composables/useSettingKeyState";
+import { useSettingKeyState } from "@/composables/settings/useSettingKeyState";
 import CodeBlock from "@/components/common/CodeBlock.vue";
 import { vLoading } from "@/components/ui/loading";
 import Alert from "@/components/ui/Alert.vue";

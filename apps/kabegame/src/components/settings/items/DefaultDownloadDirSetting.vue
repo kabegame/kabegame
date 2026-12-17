@@ -44,7 +44,7 @@ import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
 import { invoke } from "../../../api";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useSettingKeyState } from "../../../composables/useSettingKeyState";
+import { useSettingKeyState } from "../../../composables/settings/useSettingKeyState";
 
 const { t } = useI18n();
 const { settingValue, disabled, showDisabled, set } = useSettingKeyState("defaultDownloadDir");

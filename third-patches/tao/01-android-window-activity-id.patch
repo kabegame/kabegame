@@ -1,0 +1,157 @@
+diff --git a/src/platform/android.rs b/src/platform/android.rs
+index 7d4456cb8f5ce25bca5c3639223e35d9aad62da7..aa6816f51c953d8ce4125ce7d025a53354b79e56 100644
+--- a/src/platform/android.rs
++++ b/src/platform/android.rs
+@@ -10,7 +10,7 @@ pub mod prelude {
+ }
+ use crate::{
+   event_loop::{EventLoop, EventLoopWindowTarget},
+-  platform_impl::ndk_glue::Rect,
++  platform_impl::ndk_glue::{ActivityId, Rect},
+   window::{Window, WindowBuilder},
+ };
+ use ndk::configuration::Configuration;
+@@ -57,6 +57,13 @@ pub trait WindowBuilderExtAndroid {
+   ///
+   /// This is important to define which stack the activity will be created on.
+   fn with_created_by_activity_name(self, created_by_activity_name: String) -> Self;
++
++  /// Binds the window to an activity that already exists and has no window yet,
++  /// instead of starting a new one. The id is the one returned by the activity's `getId()`.
++  ///
++  /// Takes precedence over [`Self::with_activity_name`] and [`Self::with_created_by_activity_name`].
++  /// Building the window fails if there is no such activity or it already has a window.
++  fn with_activity_id(self, activity_id: ActivityId) -> Self;
+ }
+ 
+ impl WindowBuilderExtAndroid for WindowBuilder {
+@@ -69,4 +76,9 @@ impl WindowBuilderExtAndroid for WindowBuilder {
+     self.platform_specific.created_by_activity_name = Some(created_by_activity_name);
+     self
+   }
++
++  fn with_activity_id(mut self, activity_id: ActivityId) -> Self {
++    self.platform_specific.activity_id = Some(activity_id);
++    self
++  }
+ }
+diff --git a/src/platform_impl/android/mod.rs b/src/platform_impl/android/mod.rs
+index 5acb4d7ff276189a67273b769debf9e031c231c2..2c258313cabbb727ef915277701ff3b024d6d984 100644
+--- a/src/platform_impl/android/mod.rs
++++ b/src/platform_impl/android/mod.rs
+@@ -644,8 +644,11 @@ impl Window {
+   ) -> Result<Self, error::OsError> {
+     // FIXME this ignores requested window attributes
+ 
+-    let (activity_id, activity_name) = match pl_attrs.activity_name {
+-      Some(activity_name) => {
++    let (activity_id, activity_name) = match (pl_attrs.activity_id, pl_attrs.activity_name) {
++      (Some(activity_id), _) => ndk_glue::claim_activity(activity_id)
++        .map(|activity_name| (activity_id, activity_name))
++        .ok_or_else(|| os_error!(OsError::NoAvailableActivity))?,
++      (None, Some(activity_name)) => {
+         let ctx = if let Some(created_by_activity_name) = pl_attrs.created_by_activity_name {
+           ndk_glue::CONTEXTS
+             .lock()
+@@ -660,9 +663,11 @@ impl Window {
+         let activity_id = ctx
+           .create_activity(&activity_name)
+           .map_err(|error| os_error!(OsError::JniCallError(error)))?;
++        // if the activity is already gone its `Destroyed` event is still queued and cleans up the window
++        let _ = ndk_glue::claim_activity(activity_id);
+         (activity_id, activity_name)
+       }
+-      None => ndk_glue::next_available_activity()
++      (None, None) => ndk_glue::next_available_activity()
+         .map(|(activity_id, ctx)| (activity_id, ctx.activity_name.clone()))
+         .ok_or_else(|| os_error!(OsError::NoAvailableActivity))?,
+     };
+diff --git a/src/platform_impl/android/ndk_glue.rs b/src/platform_impl/android/ndk_glue.rs
+index 765457e6845869634ce88f35d25cd863c0ba623f..d47fe227a30e8445e061147be9e65dea363e64dd 100644
+--- a/src/platform_impl/android/ndk_glue.rs
++++ b/src/platform_impl/android/ndk_glue.rs
+@@ -254,14 +254,25 @@ pub fn main_android_context() -> Option<AndroidContext> {
+   CONTEXTS.lock().unwrap().values().next().cloned()
+ }
+ 
++/// Claims the first activity that has no window yet.
+ pub fn next_available_activity() -> Option<(ActivityId, AndroidContext)> {
+-  CONTEXTS
+-    .lock()
+-    .unwrap()
+-    .iter()
+-    .filter(|(_, ctx)| !ctx.window_created)
+-    .next()
+-    .map(|(id, ctx)| (*id, ctx.clone()))
++  let mut contexts = CONTEXTS.lock().unwrap();
++  let (id, ctx) = contexts.iter_mut().find(|(_, ctx)| !ctx.window_created)?;
++  ctx.window_created = true;
++  Some((*id, ctx.clone()))
++}
++
++/// Claims the given activity for a window and returns its class name.
++///
++/// Returns `None` if the activity does not exist or already has a window: the activity id is also
++/// the [`WindowId`], so an activity can only ever back a single window.
++pub(crate) fn claim_activity(activity_id: ActivityId) -> Option<String> {
++  let mut contexts = CONTEXTS.lock().unwrap();
++  let ctx = contexts
++    .get_mut(&activity_id)
++    .filter(|ctx| !ctx.window_created)?;
++  ctx.window_created = true;
++  Some(ctx.activity_name.clone())
+ }
+ 
+ pub static PIPE: LazyLock<[OwnedFd; 2]> = LazyLock::new(|| {
+@@ -449,15 +460,23 @@ pub unsafe fn onCreate(
+   let activity = env.new_global_ref(activity).unwrap();
+   let thread_env = vm.attach_current_thread_as_daemon().unwrap();
+ 
+-  CONTEXTS.lock().unwrap().insert(
+-    activity_id,
+-    AndroidContext {
+-      java_vm: vm.get_java_vm_pointer() as *mut _,
+-      context_jobject: activity.as_obj().as_raw() as *mut _,
+-      activity_name,
+-      window_created: false,
+-    },
+-  );
++  {
++    let mut contexts = CONTEXTS.lock().unwrap();
++    // an activity recreated due to configuration changes registers again with the same id
++    // and its window is still alive, see `onDestroy`
++    let window_created = contexts
++      .get(&activity_id)
++      .is_some_and(|ctx| ctx.window_created);
++    contexts.insert(
++      activity_id,
++      AndroidContext {
++        java_vm: vm.get_java_vm_pointer() as *mut _,
++        context_jobject: activity.as_obj().as_raw() as *mut _,
++        activity_name,
++        window_created,
++      },
++    );
++  }
+   let looper = ThreadLooper::for_thread().unwrap();
+   setup(PACKAGE.get().unwrap(), thread_env, &looper, activity);
+ 
+@@ -736,13 +755,15 @@ pub unsafe fn onDestroy(mut env: JNIEnv, _: JClass, activity: JObject) {
+   // keep our Rust window references alive when the activity is going to be recreated due to configuration changes
+   // e.g. rotation, multi window mode change etc
+   if !is_changing_configurations {
++    // unregister before sending the event: a window that claims this activity after the event loop
++    // handled `Destroyed` would never be destroyed
++    CONTEXTS.lock().unwrap().remove(&activity_id);
++    WINDOW_MANAGER.lock().unwrap().remove(&activity_id);
++    RESUMED_ACTIVITIES.lock().unwrap().remove(&activity_id);
+     wake(Event::WindowEvent {
+       id: WindowId(super::WindowId(activity_id)),
+       event: WindowEvent::Destroyed,
+     });
+-    CONTEXTS.lock().unwrap().remove(&activity_id);
+-    WINDOW_MANAGER.lock().unwrap().remove(&activity_id);
+-    RESUMED_ACTIVITIES.lock().unwrap().remove(&activity_id);
+   }
+ }
+ 

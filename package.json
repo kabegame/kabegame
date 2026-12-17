@@ -14,6 +14,7 @@
     "b": "deno run -A scripts/run.ts build",
     "check": "deno run -A scripts/run.ts check",
     "test": "deno run -A scripts/run.ts test",
+    "cli": "deno run -A scripts/run.ts cli",
     "dev:frontend": "deno task --cwd apps/kabegame dev",
     "//": "以下命令为构建前端的命令，通过 deno task b 调用不要直接调用因为没有设置相关环境变量",
     "build-kabegame": "deno task --cwd apps/kabegame build",
@@ -28,7 +29,6 @@
     "build:wpefont": "deno run -A scripts/build-wpefont.ts",
     "build:plasma-plugin": "deno run -A scripts/build-plasma-plugin.ts",
     "build:web": "deno run -A scripts/build-web.ts",
-    "pathql:generate": "deno run -A scripts/generate-pathql-client.ts",
     "prepare": "husky",
     "format": "prettier --write apps packages",
     "format:check": "prettier --check apps packages"

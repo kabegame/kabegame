@@ -45,9 +45,16 @@ ash = "0.38"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18", features = ["v3_24"] }
 libc = "0.2"
+# 任务栏进度与角标（taskbar.rs）：在会话总线上广播 Unity LauncherEntry 信号。与 sysmedia 插件同一份 zbus
+zbus = "5.9"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation"] }
+# Win32_UI_Shell + Win32_System_Com：任务栏进度的 ITaskbarList3（taskbar.rs）
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+] }
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_UI_Shell",

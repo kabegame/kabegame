@@ -20,20 +20,20 @@
 
 | 平台 | 解析机制 | 二进制位置 | 库位置 |
 |---|---|---|---|
-| Windows | DLL 与 .exe 同目录(MS 默认搜索) | `$INSTDIR\kabegame.exe` | `$INSTDIR\*.dll` |
-| Linux | ELF `DT_RUNPATH`（主程序为 `$ORIGIN/../lib/kabegame`，helper 为 `$ORIGIN`） | `/usr/bin/kabegame`、`/usr/lib/kabegame/kabegame-cef-helper` | `/usr/lib/kabegame/lib*.so.*` |
-| macOS | Mach-O 依赖记录改写为 `@executable_path/{相对路径}/lib*.dylib` | `Kabegame.app/Contents/MacOS/Kabegame`、`Kabegame.app/Contents/Resources/bin/kabegame-cli` | `Kabegame.app/Contents/Frameworks/lib*.dylib` |
+| Windows | DLL 与 .exe 同目录(MS 默认搜索) | `$INSTDIR\kabegame.exe`、`$INSTDIR\kabegame-cef-helper.exe`、`$INSTDIR\kabegame-cli.exe` | `$INSTDIR\*.dll` |
+| Linux | ELF `DT_RUNPATH`（主程序为 `$ORIGIN/../lib/kabegame`，helper 为 `$ORIGIN`） | `/usr/bin/kabegame`、`/usr/bin/kabegame-cli`、`/usr/lib/kabegame/kabegame-cef-helper` | `/usr/lib/kabegame/lib*.so.*` |
+| macOS | Mach-O 依赖记录改写为 `@executable_path/{相对路径}/lib*.dylib` | `Kabegame.app/Contents/MacOS/Kabegame`、`Kabegame.app/Contents/MacOS/kabegame-cef-helper`、`Kabegame.app/Contents/MacOS/kabegame-cli` | `Kabegame.app/Contents/Frameworks/lib*.dylib` |
 
 ### Linux rpath
 
-[src-tauri/kabegame/build.rs](../../src-tauri/kabegame/build.rs) 与 [src-tauri/kabegame-cli/build.rs](../../src-tauri/kabegame-cli/build.rs) 在 `CARGO_CFG_TARGET_OS == linux` 下注入:
+[src-tauri/kabegame/build.rs](../../src-tauri/kabegame/build.rs) 在 `CARGO_CFG_TARGET_OS == linux` 下注入:
 
 ```rust
 println!("cargo:rustc-link-arg-bin=kabegame=-Wl,-rpath,$ORIGIN/../lib/kabegame");
 println!("cargo:rustc-link-arg-bin=kabegame-cef-helper=-Wl,-rpath,$ORIGIN");
 ```
 
-`$ORIGIN` 是 ELF 动态加载器变量,指向可执行文件所在目录。主程序从 `/usr/bin` 跨到 `/usr/lib/kabegame`；helper 本身就在该目录，因此使用 `$ORIGIN`。
+`$ORIGIN` 是 ELF 动态加载器变量,指向可执行文件所在目录。主程序从 `/usr/bin` 跨到 `/usr/lib/kabegame`；helper 本身就在该目录，因此使用 `$ORIGIN`。命令行是主程序的 `--cli` 模式，用的就是主程序这一份 rpath；`/usr/bin/kabegame-cli` 是只依赖 libc 的薄封装（`src-tauri/kabegame/src/bin/kabegame-cli.rs`，`exec` 成同目录的 `kabegame`），不链接 FFmpeg / CEF，不需要 rpath。
 
 ### macOS rpath + 弱链接
 
@@ -83,6 +83,8 @@ headers / cmake / libcef_dll / CREDITS.html 三平台都取 distrib(`findDistrib
 - `macosFrameworks`:CEF framework 绝对路径组成的字符串数组(如 `["<CEF_PATH>/Chromium Embedded Framework.framework"]`,build 期注入；dev/check 为 `[]`),模板用 `{{#each macosFrameworks}}` 拼出 frameworks 数组。
 macOS 的 CEF helper **不经模板变量注入**:三平台统一为 exe 旁的单一扁平 `kabegame-cef-helper`(无 `.app` 变体,见 `src-tauri/tauri-runtime-kbcef/README.md` 的「CEF fork 与 patch」)。build 下三平台由 `tauri.conf.json` **顶层 `bins` 配置**(fork patch 09,见 [../tauri/TAURI_CLI_FORK.md](../tauri/TAURI_CLI_FORK.md))驱动:`tauri build` 把清单逐个 `--bin` 传给 cargo(不再 `--bins` 全量编译,Cargo examples 不进 release),helper 随主编译一并产出;macOS 模板把 release 产物映射到 `Contents/MacOS/`,Linux 映射到 `/usr/lib/kabegame/`,**Windows 则由 NSIS 原生把 `bins` 里的辅助 bin 装到 `$INSTDIR` 根(主 exe 旁)并随卸载删除**——不再预构建、不再 stage 进 `resources/bin`、installer hook 不再搬运 helper。dev 仍由 ComponentPlugin `beforeBuild` 预构建(`tauri dev` 走 `cargo run`,无法同调用多编 bin)。
 
+命令行薄封装 `kabegame-cli`(`src-tauri/kabegame/src/bin/kabegame-cli.rs`,等同于 `kabegame --cli`)与 helper 同路:列在顶层 `bins` 里随 `tauri build` 一并编出,再由各平台的映射装到主程序旁边——macOS `macOS.files` 的 `MacOS/kabegame-cli`(即 `Kabegame.app/Contents/MacOS/kabegame-cli`),Linux deb 与 rpm `files` 的 `/usr/bin/kabegame-cli`(与 `/usr/bin/kabegame` 同目录,AUR 包直接沿用 deb 的文件),Windows 由 NSIS 原生装到 `$INSTDIR\kabegame-cli.exe`(默认 `%LOCALAPPDATA%\Kabegame`,安装器不改 `PATH`)。它找主程序靠「自己所在的目录」(Unix 上先 `canonicalize`,软链到 `/usr/local/bin` 也能找到),所以三处都必须与主程序同目录。dev 下 `deno task cli` 用裸 cargo 同时编 `kabegame` 与 `kabegame-cli` 两个 bin。
+
 `tauri.conf.json.handlebars` 用 `{{#each linuxBins}}` 遍历注入 files entries,渲染出的 `tauri.conf.json`:
 
 ```jsonc
@@ -101,7 +103,8 @@ macOS 的 CEF helper **不经模板变量注入**:三平台统一为 exe 旁的�
   "minimumSystemVersion": "11.0",
   "frameworks": ["<repo>/bin/macos/arm64/cef-build/Chromium Embedded Framework.framework"],
   "files": {
-    "MacOS/kabegame-cef-helper": "../../target/release/kabegame-cef-helper"
+    "MacOS/kabegame-cef-helper": "../../target/release/kabegame-cef-helper",
+    "MacOS/kabegame-cli": "../../target/release/kabegame-cli"
   },
   "dmg": { "background": "packaging/macos/dmg/background.jpg" }
 }
@@ -147,7 +150,6 @@ Windows 的 libav* 是 DLL(见本文「三平台暂存目录」),但 x264 必须
 | `scripts/cef-locales.ts` | CEF locale 白名单单一来源(pak / lproj 两种排布),导出期与打包期共用 |
 | `scripts/paths.ts` / `scripts/utils.ts` | 路径命名公式(`repoBuildDir`,CEF 走 `repoBuildDir("cef")`)与通用工具;Windows DLL 复制函数已迁到 os-plugin |
 | `src-tauri/kabegame/build.rs` | Linux `$ORIGIN/../lib/kabegame` + macOS `@executable_path/../Frameworks` rpath |
-| `src-tauri/kabegame-cli/build.rs` | 同上(CLI 也吃同一份 libx264) |
-| `src-tauri/kabegame/tauri.conf.json.handlebars` | Linux deb files + macOS frameworks 动态注入点 |
+| `src-tauri/kabegame/tauri.conf.json.handlebars` | Linux deb / rpm files + macOS frameworks 动态注入点;顶层 `bins` 与 macOS `files`、deb / rpm `files` 把 `kabegame-cli` 装进三个平台的安装包 |
 | `src-tauri/kabegame/packaging/windows/nsis/installer-hooks.nsh` | Windows 安装期把 resources/bin DLL 与 resources/cef CEF runtime 搬到 $INSTDIR;卸载期清理;helper 不经此搬运(顶层 bins 由 NSIS 原生安装) |
 | `.gitignore` | `/bin/linux/`、`/bin/macos/`、`/bin/windows/av*-*.dll`、`src-tauri/kabegame/resources/cef/` 等 |

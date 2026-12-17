@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">Kabegame</string>
     <string name="main_activity_title">Kabegame</string>
+    <!-- 分享给 Kabegame 的文字里找不到网址时的提示 -->
+    <string name="surf_share_no_url">No web address in the shared text</string>
 </resources>
